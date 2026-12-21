@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/app"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
@@ -33,16 +36,32 @@ func environment(values map[string]string) func(string) string {
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9"}))
 	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls"}
-	if err != nil || c != want {
+	if err != nil || !reflect.DeepEqual(c, want) {
 		t.Errorf("%+v, %v", c, err)
 	}
 	for _, values := range []map[string]string{
 		{"SOAIG_ADMIN_TOKEN": token},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": "short"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/33"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_TRUSTED_PROXIES": "proxy.local"},
 	} {
 		if _, err := app.ConfigFromEnv(environment(values)); err == nil {
 			t.Errorf("%v is accepted", values)
 		}
+	}
+}
+
+func TestAllowedAddresses(t *testing.T) {
+	c, err := app.ConfigFromEnv(environment(map[string]string{
+		"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token,
+		"SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/8, 192.0.2.7,", "SOAIG_ADMIN_TRUSTED_PROXIES": "2001:db8::1",
+	}))
+	want := adminapi.Addresses{
+		Allowed:        []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.7/32")},
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("2001:db8::1/128")},
+	}
+	if err != nil || !reflect.DeepEqual(c.Addresses, want) {
+		t.Errorf("%+v, %v", c.Addresses, err)
 	}
 }
 

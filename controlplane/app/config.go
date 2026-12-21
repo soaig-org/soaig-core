@@ -3,6 +3,10 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
+
+	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 )
 
 const minTokenLength = 32
@@ -16,6 +20,8 @@ type Config struct {
 	TLSDir      string
 	// PluginsDir holds the plugins that are not official ones, if any.
 	PluginsDir string
+	// Addresses limits who may reach the Admin API.
+	Addresses adminapi.Addresses
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -40,5 +46,30 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if len(c.AdminToken) < minTokenLength {
 		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
 	}
-	return c, nil
+	var err error
+	if c.Addresses.Allowed, err = prefixes("SOAIG_ADMIN_ALLOWED_IPS", getenv); err != nil {
+		return c, err
+	}
+	c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv)
+	return c, err
+}
+
+// prefixes reads a list of addresses and ranges, such as "10.0.0.0/8,192.0.2.7".
+func prefixes(name string, getenv func(string) string) ([]netip.Prefix, error) {
+	var list []netip.Prefix
+	for value := range strings.SplitSeq(getenv(name), ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(value)
+		if address, notAddress := netip.ParseAddr(value); notAddress == nil {
+			prefix, err = address.Prefix(address.BitLen())
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is not an address nor a range", name, value)
+		}
+		list = append(list, prefix)
+	}
+	return list, nil
 }
