@@ -1,7 +1,7 @@
 #!/bin/sh
 # Unit tests of the Go code, with the minimum coverage. Arguments go to go test.
 set -eu
-minimum=95
+minimum=97
 profile=$(mktemp)
 
 # The list of packages must be split into words.

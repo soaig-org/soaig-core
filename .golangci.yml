@@ -1,24 +1,62 @@
 version: "2"
 linters:
   enable:
+    # Defects
     - bodyclose
     - errorlint
     - gocritic
     - gosec
-    - misspell
     - noctx
+    - unparam
+    # Readability
+    - cyclop
+    - dupl
+    - funlen
+    - gocognit
+    - godot
+    - misspell
+    - nakedret
+    - nestif
     - revive
     - unconvert
-    - unparam
   settings:
+    cyclop: { max-complexity: 12 }
+    funlen: { lines: 50, statements: 40 }
+    gocognit: { min-complexity: 15 }
     gosec:
       # Paths come from the operator, never from a request.
       excludes: [G304]
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [5]
+        - name: blank-imports
+        - name: context-as-argument
+        - name: dot-imports
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: exported
+        - name: function-result-limit
+          arguments: [3]
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-naming
   exclusions:
     generated: strict
     rules:
       - path: _test\.go
-        linters: [gosec, noctx, bodyclose]
+        linters: [bodyclose, cyclop, dupl, funlen, gocognit, gosec, noctx]
+      - path: _test\.go
+        text: argument-limit
 formatters:
   enable:
     - gofmt
