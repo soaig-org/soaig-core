@@ -57,8 +57,10 @@ type Options struct {
 	OpenAPI []byte
 	// Schemas holds the files that OpenAPI refers to, in schemas/.
 	Schemas fs.FS
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// Addresses limits who may reach all of the above.
+	Addresses Addresses
+	Logger    *slog.Logger
+	Now       func() time.Time
 }
 
 type server struct {
@@ -136,5 +138,5 @@ func New(options Options) http.Handler {
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		replyError(w, notFound("There is nothing here."))
 	})
-	return s.log(root)
+	return s.log(s.restrict(root))
 }

@@ -130,6 +130,8 @@ Control plane:
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
 | `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
+| `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API, such as `10.0.0.0/8,192.0.2.7`. Everyone without it |
+| `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` header is believed |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them. The Admin API speaks plain HTTP: keep it on a private network or behind a TLS proxy.
