@@ -139,6 +139,7 @@ test_stack() {
   start gateway control-plane postgres echo
   example
   compose run --rm test-integration
+  # shellcheck source=tests/resilience.sh
   . tests/resilience.sh
 }
 

@@ -16,6 +16,8 @@ die() {
 [ -z "${SOAIG_CONFIG:-}" ] || [ -z "${SOAIG_CONTROL_PLANE:-}" ] || die "set SOAIG_CONFIG or SOAIG_CONTROL_PLANE, not both"
 
 # Two descriptors per proxied request.
+# dash and busybox have -H and -n, which POSIX leaves out.
+# shellcheck disable=SC3045
 ulimit -n "$(ulimit -Hn)" 2> /dev/null || true
 
 mkdir -p "$run/logs"
@@ -90,6 +92,7 @@ else
 fi
 
 if [ -n "${SOAIG_WATCH:-}" ]; then
+  # shellcheck disable=SC2016
   (soaig-watch "$SOAIG_WATCH" sh -c '[ ! -s /tmp/soaig/nginx.pid ] || kill -HUP "$(cat /tmp/soaig/nginx.pid)"') &
 fi
 

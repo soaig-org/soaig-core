@@ -30,7 +30,7 @@ jobs:
           version: v2.16.0
           args: --build-tags=integration
       - name: Shell scripts
-        run: shellcheck start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh
+        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh
       - name: go.mod is tidy
         run: go mod tidy -diff
 
@@ -103,10 +103,17 @@ jobs:
           docker build -f docker/control-plane.Dockerfile -t "$SOAIG_CONTROL_PLANE_IMAGE" .
       - name: Integration tests on the production images
         run: ./start.sh test images
-      - name: Known vulnerabilities
+      - name: Known vulnerabilities, gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: soaig-gateway:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Known vulnerabilities, control plane
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: soaig-control-plane:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"

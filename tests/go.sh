@@ -4,6 +4,8 @@ set -eu
 minimum=95
 profile=$(mktemp)
 
+# The list of packages must be split into words.
+# shellcheck disable=SC2046
 go test -coverprofile="$profile" -coverpkg=./... "$@" $(go list ./... | grep -v -e /cmd/ -e /syncpb)
 
 # Generated code, test helpers and entry points (covered by the integration
