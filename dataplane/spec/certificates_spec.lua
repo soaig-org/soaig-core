@@ -18,7 +18,7 @@ local function certificate(names)
 end
 
 describe("certificates", function()
-  local certificates, root, request, name, failure, calls
+  local certificates, root, request, name, failure, unusable_key, calls
 
   local function put(folder, cert, key)
     os.execute("mkdir -p " .. root .. "/" .. folder)
@@ -39,7 +39,12 @@ describe("certificates", function()
     local real = require "ngx.ssl"
     package.loaded["ngx.ssl"] = {
       parse_pem_cert = real.parse_pem_cert,
-      parse_pem_priv_key = real.parse_pem_priv_key,
+      parse_pem_priv_key = function(text)
+        if unusable_key then
+          return nil, "no memory"
+        end
+        return real.parse_pem_priv_key(text)
+      end,
       server_name = function() return name end,
       clear_certs = function() return not failure, failure end,
       set_cert = function(value) calls.cert = value return true end,
@@ -52,7 +57,7 @@ describe("certificates", function()
   before_each(function()
     root = os.tmpname()
     os.remove(root)
-    failure = nil
+    failure, unusable_key = nil, false
     request = helpers.request()
   end)
   after_each(function()
@@ -113,6 +118,21 @@ describe("certificates", function()
     os.execute("rm -r " .. root .. "/a")
     tick(false)
     assert.is_nil(chosen("api.test"))
+  end)
+
+  it("refuses files that nginx cannot use", function()
+    local cert, key = certificate({ "api.test" })
+    local truncated = cert .. "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+    for _, text in ipairs({ truncated, cert }) do
+      unusable_key = text == cert
+      put("a", text, key)
+      certificates.scan(root)
+      assert.matches("refused", request.logs[#request.logs].message)
+      assert.is_nil(chosen("api.test"))
+    end
+    os.execute("rm " .. root .. "/a/tls.crt && mkdir " .. root .. "/a/tls.crt")
+    certificates.scan(root)
+    assert.matches("not read", request.logs[#request.logs].message)
   end)
 
   it("ends the handshake when the certificate cannot be used", function()

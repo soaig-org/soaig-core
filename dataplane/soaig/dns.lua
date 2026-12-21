@@ -2,6 +2,7 @@
 -- Answers are cached per worker for their TTL. An expired answer is still
 -- served while a background timer refreshes it, so DNS latency or an outage of
 -- the resolver does not reach requests on known hosts.
+local file = require "soaig.file"
 local lrucache = require "resty.lrucache"
 local resolver = require "resty.dns.resolver"
 
@@ -17,47 +18,63 @@ local refreshing = {}
 local settings
 
 local function lines(path)
-  local file = io.open(path, "r")
-  if not file then
-    return function() end
-  end
-  local content = file:read("*a")
-  file:close()
-  return content:gmatch("[^\r\n]+")
+  return (file.read(path) or ""):gmatch("[^\r\n]+")
 end
 
---- Parses resolv.conf and hosts files.
-function _M.parse(resolv_path, hosts_path)
-  local parsed = { nameservers = {}, search = {}, ndots = 1, hosts = {} }
-  for line in lines(resolv_path) do
+local function parse_nameserver(text)
+  local address = text:match("^%S+")
+  if address:find(":", 1, true) then
+    return "[" .. address:gsub("%%.*$", "") .. "]"
+  end
+  return address
+end
+
+local function words(text)
+  local list = {}
+  for word in text:gmatch("%S+") do
+    list[#list + 1] = word
+  end
+  return list
+end
+
+local function parse_resolv(path)
+  local parsed = { nameservers = {}, search = {}, ndots = 1 }
+  for line in lines(path) do
     local key, rest = line:match("^%s*(%a+)%s+(.-)%s*$")
     if key == "nameserver" then
-      local address = rest:match("^%S+")
-      if address:find(":", 1, true) then
-        address = "[" .. address:gsub("%%.*$", "") .. "]"
-      end
-      parsed.nameservers[#parsed.nameservers + 1] = address
+      parsed.nameservers[#parsed.nameservers + 1] = parse_nameserver(rest)
     elseif key == "search" or key == "domain" then
-      parsed.search = {}
-      for domain in rest:gmatch("%S+") do
-        parsed.search[#parsed.search + 1] = domain
-      end
+      parsed.search = words(rest)
     elseif key == "options" then
       parsed.ndots = tonumber(rest:match("ndots:(%d+)")) or parsed.ndots
     end
   end
-  for line in lines(hosts_path) do
+  return parsed
+end
+
+local function is_ipv6(address)
+  return address:find(":", 1, true) ~= nil
+end
+
+local function parse_hosts(path)
+  local hosts = {}
+  for line in lines(path) do
     local address, names = line:gsub("#.*$", ""):match("^%s*(%S+)%s+(.+)$")
-    if address then
-      for name in names:gmatch("%S+") do
-        local known = parsed.hosts[name]
-        -- Prefer IPv4 when a name has both, as for localhost.
-        if not known or (known:find(":", 1, true) and not address:find(":", 1, true)) then
-          parsed.hosts[name] = address
-        end
+    for _, name in ipairs(address and words(names) or {}) do
+      local known = hosts[name]
+      -- Prefer IPv4 when a name has both, as for localhost.
+      if not known or (is_ipv6(known) and not is_ipv6(address)) then
+        hosts[name] = address
       end
     end
   end
+  return hosts
+end
+
+--- Parses resolv.conf and hosts files.
+function _M.parse(resolv_path, hosts_path)
+  local parsed = parse_resolv(resolv_path)
+  parsed.hosts = parse_hosts(hosts_path)
   return parsed
 end
 
@@ -67,7 +84,7 @@ function _M.init(resolv_path, hosts_path)
 end
 
 local function is_address(host)
-  return host:find("^%d+%.%d+%.%d+%.%d+$") ~= nil or host:find(":", 1, true) ~= nil
+  return host:find("^%d+%.%d+%.%d+%.%d+$") ~= nil or is_ipv6(host)
 end
 
 local function candidates(host)
@@ -88,6 +105,35 @@ local function candidates(host)
   return names
 end
 
+--- Keeps the addresses of an answer, or returns nil when it holds none.
+local function entry_of(answers)
+  local addresses, ttl = {}, MAX_TTL
+  for _, answer in ipairs(answers) do
+    if answer.address then
+      addresses[#addresses + 1] = answer.address
+      ttl = math.min(ttl, answer.ttl or MAX_TTL)
+    end
+  end
+  if #addresses > 0 then
+    return { addresses = addresses, next = 0, ttl = math.max(ttl, MIN_TTL) }
+  end
+end
+
+--- Asks for one name and one type. Without address, returns nil and a message
+-- when the name server failed.
+local function ask(name, qtype)
+  local client, err = resolver:new({ nameservers = settings.nameservers, retrans = 2, timeout = 1000 })
+  if not client then
+    return nil, err
+  end
+  local answers
+  answers, err = client:query(name, { qtype = qtype })
+  if not answers then
+    return nil, err
+  end
+  return not answers.errcode and entry_of(answers) or nil
+end
+
 local function query(host)
   if #settings.nameservers == 0 then
     return nil, "no nameserver configured"
@@ -95,30 +141,11 @@ local function query(host)
   local last_error = "no address found"
   for _, name in ipairs(candidates(host)) do
     for _, qtype in ipairs({ resolver.TYPE_A, resolver.TYPE_AAAA }) do
-      local client, err = resolver:new({
-        nameservers = settings.nameservers,
-        retrans = 2,
-        timeout = 1000,
-      })
-      if not client then
-        return nil, err
+      local entry, err = ask(name, qtype)
+      if entry then
+        return entry
       end
-      local answers
-      answers, err = client:query(name, { qtype = qtype })
-      if not answers then
-        last_error = err
-      elseif not answers.errcode then
-        local addresses, ttl = {}, MAX_TTL
-        for _, answer in ipairs(answers) do
-          if answer.address then
-            addresses[#addresses + 1] = answer.address
-            ttl = math.min(ttl, answer.ttl or MAX_TTL)
-          end
-        end
-        if #addresses > 0 then
-          return { addresses = addresses, next = 0, ttl = math.max(ttl, MIN_TTL) }
-        end
-      end
+      last_error = err or last_error
     end
   end
   return nil, last_error

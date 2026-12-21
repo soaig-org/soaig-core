@@ -74,6 +74,12 @@ function _M.init_worker()
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
 end
 
+--- Configuration of a step for this request: the one of its consumer, if any.
+local function config_of(step, consumer)
+  local by_consumer = consumer and step.by_consumer
+  return by_consumer and by_consumer[consumer.id] or step.config
+end
+
 --- Runs the plugins of a phase, in order.
 -- `stop_on_error` is set in the phases that decide whether a request may pass:
 -- there, a plugin that crashes must block the request.
@@ -84,8 +90,7 @@ local function run(plan, phase, ctx, stop_on_error)
   end
   for i = 1, #steps do
     local step = steps[i]
-    local consumer = ctx.consumer
-    local conf = consumer and step.by_consumer and step.by_consumer[consumer.id] or step.config
+    local conf = config_of(step, ctx.consumer)
     if conf then
       local ok, err = xpcall(step.run, traceback, conf)
       if ctx.exited and stop_on_error then
@@ -106,42 +111,10 @@ local function fail(status, code, message)
   return soaig.response.error(status, code or default[1], message or default[2])
 end
 
-function _M.access()
-  local snapshot = config.current()
-  local ctx = { snapshot = snapshot }
-  ngx.ctx.soaig = ctx
-  local var = ngx.var
-  if not snapshot then
-    return fail(503, "no_configuration", "The gateway has no configuration yet.")
-  end
-
-  local path = uri.normalize(var.request_uri)
-  ctx.path = path
-
-  run(snapshot.global_plan, "rewrite", ctx, true)
-  if ctx.exited then
-    return
-  end
-
-  local route, prefix_length = snapshot.router:match(lower(var.host or ""), path, ngx.req.get_method(), soaig.request.header)
-  if not route then
-    return fail(404)
-  end
-  local service = route.service
-  ctx.route, ctx.service = route, service
-
-  run(route.plan, "access", ctx, true)
-  if ctx.exited then
-    return
-  end
-
-  local ok, err = balancer.prepare(ctx)
-  if not ok then
-    ngx.log(ngx.ERR, "service ", service.name, ": ", err)
-    return fail(503, "upstream_unavailable", "The upstream service has no reachable target.")
-  end
-
-  local target = uri.join(service.path, route.strip_path and sub(path, prefix_length + 1) or path)
+--- Tells nginx where to send the request, and under which names.
+local function forward(ctx, prefix_length)
+  local var, route, service = ngx.var, ctx.route, ctx.service
+  local target = uri.join(service.path, route.strip_path and sub(ctx.path, prefix_length + 1) or ctx.path)
   local args = var.args
   if args and args ~= "" then
     target = target .. "?" .. args
@@ -150,6 +123,42 @@ function _M.access()
   var.soaig_uri = target
   var.soaig_upstream_name = service.host
   var.soaig_upstream_host = route.preserve_host and var.http_host or service.host_header
+end
+
+--- Finds the route, runs the plugins and chooses the target.
+function _M.access()
+  local snapshot = config.current()
+  local ctx = { snapshot = snapshot }
+  ngx.ctx.soaig = ctx
+  if not snapshot then
+    return fail(503, "no_configuration", "The gateway has no configuration yet.")
+  end
+
+  ctx.path = uri.normalize(ngx.var.request_uri)
+  run(snapshot.global_plan, "rewrite", ctx, true)
+  if ctx.exited then
+    return
+  end
+
+  local host = lower(ngx.var.host or "")
+  local route, prefix_length = snapshot.router:match(host, ctx.path, ngx.req.get_method(), soaig.request.header)
+  if not route then
+    return fail(404)
+  end
+  ctx.route, ctx.service = route, route.service
+
+  run(route.plan, "access", ctx, true)
+  if ctx.exited then
+    return
+  end
+
+  local ok, err = balancer.prepare(ctx)
+  if not ok then
+    ngx.log(ngx.ERR, "service ", route.service.name, ": ", err)
+    return fail(503, "upstream_unavailable", "The upstream service has no reachable target.")
+  end
+
+  forward(ctx, prefix_length)
 end
 
 --- True when nginx produced the response itself, for instance a 502.

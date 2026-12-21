@@ -12,24 +12,10 @@ local function first(headers, name)
   end
 end
 
---- Installs a fake request and returns what the code did with it.
-function _M.request(options)
-  options = options or {}
-  local headers = options.headers or {}
+--- Stands in for ngx.req.
+local function fake_req(options, headers)
   local args = options.args or {}
-  local fake = {
-    var = options.var or {},
-    ctx = {},
-    header = {},
-    status = options.status or 200,
-    arg = {},
-    output = {},
-    logs = {},
-    now = options.now or real.now,
-  }
-  fake.var.remote_addr = fake.var.remote_addr or "192.0.2.1"
-  fake.var.request_uri = options.uri or "/"
-  fake.req = {
+  return {
     get_method = function() return options.method or "GET" end,
     get_headers = function()
       return setmetatable({}, { __index = function(_, name) return (first(headers, name)) end })
@@ -49,8 +35,45 @@ function _M.request(options)
     get_body_data = function() return options.body end,
     get_body_file = function() return options.body_file end,
   }
+end
+
+--- Stands in for ngx.timer. It keeps the last callback, for the test to call.
+local function fake_timer(available)
+  local timer = {}
+  function timer.at(_, callback, ...)
+    timer.callback, timer.arguments = callback, { ... }
+    return available
+  end
+  function timer.every(_, callback)
+    timer.callback = callback
+    return true
+  end
+  return timer
+end
+
+--- Installs a fake request and returns what the code did with it.
+function _M.request(options)
+  options = options or {}
+  local headers = options.headers or {}
+  local fake = {
+    var = options.var or {},
+    ctx = {},
+    header = {},
+    status = options.status or 200,
+    arg = {},
+    output = {},
+    logs = {},
+    now = options.now or real.now,
+    req = fake_req(options, headers),
+    timer = fake_timer(not options.no_timer),
+    sleep = options.sleep or function() end,
+    request_headers = headers,
+  }
+  fake.var.remote_addr = fake.var.remote_addr or "192.0.2.1"
+  fake.var.request_uri = options.uri or "/"
   fake.say = function(text) fake.output[#fake.output + 1] = text .. "\n" end
   fake.print = function(text) fake.output[#fake.output + 1] = text end
+  fake.body = function() return table.concat(fake.output) end
   fake.log = function(level, ...)
     fake.logs[#fake.logs + 1] = { level = level, message = table.concat({ ... }) }
   end
@@ -58,19 +81,6 @@ function _M.request(options)
     fake.exited = status
     return status
   end
-  fake.sleep = options.sleep or function() end
-  fake.timer = {
-    at = function(_, callback, ...)
-      fake.timer.callback, fake.timer.arguments = callback, { ... }
-      return not options.no_timer
-    end,
-    every = function(_, callback)
-      fake.timer.callback = callback
-      return true
-    end,
-  }
-  fake.request_headers = headers
-  fake.body = function() return table.concat(fake.output) end
   _G.ngx = setmetatable(fake, { __index = real })
   return fake
 end

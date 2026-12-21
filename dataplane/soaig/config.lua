@@ -5,6 +5,7 @@
 -- validates the file, then bumps a generation in shared memory and every worker
 -- swaps its own copy. A request keeps the snapshot it started with.
 local cjson = require "cjson.safe"
+local file = require "soaig.file"
 local health = require "soaig.health"
 local snapshot = require "soaig.snapshot"
 
@@ -23,19 +24,9 @@ local function path()
   return os.getenv("SOAIG_SNAPSHOT") or "/var/lib/soaig/snapshot.json"
 end
 
-local function read_file(name)
-  local file, err = io.open(name, "rb")
-  if not file then
-    return nil, err
-  end
-  local content = file:read("*a")
-  file:close()
-  return content
-end
-
 --- Reads and compiles the snapshot file without activating it.
 function _M.read()
-  local content, err = read_file(path())
+  local content, err = file.read(path())
   if not content then
     return nil, err
   end

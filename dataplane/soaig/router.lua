@@ -80,57 +80,68 @@ local function compile_headers(headers)
   return count > 0 and compiled or nil, count
 end
 
+--- Trees that hold the routes of these hosts, created when needed.
+local function trees_of(self, hosts)
+  if not hosts or #hosts == 0 then
+    return { self.any }
+  end
+  local trees = {}
+  for i, host in ipairs(hosts) do
+    host = lower(host)
+    local index, key = self.exact, host
+    if sub(host, 1, 2) == "*." then
+      index, key = self.wildcard, sub(host, 3)
+      self.has_wildcard = true
+    end
+    index[key] = index[key] or new_tree()
+    trees[i] = index[key]
+  end
+  return trees
+end
+
+local function add(self, route)
+  local headers, header_count = compile_headers(route.headers)
+  local methods = set_of(route.methods)
+  local trees = trees_of(self, route.hosts)
+  local paths = route.paths
+  if not paths or #paths == 0 then
+    paths = { "/" }
+  end
+  for _, path in ipairs(paths) do
+    local prefix = normalize_prefix(path)
+    local matcher = {
+      route = route,
+      name = route.name,
+      priority = route.priority or 0,
+      methods = methods,
+      headers = headers,
+      header_count = header_count,
+      prefix_length = #prefix,
+    }
+    for _, tree in ipairs(trees) do
+      insert(tree, prefix, matcher)
+    end
+  end
+end
+
+local function sort_matchers(trees)
+  for _, tree in pairs(trees) do
+    for _, list in pairs(tree.paths) do
+      sort(list, stronger)
+    end
+  end
+end
+
 --- Builds a router from the routes of a snapshot.
 function _M.new(routes)
-  local self = { exact = {}, wildcard = {}, any = new_tree(), has_wildcard = false }
-
+  local self = setmetatable({ exact = {}, wildcard = {}, any = new_tree(), has_wildcard = false }, mt)
   for _, route in ipairs(routes) do
-    local headers, header_count = compile_headers(route.headers)
-    local methods = set_of(route.methods)
-    local trees = {}
-    for _, host in ipairs(route.hosts or EMPTY) do
-      host = lower(host)
-      local index, key = self.exact, host
-      if sub(host, 1, 2) == "*." then
-        index, key = self.wildcard, sub(host, 3)
-        self.has_wildcard = true
-      end
-      index[key] = index[key] or new_tree()
-      trees[#trees + 1] = index[key]
-    end
-    if #trees == 0 then
-      trees[1] = self.any
-    end
-
-    local paths = route.paths
-    if not paths or #paths == 0 then
-      paths = { "/" }
-    end
-    for _, path in ipairs(paths) do
-      local prefix = normalize_prefix(path)
-      local matcher = {
-        route = route,
-        name = route.name,
-        priority = route.priority or 0,
-        methods = methods,
-        headers = headers,
-        header_count = header_count,
-        prefix_length = #prefix,
-      }
-      for _, tree in ipairs(trees) do
-        insert(tree, prefix, matcher)
-      end
-    end
+    add(self, route)
   end
-
-  for _, trees in ipairs({ self.exact, self.wildcard, { self.any } }) do
-    for _, tree in pairs(trees) do
-      for _, list in pairs(tree.paths) do
-        sort(list, stronger)
-      end
-    end
-  end
-  return setmetatable(self, mt)
+  sort_matchers(self.exact)
+  sort_matchers(self.wildcard)
+  sort_matchers({ self.any })
+  return self
 end
 
 local function headers_match(conditions, get_header)

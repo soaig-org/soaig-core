@@ -4,7 +4,48 @@ local http = require "resty.http"
 
 local _M = {}
 
+local DEFAULT_TIMEOUT_MS = 5000
 local KEEPALIVE_MS = 60000
+
+local function connect(client, scheme, host, port, name)
+  local address, err = dns.resolve(host)
+  if not address then
+    return nil, "cannot resolve " .. host .. ": " .. err
+  end
+  return client:connect({
+    scheme = scheme,
+    host = address,
+    port = port,
+    ssl_server_name = name,
+    ssl_verify = true,
+    pool = scheme .. ":" .. host .. ":" .. port .. ":" .. address .. ":" .. name,
+  })
+end
+
+local function headers_for(scheme, port, name, extra)
+  local headers = { Host = name, ["User-Agent"] = "soaig" }
+  if port ~= (scheme == "https" and 443 or 80) then
+    headers.Host = name .. ":" .. port
+  end
+  for header, value in pairs(extra or {}) do
+    headers[header] = value
+  end
+  return headers
+end
+
+--- Sends the request on an open connection and reads the whole answer.
+local function exchange(client, request)
+  local response, err = client:request(request)
+  if not response then
+    return nil, err
+  end
+  local body
+  body, err = response:read_body()
+  if not body then
+    return nil, err
+  end
+  return { status = response.status, headers = response.headers, body = body }
+end
 
 --- Sends a request and reads the whole answer.
 -- Options:
@@ -21,50 +62,27 @@ function _M.request(url, options)
     return nil, err
   end
   local scheme, host, port, path = parts[1], parts[2], parts[3], parts[4]
-  local address
-  address, err = dns.resolve(host)
-  if not address then
-    return nil, "cannot resolve " .. host .. ": " .. err
-  end
-
   local name = options.host or host
-  client:set_timeout(options.timeout or 5000)
+
+  client:set_timeout(options.timeout or DEFAULT_TIMEOUT_MS)
   local ok
-  ok, err = client:connect({
-    scheme = scheme,
-    host = address,
-    port = port,
-    ssl_server_name = name,
-    ssl_verify = true,
-    pool = scheme .. ":" .. host .. ":" .. port .. ":" .. address .. ":" .. name,
-  })
+  ok, err = connect(client, scheme, host, port, name)
   if not ok then
     return nil, err
   end
-
-  local headers = { Host = name, ["User-Agent"] = "soaig" }
-  if port ~= (scheme == "https" and 443 or 80) then
-    headers.Host = name .. ":" .. port
-  end
-  for header, value in pairs(options.headers or {}) do
-    headers[header] = value
-  end
   local response
-  response, err = client:request({ method = options.method or "GET", path = path, headers = headers, body = options.body })
-  local body
-  if response then
-    body, err = response:read_body()
-  end
-  if not body then
-    client:close()
-    return nil, err
-  end
-  if options.keepalive == false then
-    client:close()
-  else
+  response, err = exchange(client, {
+    method = options.method or "GET",
+    path = path,
+    headers = headers_for(scheme, port, name, options.headers),
+    body = options.body,
+  })
+  if response and options.keepalive ~= false then
     client:set_keepalive(KEEPALIVE_MS)
+  else
+    client:close()
   end
-  return { status = response.status, headers = response.headers, body = body }
+  return response, err
 end
 
 --- Sends a document. Returns true, or nil and a message.
