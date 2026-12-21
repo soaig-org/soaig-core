@@ -1,5 +1,5 @@
-# Publishes a version when a tag such as v0.1.0 is pushed. The "release"
-# environment holds DOCKERHUB_TOKEN.
+# Publishes a version when a tag such as v0.1.0 is pushed, or created with a
+# release on GitHub. The "release" environment holds DOCKERHUB_TOKEN.
 name: Release
 
 on:
@@ -101,8 +101,12 @@ jobs:
           subject-path: dist/soaigctl-*
       - name: Publish
         run: |
-          # v0.1.0-rc.1 is a trial, v0.1.0 is not.
-          case $GITHUB_REF_NAME in *-*) prerelease=true ;; *) prerelease=false ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --prerelease="$prerelease" --verify-tag
+          # The release exists already when the tag was created from its page.
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # v0.1.0-rc.1 is a trial, v0.1.0 is not.
+            case $GITHUB_REF_NAME in *-*) prerelease=true ;; *) prerelease=false ;; esac
+            gh release create "$GITHUB_REF_NAME" --generate-notes --prerelease="$prerelease" --verify-tag
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}
