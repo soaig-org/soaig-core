@@ -27,6 +27,24 @@ This starts a gateway, the control plane, PostgreSQL, Valkey and a test API, wit
 
 `./start.sh --standalone` starts the gateway alone, on the same file and without database. `./start.sh help` lists the other commands.
 
+## Run a release
+
+The images are on Docker Hub, for amd64 and arm64: [`ltoinel/soaig-gateway`](https://hub.docker.com/r/ltoinel/soaig-gateway) and [`ltoinel/soaig-control-plane`](https://hub.docker.com/r/ltoinel/soaig-control-plane). A gateway needs nothing else than a file. This one publishes httpbin.org on `/httpbin`:
+
+```bash
+cat > soaig.yaml <<'EOF'
+format: soaig/v1
+services:
+  - { name: httpbin, protocol: https, host: httpbin.org }
+routes:
+  - { name: httpbin, service: httpbin, paths: [/httpbin] }
+EOF
+docker run --rm -p 8000:8000 -e SOAIG_CONFIG=/soaig.yaml -v "$PWD/soaig.yaml:/soaig.yaml:ro" ltoinel/soaig-gateway:0.1.0
+curl http://localhost:8000/httpbin/get # in another terminal
+```
+
+`soaigctl`, for Linux, macOS and Windows, is attached to each [release](https://github.com/soaig-org/soaig-core/releases).
+
 ## Change the configuration
 
 Through the [Admin API](api/openapi.yaml):
