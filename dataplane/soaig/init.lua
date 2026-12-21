@@ -5,6 +5,8 @@ local cjson = require "cjson.safe"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
+local queue = require "soaig.queue"
+local random_bytes = require("resty.random").bytes
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
 
@@ -20,7 +22,9 @@ local soaig = {
   log = {},
   crypto = {},
   -- Calls to other services, see soaig.http.
-  http = { request = http.request },
+  http = { request = http.request, post = http.post },
+  -- Batches sent outside of requests, see soaig.queue.
+  queue = { new = queue.new },
 }
 
 local function context()
@@ -128,6 +132,33 @@ function soaig.request.body_size()
   local size = file:seek("end")
   file:close()
   return size
+end
+
+--- What happened to the request, for the log phase. It holds no header and no
+-- query, where secrets may be.
+function soaig.request.summary()
+  local ctx, var = context(), ngx.var
+  local route, consumer = ctx.route, ctx.consumer
+  return {
+    -- Seconds since 1970.
+    started_at = ngx.req.start_time(),
+    duration = tonumber(var.request_time),
+    request_id = var.request_id,
+    client = var.remote_addr,
+    method = ngx.req.get_method(),
+    host = var.host,
+    path = ctx.path,
+    status = ngx.status,
+    bytes_received = tonumber(var.request_length),
+    bytes_sent = tonumber(var.bytes_sent),
+    workspace = route and route.workspace,
+    route = route and route.name,
+    service = route and ctx.service.name,
+    consumer = consumer and consumer.name,
+    -- The last ones, when the request was tried on several targets.
+    upstream = (var.upstream_addr or ""):match("([^%s,]+)$"),
+    upstream_duration = tonumber((var.upstream_response_time or ""):match("([%d.]+)$")),
+  }
 end
 
 -- response ------------------------------------------------------------------
@@ -251,6 +282,11 @@ function soaig.crypto.sha256(value)
     digests:set(value, digest)
   end
   return digest
+end
+
+--- Unpredictable identifier of that many bytes, in hexadecimal.
+function soaig.crypto.random_hex(bytes)
+  return to_hex(random_bytes(bytes))
 end
 
 -- logs ----------------------------------------------------------------------

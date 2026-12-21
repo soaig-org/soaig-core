@@ -43,6 +43,7 @@ function _M.request(options)
     end,
     get_uri_args = function() return args end,
     set_uri_args = function(value) args = value end,
+    start_time = function() return options.start_time or 0 end,
     http_version = function() return options.http_version or 1.1 end,
     read_body = options.read_body or function() end,
     get_body_data = function() return options.body end,

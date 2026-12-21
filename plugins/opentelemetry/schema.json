@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/opentelemetry.json",
+  "title": "opentelemetry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "endpoint"
+  ],
+  "properties": {
+    "endpoint": {
+      "description": "OTLP/HTTP address for traces, such as http://collector:4318/v1/traces.",
+      "type": "string",
+      "pattern": "^https?://[^/\\s]+(/\\S*)?$"
+    },
+    "headers": {
+      "description": "Headers to send, such as Authorization.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+      },
+      "default": {}
+    },
+    "service_name": {
+      "description": "Name of the gateway in the traces.",
+      "type": "string",
+      "minLength": 1,
+      "default": "soaig"
+    },
+    "sampling_ratio": {
+      "description": "Share of the traces to record. A trace started by the client keeps its own decision.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1
+    },
+    "batch_size": {
+      "description": "Largest number of entries sent together.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 200
+    },
+    "flush_interval": {
+      "description": "Seconds to wait for more entries before sending.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 1
+    }
+  }
+}

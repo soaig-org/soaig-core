@@ -1,0 +1,8 @@
+name: http-log
+version: 0.1.0
+summary: Sends an entry for each request to an HTTP server, in batches.
+category: observability
+priority: 20
+phases: [log]
+scopes: [global, service, route]
+soaig: ">=0.1.0 <1.0.0"

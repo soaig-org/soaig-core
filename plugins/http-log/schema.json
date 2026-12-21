@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/http-log.json",
+  "title": "http-log",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "url"
+  ],
+  "properties": {
+    "url": {
+      "description": "Address that receives the entries, as a JSON array in a POST request.",
+      "type": "string",
+      "pattern": "^https?://[^/\\s]+(/\\S*)?$"
+    },
+    "headers": {
+      "description": "Headers to send, such as Authorization.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+      },
+      "default": {}
+    },
+    "batch_size": {
+      "description": "Largest number of entries sent together.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 200
+    },
+    "flush_interval": {
+      "description": "Seconds to wait for more entries before sending.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 1
+    }
+  }
+}

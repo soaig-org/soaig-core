@@ -65,6 +65,19 @@ describe("http client", function()
     assert.is_true(calls.closed)
   end)
 
+  it("posts documents", function()
+    local status = 204
+    client.request = function(_, options)
+      calls.request = options
+      return { status = status, read_body = function() return "" end }
+    end
+    assert.is_true(http.post("http://api.test/", { A = "1" }, "{}"))
+    assert.equal("POST", calls.request.method)
+    status = 401
+    assert.same({ nil, "status 401" }, { http.post("http://api.test/", {}, "{}") })
+    assert.same({ nil, "bad uri" }, { http.post("nothing", {}, "{}") })
+  end)
+
   it("reports failures", function()
     assert.same({ nil, "bad uri" }, { http.request("nothing") })
     assert.same({ nil, "cannot resolve unknown: no address found" }, { http.request("http://unknown/") })

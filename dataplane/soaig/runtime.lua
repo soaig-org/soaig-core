@@ -17,7 +17,7 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "correlation-id", "cors", "ip-restriction", "jwt", "key-auth", "prometheus",
+  "acl", "correlation-id", "cors", "http-log", "ip-restriction", "jwt", "key-auth", "opentelemetry", "prometheus",
   "rate-limiting", "request-size-limiting", "request-transformer", "response-transformer",
 }
 

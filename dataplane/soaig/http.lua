@@ -67,4 +67,16 @@ function _M.request(url, options)
   return { status = response.status, headers = response.headers, body = body }
 end
 
+--- Sends a document. Returns true, or nil and a message.
+function _M.post(url, headers, body)
+  local response, err = _M.request(url, { method = "POST", headers = headers, body = body })
+  if not response then
+    return nil, err
+  end
+  if response.status >= 300 then
+    return nil, "status " .. response.status
+  end
+  return true
+end
+
 return _M

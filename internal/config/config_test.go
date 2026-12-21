@@ -371,7 +371,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 11 || infos[0].Name != "acl" {
+	if len(infos) != 13 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
