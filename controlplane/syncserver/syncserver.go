@@ -145,6 +145,11 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[syncpb.AgentMessage, sy
 	logger := s.logger.With("data_plane", name)
 	logger.Info("data plane connected", "agent_version", hello.GetAgentVersion(), "snapshot", hello.GetSnapshotVersion())
 	defer logger.Info("data plane disconnected")
+	// The agent waits for this answer. Without it, one that already has the last
+	// snapshot would report nothing until the next change.
+	if err := stream.SendHeader(nil); err != nil {
+		return err
+	}
 
 	received := make(chan error, 1)
 	go func() { received <- s.receive(stream, name, hello, logger) }()

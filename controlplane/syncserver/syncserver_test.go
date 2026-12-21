@@ -153,9 +153,13 @@ func TestSnapshotsFollowPublications(t *testing.T) {
 		t.Errorf("got %d", got)
 	}
 
-	// A node that is up to date only receives the next one.
+	// A node that is up to date is accepted at once, and only receives the next
+	// one.
 	other := f.connect(t, nil)
 	send(t, other, hello(2))
+	if _, err := other.Header(); err != nil {
+		t.Fatal(err)
+	}
 	<-f.store.saved
 	f.store.publish(3)
 	if got := receive(t, other); got != 3 {
