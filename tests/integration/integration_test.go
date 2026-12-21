@@ -465,6 +465,74 @@ plugins:
 	}
 }
 
+func TestMock(t *testing.T) {
+	// Nothing answers at this address: only the last route may call it.
+	host := workspace(t, `
+services: [{name: missing, host: missing.invalid}]
+routes:
+  - {name: orders, service: missing, hosts: [HOST], paths: [/orders], methods: [GET, HEAD]}
+  - {name: create, service: missing, hosts: [HOST], paths: [/orders], methods: [POST]}
+  - {name: delete, service: missing, hosts: [HOST], paths: [/orders], methods: [DELETE]}
+  - {name: moved, service: missing, hosts: [HOST], paths: [/moved]}
+  - {name: broken, service: missing, hosts: [HOST], paths: [/broken]}
+  - {name: private, service: missing, hosts: [HOST], paths: [/private]}
+  - {name: real, service: missing, hosts: [HOST], paths: [/real]}
+plugins:
+  - name: orders
+    plugin: mock
+    route: orders
+    config:
+      headers: {X-Total: "1"}
+      delay: 200
+      body: |
+        {"items": [], "id": 12345678901234567890}
+  - {name: create, plugin: mock, route: create, config: {status: 201, headers: {Content-Type: text/plain}, body: created}}
+  - {name: delete, plugin: mock, route: delete, config: {status: 204}}
+  - {name: moved, plugin: mock, route: moved, config: {status: 302, headers: {Location: /orders}}}
+  - {name: broken, plugin: mock, route: broken, config: {status: 503}}
+  - {name: private, plugin: mock, route: private}
+  - {name: private-key, plugin: key-auth, route: private}
+`)
+	const list = `{"items": [], "id": 12345678901234567890}` + "\n"
+	const jsonType = "application/json; charset=utf-8"
+	for _, test := range []struct {
+		method, path string
+		status       int
+		contentType  string
+		body         string
+	}{
+		{"GET", "/orders", 200, jsonType, list},
+		{"HEAD", "/orders", 200, jsonType, ""},
+		{"POST", "/orders", 201, "text/plain", "created\n"},
+		{"DELETE", "/orders", 204, "", ""},
+		{"GET", "/broken", 503, "", ""},
+	} {
+		response, body := send(t, host, test.method, test.path, "", nil)
+		if response.StatusCode != test.status || body != test.body {
+			t.Errorf("%s %s: got %d, %q", test.method, test.path, response.StatusCode, body)
+		}
+		if test.contentType != "" && response.Header.Get("Content-Type") != test.contentType {
+			t.Errorf("%s %s: got %v", test.method, test.path, response.Header)
+		}
+	}
+
+	start := time.Now()
+	response, _ := send(t, host, "GET", "/orders", "", nil)
+	if elapsed := time.Since(start); elapsed < 200*time.Millisecond || response.Header.Get("X-Total") != "1" {
+		t.Errorf("after %s: %v", elapsed, response.Header)
+	}
+	// The client follows the redirect to the mocked orders.
+	if response, body := send(t, host, "GET", "/moved", "", nil); response.StatusCode != 200 || body != list {
+		t.Errorf("got %d, %q", response.StatusCode, body)
+	}
+	if response, _ := send(t, host, "GET", "/private", "", nil); response.StatusCode != 401 {
+		t.Errorf("without key: got %d, want 401", response.StatusCode)
+	}
+	if response, _ := send(t, host, "GET", "/real", "", nil); response.StatusCode != 503 {
+		t.Errorf("route without mock: got %d, want 503", response.StatusCode)
+	}
+}
+
 // serve starts a server that the gateway can call, and returns its address.
 func serve(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()

@@ -1,0 +1,8 @@
+name: mock
+version: 0.1.0
+summary: Answers with a fixed response, without calling the service.
+category: traffic
+priority: 700
+phases: [access]
+scopes: [global, service, route, consumer]
+soaig: ">=0.1.0 <1.0.0"
