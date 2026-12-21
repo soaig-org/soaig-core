@@ -8,23 +8,28 @@ _M.__index = _M
 
 local ATTEMPTS = 3
 local MAX_ENTRIES = 10000
+local MAX_BYTES = 32 * 1024 * 1024
 
 metrics.define("soaig_queue_dropped_total", "counter", "Log entries and spans lost, by plugin.")
 
 --- Options:
---   name      plugin that owns the queue
---   size      entries sent together
---   interval  seconds to wait for more entries
---   send      function(entries), returns true, or nil and a message
+--   name         plugin that owns the queue
+--   size         entries sent together
+--   batch_bytes  largest batch, for entries that are strings of any length. The
+--                memory of the queue is then limited too. A longer entry goes alone
+--   interval     seconds to wait for more entries
+--   send         function(entries), returns true, or nil and a message
 function _M.new(options)
   return setmetatable({
     name = options.name,
     size = options.size,
+    batch_bytes = options.batch_bytes,
     interval = options.interval,
     send = options.send,
     entries = {},
     first = 1,
     last = 0,
+    bytes = 0,
   }, _M)
 end
 
@@ -38,12 +43,23 @@ local function drop(self, count, reason)
   end
 end
 
+--- Bytes that count for the limits, 0 when the queue has none.
+local function weight(self, entry)
+  return self.batch_bytes and #entry or 0
+end
+
 local function take(self)
-  local batch = {}
+  local batch, bytes = {}, 0
   while #batch < self.size and self.first <= self.last do
-    batch[#batch + 1] = self.entries[self.first]
+    local entry = self.entries[self.first]
+    bytes = bytes + weight(self, entry)
+    if #batch > 0 and bytes > (self.batch_bytes or 0) then
+      break
+    end
+    batch[#batch + 1] = entry
     self.entries[self.first] = nil
     self.first = self.first + 1
+    self.bytes = self.bytes - weight(self, entry)
   end
   return batch
 end
@@ -73,11 +89,13 @@ end
 
 --- Adds an entry. Never waits.
 function _M:push(entry)
-  if self.last - self.first + 1 >= MAX_ENTRIES then
+  local bytes = self.bytes + weight(self, entry)
+  if self.last - self.first + 1 >= MAX_ENTRIES or bytes > MAX_BYTES then
     return drop(self, 1, "the queue is full")
   end
   self.last = self.last + 1
   self.entries[self.last] = entry
+  self.bytes = bytes
   if not self.scheduled then
     self.scheduled = true
     local ok, err = ngx.timer.at(self.interval, drain, self)
