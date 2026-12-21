@@ -47,6 +47,8 @@ curl http://localhost:8000/httpbin/get # in another terminal
 
 ## Change the configuration
 
+In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. The token to sign in is `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
+
 Through the [Admin API](api/openapi.yaml):
 
 ```bash
@@ -64,7 +66,7 @@ A configuration that a gateway could not run is refused, with the list of its pr
 
 ```mermaid
 flowchart LR
-  user[CLI, Git, scripts] -->|REST| cp[Control plane]
+  user[Portal, CLI, Git, scripts] -->|REST| cp[Control plane]
   cp --> db[(PostgreSQL)]
   cp -->|signed snapshots, gRPC over mTLS| agent
   subgraph Gateway container
@@ -84,7 +86,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | REST API, workspaces, declarative files, state of the gateways | Users and roles, audit log, portal |
+| Administration | Portal, REST API, workspaces, declarative files, state of the gateways | Users and roles, audit log |
 
 ## Settings
 
@@ -113,8 +115,9 @@ Control plane:
 | `SOAIG_ADMIN_TOKEN` | required | Administrator token, 32 characters or more |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
+| `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 
-Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them. The Admin API speaks plain HTTP: keep it on a private network or behind a TLS proxy.
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 
 ## Work on Soaig
 

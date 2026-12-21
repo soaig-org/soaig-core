@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -153,6 +154,17 @@ const plain = `
 services: [{name: echo, host: echo, port: 8080}]
 routes: [{name: all, service: echo, hosts: [HOST]}]
 `
+
+func TestPortal(t *testing.T) {
+	response, page := call(t, http.MethodGet, admin+"/portal/", "", nil)
+	script := regexp.MustCompile(`/portal/assets/[^"]+\.js`).FindString(page)
+	if response.StatusCode != http.StatusOK || script == "" {
+		t.Fatalf("got %d %s", response.StatusCode, page)
+	}
+	if response, _ := call(t, http.MethodGet, admin+script, "", nil); response.StatusCode != http.StatusOK {
+		t.Errorf("%s: got %d", script, response.StatusCode)
+	}
+}
 
 func TestProxy(t *testing.T) {
 	host := workspace(t, `

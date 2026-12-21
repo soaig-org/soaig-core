@@ -11,7 +11,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `dataplane/soaig/` | Gateway: phases (`runtime.lua`), router, balancer, plugin engine, SDK (`init.lua`) |
 | `dataplane/nginx/` | nginx configuration |
 | `plugins/<name>/` | Official plugins: `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
-| `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `app` (startup) |
+| `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |

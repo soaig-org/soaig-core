@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -112,12 +114,26 @@ func newAdminServer(c Config, deps *dependencies, logger *slog.Logger) *http.Ser
 	return &http.Server{
 		Handler: adminapi.New(adminapi.Options{
 			Store: deps.store, Catalog: deps.catalog, Token: c.AdminToken,
-			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Logger: logger,
+			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), Logger: logger,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+}
+
+// openPortal returns nil without portal. The control plane does its work without
+// it, for example when it runs from its sources.
+func openPortal(dir string, logger *slog.Logger) http.Handler {
+	if dir == "" {
+		return nil
+	}
+	handler, err := portal.Open(os.DirFS(dir))
+	if err != nil {
+		logger.Warn("the admin portal is not installed", "error", err)
+		return nil
+	}
+	return handler
 }
 
 func newSyncServer(tlsConfig *tls.Config, service syncpb.ConfigSyncServer) *grpc.Server {
