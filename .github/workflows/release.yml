@@ -100,6 +100,9 @@ jobs:
         with:
           subject-path: dist/soaigctl-*
       - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --prerelease --verify-tag
+        run: |
+          # v0.1.0-rc.1 is a trial, v0.1.0 is not.
+          case $GITHUB_REF_NAME in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --prerelease="$prerelease" --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}
