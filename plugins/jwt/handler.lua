@@ -167,19 +167,35 @@ local function check_claims(conf, claims)
   end
 end
 
---- Returns the claims of a token, or nil, a message and a status.
-local function verify(conf, token)
+--- Splits a token into its header, its claims, its signature and the text that
+-- was signed. Returns nil when it is malformed.
+local function parse(token)
   local signed, encoded_signature = token:match("^([%w_-]+%.[%w_-]+)%.([%w_-]+)$")
   if not signed then
-    return nil, "The token is malformed."
+    return nil
   end
   local encoded_header, encoded_claims = signed:match("^(.*)%.(.*)$")
   local header, claims = decode(encoded_header), decode(encoded_claims)
   local signature = decode_base64url(encoded_signature)
-  if not header or not claims or not signature then
+  if header and claims and signature then
+    return { header = header, claims = claims, signature = signature, signed = signed }
+  end
+end
+
+local function is_signed_by(key, algorithm, parsed)
+  if algorithm.size and #parsed.signature ~= algorithm.size then
+    return false
+  end
+  return key.key:verify(parsed.signature, parsed.signed, algorithm.digest, algorithm.padding, algorithm.options)
+end
+
+--- Returns the claims of a token, or nil, a message and a status.
+local function verify(conf, token)
+  local parsed = parse(token)
+  if not parsed then
     return nil, "The token is malformed."
   end
-
+  local header = parsed.header
   local algorithm = conf.algorithms[header.alg]
   -- "crit" lists extensions that must be understood, and none is.
   if not algorithm or header.crit ~= nil then
@@ -189,16 +205,14 @@ local function verify(conf, token)
   if unreachable then
     return nil, "The keys of the issuer cannot be read.", 503
   end
-  if not key or (algorithm.size and #signature ~= algorithm.size)
-    or not key.key:verify(signature, signed, algorithm.digest, algorithm.padding, algorithm.options) then
+  if not key or not is_signed_by(key, algorithm, parsed) then
     return nil, "The signature is not valid."
   end
-
-  local refusal = check_claims(conf, claims)
+  local refusal = check_claims(conf, parsed.claims)
   if refusal then
     return nil, refusal
   end
-  return claims
+  return parsed.claims
 end
 
 -- phases --------------------------------------------------------------------

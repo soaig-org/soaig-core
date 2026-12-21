@@ -1,0 +1,69 @@
+# Development guide
+
+How the code is organized, how to change it, and what a change must pass.
+
+## A tour of the code
+
+Soaig is two programs that share nothing but a document, the snapshot. Follow one request, then one change of configuration, and you have seen most of it.
+
+### A request
+
+1. [`dataplane/nginx/`](../dataplane/nginx) holds the nginx configuration. It calls one Lua function for each phase.
+2. [`runtime.lua`](../dataplane/soaig/runtime.lua) holds these functions. `access` is the main one: it reads as the list of the steps below.
+3. [`router.lua`](../dataplane/soaig/router.lua) finds the route.
+4. [`plugins.lua`](../dataplane/soaig/plugins.lua) has prepared, for that route, the ordered list of plugins to run. Each lives in [`plugins/<name>/`](../plugins) and only sees [`init.lua`](../dataplane/soaig/init.lua), the SDK.
+5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
+
+### A change of configuration
+
+1. [`controlplane/adminapi`](../controlplane/adminapi) receives it. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
+2. [`controlplane/store`](../controlplane/store) opens a transaction and applies the change.
+3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction.
+4. [`controlplane/syncserver`](../controlplane/syncserver) sends the signed snapshot to every gateway.
+5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
+6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.
+
+[`cli/app`](../cli/app) is `soaigctl`, and [`cmd/`](../cmd) only holds the entry points. The reasons behind this design are in the [architecture decisions](adr/README.md).
+
+## Set up
+
+Docker is enough to run and test everything with `./start.sh`. To check a change before each commit and each push, install [Go](https://go.dev/dl/), [golangci-lint](https://golangci-lint.run/docs/welcome/install/), and optionally `luacheck` and `shellcheck`, then:
+
+```bash
+go install github.com/evilmartians/lefthook/v2@v2.3.3
+go install github.com/zricethezav/gitleaks/v8@v8.30.1
+lefthook install
+```
+
+A commit is checked for secrets, format and message, a push for everything that needs no Docker.
+
+## Test
+
+| Command | What it checks | Needs |
+| --- | --- | --- |
+| `go test ./...` | Go code. Tests that need PostgreSQL are skipped | Go |
+| `./start.sh test go` | Go code, with PostgreSQL and the coverage | Docker |
+| `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
+| `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
+| `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
+
+A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua. CI refuses a coverage under 97% for Go and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
+
+## Write
+
+- A function does one thing, at one level of detail. The linters set the limits: complexity, length, nesting, number of arguments.
+- A file has one subject, and its first lines say which.
+- A name says what a thing is, so that a comment only has to say why.
+- An error says what failed and with which value, and is handled once.
+- On the path of a request, nothing blocks and nothing is computed that could have been prepared when the configuration was loaded.
+- A new dependency is a last resort.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix: reject keys that have expired`, 72 characters at most. The types are feat, fix, docs, test, refactor, perf, build, ci and chore.
+
+## Common changes
+
+**Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A test fails when the two contracts disagree.
+
+**Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
+
+**Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes.

@@ -1,0 +1,46 @@
+# Git hooks, installed by `lefthook install`. CI runs the same checks. A tool
+# that is not on the machine is skipped here, and CI has the last word.
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: secrets
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+      skip:
+        - run: "! command -v gitleaks"
+    - name: go format
+      glob: "*.go"
+      exclude: ["*.pb.go"]
+      run: golangci-lint fmt --diff {staged_files}
+      skip:
+        - run: "! command -v golangci-lint"
+    - name: lua lint
+      glob: "*.lua"
+      run: luacheck --quiet {staged_files}
+      skip:
+        - run: "! command -v luacheck"
+    - name: shell lint
+      glob: "*.sh"
+      run: shellcheck -x {staged_files}
+      skip:
+        - run: "! command -v shellcheck"
+
+commit-msg:
+  jobs:
+    - name: conventional commit
+      run: tools/check-commit-message.sh {1}
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: go lint
+      glob: "*.go"
+      run: golangci-lint run --build-tags=integration
+      skip:
+        - run: "! command -v golangci-lint"
+    - name: go tests
+      glob: "*.go"
+      run: go test ./...
+    - name: go modules
+      glob: "{go.mod,go.sum,*.go}"
+      run: go mod tidy -diff

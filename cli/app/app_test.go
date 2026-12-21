@@ -76,6 +76,7 @@ func TestValidateAndCompile(t *testing.T) {
 		}
 	}
 	run(t, nil, "", "compile", "--output", "/none/x", example).want(t, 1, "no such file")
+	run(t, nil, "", "compile", "--output", t.TempDir(), example).want(t, 1, "rename")
 }
 
 func TestAdditionalPlugins(t *testing.T) {
@@ -112,9 +113,12 @@ func TestCerts(t *testing.T) {
 
 func TestApply(t *testing.T) {
 	var status int
-	var answer, query string
+	var answer, query, length string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query = r.Method + " " + r.URL.String() + " " + r.Header.Get("Authorization")
+		if length != "" {
+			w.Header().Set("Content-Length", length)
+		}
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(answer))
 	}))
@@ -139,6 +143,9 @@ func TestApply(t *testing.T) {
 	run(t, environment, "", "apply", example).want(t, 1, "502")
 	status, answer = 200, "<html>"
 	run(t, environment, "", "apply", example).want(t, 1, "invalid character")
+	length = "100"
+	run(t, environment, "", "apply", example).want(t, 1, "unexpected EOF")
+	length = ""
 
 	run(t, environment, "format: x", "apply", "-").want(t, 1, "is not valid")
 	run(t, environment, "", "apply", "none.yaml").want(t, 1, "no such file")

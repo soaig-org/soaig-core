@@ -1,7 +1,7 @@
 #!/bin/sh
 # Lints and tests the Lua code. Run it through "./start.sh test".
 set -eu
-minimum=95
+minimum=99
 
 # The tools below use the Lua of the distribution, not the one of OpenResty.
 distribution() {

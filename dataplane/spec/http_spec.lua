@@ -84,6 +84,10 @@ describe("http client", function()
     client.request = function() return nil, "closed" end
     assert.same({ nil, "closed" }, { http.request("http://api.test/") })
     assert.is_true(calls.closed)
+    client.request = function()
+      return { status = 200, read_body = function() return nil, "timeout" end }
+    end
+    assert.same({ nil, "timeout" }, { http.request("http://api.test/") })
     client.connect = function() return nil, "refused" end
     assert.same({ nil, "refused" }, { http.request("http://api.test/") })
   end)

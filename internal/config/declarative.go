@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -14,6 +15,8 @@ import (
 
 // FileFormat identifies declarative files.
 const FileFormat = "soaig/v1"
+
+const maxNameLength = 128
 
 // Declaration is the content of a declarative file: the wanted state of a
 // workspace. A kind that is absent from the file is left alone. A kind that is
@@ -29,12 +32,25 @@ func (c *Catalog) ParseFile(content []byte) (*Declaration, error) {
 	if err := yaml.NewDecoder(bytes.NewReader(content)).Decode(&document); err != nil {
 		return nil, &ValidationError{Problems: []Problem{{Message: "invalid YAML: " + err.Error()}}}
 	}
+	d := &Declaration{Workspace: DefaultWorkspace, Entities: map[Kind][]Entity{}}
+	problems := d.parseHeader(document)
+	for _, section := range slices.Sorted(maps.Keys(document)) {
+		if section == "format" || section == "workspace" {
+			continue
+		}
+		problems = append(problems, c.parseSection(d, section, document[section])...)
+	}
+	if len(problems) > 0 {
+		return nil, &ValidationError{Problems: problems}
+	}
+	return d, nil
+}
 
+func (d *Declaration) parseHeader(document map[string]any) []Problem {
 	var problems []Problem
 	if document["format"] != FileFormat {
 		problems = append(problems, Problem{Path: "format", Message: fmt.Sprintf("must be %q", FileFormat)})
 	}
-	d := &Declaration{Workspace: DefaultWorkspace, Entities: map[Kind][]Entity{}}
 	if workspace, ok := document["workspace"]; ok {
 		name, _ := workspace.(string)
 		if !ValidName(name) {
@@ -42,43 +58,46 @@ func (c *Catalog) ParseFile(content []byte) (*Declaration, error) {
 		}
 		d.Workspace = name
 	}
+	return problems
+}
 
-	for _, key := range sortedKeys(document) {
-		if key == "format" || key == "workspace" {
+// parseSection adds the entities of one kind to the declaration. An empty section
+// is declared too: it means that no such entity must exist.
+func (c *Catalog) parseSection(d *Declaration, section string, content any) []Problem {
+	kind, ok := KindFromPlural(section)
+	if !ok {
+		return []Problem{{Path: section, Message: "unknown section"}}
+	}
+	items, ok := content.([]any)
+	if !ok && content != nil {
+		return []Problem{{Path: section, Message: "a list is expected"}}
+	}
+	var problems []Problem
+	d.Entities[kind] = []Entity{}
+	for i, item := range items {
+		entity, err := c.parseItem(d.Workspace, kind, item)
+		if err != nil {
+			problems = append(problems, locate(err, kind, fmt.Sprintf("%s[%d]", section, i))...)
 			continue
 		}
-		kind, ok := KindFromPlural(key)
-		if !ok {
-			problems = append(problems, Problem{Path: key, Message: "unknown section"})
-			continue
-		}
-		items, ok := document[key].([]any)
-		if !ok && document[key] != nil {
-			problems = append(problems, Problem{Path: key, Message: "a list is expected"})
-			continue
-		}
-		d.Entities[kind] = []Entity{}
-		for i, item := range items {
-			entity, err := c.parseItem(d.Workspace, kind, item)
-			var invalid *ValidationError
-			if errors.As(err, &invalid) {
-				for _, p := range invalid.Problems {
-					if p.Entity == "" || p.Entity == string(kind) {
-						p.Entity = fmt.Sprintf("%s[%d]", key, i)
-					}
-					problems = append(problems, p)
-				}
-				continue
-			} else if err != nil {
-				return nil, err
-			}
-			d.Entities[kind] = append(d.Entities[kind], entity)
+		d.Entities[kind] = append(d.Entities[kind], entity)
+	}
+	return problems
+}
+
+// locate gives the position of an item to the problems that have no name to show.
+func locate(err error, kind Kind, position string) []Problem {
+	var invalid *ValidationError
+	if !errors.As(err, &invalid) {
+		return []Problem{{Entity: position, Message: err.Error()}}
+	}
+	located := slices.Clone(invalid.Problems)
+	for i, p := range located {
+		if p.Entity == "" || p.Entity == string(kind) {
+			located[i].Entity = position
 		}
 	}
-	if len(problems) > 0 {
-		return nil, &ValidationError{Problems: problems}
-	}
-	return d, nil
+	return located
 }
 
 func (c *Catalog) parseItem(workspace string, kind Kind, item any) (Entity, error) {
@@ -97,30 +116,24 @@ func (c *Catalog) parseItem(workspace string, kind Kind, item any) (Entity, erro
 // database. Compiling the same file twice gives the same identifiers.
 func StableID(workspace string, kind Kind, name string) string {
 	sum := sha256.Sum256([]byte(refKey(workspace, kind, name)))
-	sum[6] = sum[6]&0x0f | 0x80
-	sum[8] = sum[8]&0x3f | 0x80
+	sum[6] = sum[6]&0x0f | 0x80 // UUID version 8: custom content
+	sum[8] = sum[8]&0x3f | 0x80 // RFC 9562 variant
 	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }
 
 // ValidName tells whether a name is acceptable for an entity or a workspace.
 func ValidName(name string) bool {
-	if name == "" || len(name) > 128 {
+	if name == "" || len(name) > maxNameLength {
 		return false
 	}
 	for i, r := range name {
-		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
-		if !letter && (i == 0 || !strings.ContainsRune("._-", r)) {
+		if !isAlphanumeric(r) && (i == 0 || !strings.ContainsRune("._-", r)) {
 			return false
 		}
 	}
 	return true
 }
 
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
+func isAlphanumeric(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
 }

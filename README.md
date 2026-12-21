@@ -118,17 +118,9 @@ Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl ce
 
 ## Work on Soaig
 
-`./start.sh` mounts the sources: a change to a Lua or Go file is applied within seconds. `./start.sh test` runs the linter, the unit tests with their 95% coverage, the integration tests, and the tests that break parts of the stack. `./start.sh test endurance` loads it while its configuration changes, as CI does for an hour every night.
+`./start.sh` mounts the sources: a change to a Lua or Go file is applied within seconds. `./start.sh test` runs the linters, the unit tests, the integration tests, and the tests that break parts of the stack.
 
-| Folder | Content |
-| --- | --- |
-| `dataplane/` | Gateway: router, balancer, plugin engine, SDK |
-| `plugins/` | Official plugins |
-| `controlplane/` | Admin API, storage, synchronization |
-| `agent/`, `cli/` | `soaig-agent` and `soaigctl` |
-| `internal/config/` | Model and compiler, shared by the control plane and the command line |
-| `api/` | OpenAPI, JSON Schemas, protobuf |
-| `bench/` | Throughput compared with Kong |
+The [development guide](docs/development.md) has a tour of the code, the tests, the Git hooks and the conventions.
 
 To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). For questions and ideas, join [Discord](https://discord.gg/WNWESv4jex). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
 

@@ -8,89 +8,13 @@ import (
 	"strings"
 )
 
-// SnapshotFormat is the version of the document read by the gateway. It must
-// match FORMAT in dataplane/soaig/snapshot.lua.
-const SnapshotFormat = 1
-
-// DefaultWorkspace always exists. Its plugins without scope also run on requests
-// that match no route.
-const DefaultWorkspace = "default"
-
-// Snapshot is a complete configuration with every reference resolved, so that a
-// gateway only reads tables while it serves requests.
-type Snapshot struct {
-	Format        int                                    `json:"format"`
-	Version       uint64                                 `json:"version"`
-	Services      []SnapshotService                      `json:"services"`
-	Upstreams     map[string]UpstreamSpec                `json:"upstreams"`
-	Routes        []SnapshotRoute                        `json:"routes"`
-	Consumers     map[string]SnapshotConsumer            `json:"consumers"`
-	Credentials   map[string]map[string]SnapshotIdentity `json:"credentials"`
-	GlobalPlugins []SnapshotPlugin                       `json:"global_plugins"`
-}
-
-// SnapshotService is a service in a snapshot. Upstream is an identifier.
-type SnapshotService struct {
-	ID        string `json:"id"`
-	Workspace string `json:"workspace"`
-	ServiceSpec
-}
-
-// SnapshotRoute is a route with its plugins resolved. Service is an identifier.
-type SnapshotRoute struct {
-	ID        string `json:"id"`
-	Workspace string `json:"workspace"`
-	RouteSpec
-	Plugins []SnapshotPlugin `json:"plugins,omitempty"`
-}
-
-// SnapshotConsumer is a consumer in a snapshot.
-type SnapshotConsumer struct {
-	ID        string `json:"id"`
-	Workspace string `json:"workspace"`
-	ConsumerSpec
-}
-
-// SnapshotIdentity links a credential to its consumer.
-type SnapshotIdentity struct {
-	Name     string `json:"name"`
-	Consumer string `json:"consumer"`
-	// ExpiresAt is in Unix seconds.
-	ExpiresAt int64 `json:"expires_at,omitempty"`
-}
-
-// SnapshotPlugin is a plugin to run on a route: the configuration that applies
-// by default, and the ones that replace it for some consumers.
-type SnapshotPlugin struct {
-	Plugin    string                     `json:"plugin"`
-	Default   *SnapshotBinding           `json:"default,omitempty"`
-	Consumers map[string]SnapshotBinding `json:"consumers,omitempty"`
-}
-
-// SnapshotBinding is the configuration of a plugin binding.
-type SnapshotBinding struct {
-	ID     string          `json:"id"`
-	Config json.RawMessage `json:"config"`
-}
-
-type binding struct {
-	entity Entity
-	spec   PluginSpec
-}
-
-// scopes indexes the bindings of a workspace, so that resolving a route does not
-// read the bindings of the others.
-type scopes struct {
-	global  []binding
-	service map[string][]binding
-	route   map[string][]binding
-}
+var defaultPorts = map[string]int{"http": 80, "https": 443}
 
 type compiler struct {
 	problems []Problem
-	ids      map[string]string
-	seen     map[string]Entity
-	bindings map[string]*scopes
+	ids      map[string]string  // identifiers of the entities, by refKey
+	seen     map[string]Entity  // owners of the values that must be unique
+	bindings map[string]*scopes // by workspace
 }
 
 // Compile resolves entities into a snapshot. Entities must come from
@@ -166,38 +90,47 @@ func (c *compiler) add(s *Snapshot, e Entity) {
 	case KindUpstream:
 		s.Upstreams[e.ID] = decode[UpstreamSpec](c, e)
 	case KindService:
-		spec := decode[ServiceSpec](c, e)
-		spec.Upstream = c.lookup(e, KindUpstream, spec.Upstream)
-		c.checkPath(e, "path", spec.Path)
-		if spec.Port == 0 {
-			spec.Port = 80
-			if spec.Protocol == "https" {
-				spec.Port = 443
-			}
-		}
-		s.Services = append(s.Services, SnapshotService{ID: e.ID, Workspace: e.Workspace, ServiceSpec: spec})
+		s.Services = append(s.Services, c.service(e))
 	case KindRoute:
-		spec := decode[RouteSpec](c, e)
-		spec.Service = c.lookup(e, KindService, spec.Service)
-		for i, path := range spec.Paths {
-			c.checkPath(e, fmt.Sprintf("paths.%d", i), path)
-		}
-		s.Routes = append(s.Routes, SnapshotRoute{ID: e.ID, Workspace: e.Workspace, RouteSpec: spec})
+		s.Routes = append(s.Routes, c.route(e))
 	case KindConsumer:
-		spec := decode[ConsumerSpec](c, e)
-		if spec.CustomID != "" {
-			scope := e.Workspace + "/custom_id/" + spec.CustomID
-			if other, exists := c.seen[scope]; exists {
-				c.fail(e, "custom_id", "%s already has this identifier", other.ref())
-			}
-			c.seen[scope] = e
-		}
-		s.Consumers[e.ID] = SnapshotConsumer{ID: e.ID, Workspace: e.Workspace, ConsumerSpec: spec}
+		s.Consumers[e.ID] = c.consumer(e)
 	case KindKey:
 		c.addKey(s, e)
 	case KindPlugin:
 		c.addBinding(e)
 	}
+}
+
+func (c *compiler) service(e Entity) SnapshotService {
+	spec := decode[ServiceSpec](c, e)
+	spec.Upstream = c.lookup(e, KindUpstream, spec.Upstream)
+	c.checkPath(e, "path", spec.Path)
+	if spec.Port == 0 {
+		spec.Port = defaultPorts[spec.Protocol]
+	}
+	return SnapshotService{ID: e.ID, Workspace: e.Workspace, ServiceSpec: spec}
+}
+
+func (c *compiler) route(e Entity) SnapshotRoute {
+	spec := decode[RouteSpec](c, e)
+	spec.Service = c.lookup(e, KindService, spec.Service)
+	for i, path := range spec.Paths {
+		c.checkPath(e, fmt.Sprintf("paths.%d", i), path)
+	}
+	return SnapshotRoute{ID: e.ID, Workspace: e.Workspace, RouteSpec: spec}
+}
+
+func (c *compiler) consumer(e Entity) SnapshotConsumer {
+	spec := decode[ConsumerSpec](c, e)
+	if spec.CustomID != "" {
+		scope := e.Workspace + "/custom_id/" + spec.CustomID
+		if other, exists := c.seen[scope]; exists {
+			c.fail(e, "custom_id", "%s already has this identifier", other.ref())
+		}
+		c.seen[scope] = e
+	}
+	return SnapshotConsumer{ID: e.ID, Workspace: e.Workspace, ConsumerSpec: spec}
 }
 
 func (c *compiler) addKey(s *Snapshot, e Entity) {
@@ -232,15 +165,7 @@ func (c *compiler) addBinding(e Entity) {
 		in = &scopes{service: map[string][]binding{}, route: map[string][]binding{}}
 		c.bindings[e.Workspace] = in
 	}
-	b := binding{entity: e, spec: spec}
-	switch {
-	case spec.Route != "":
-		in.route[spec.Route] = append(in.route[spec.Route], b)
-	case spec.Service != "":
-		in.service[spec.Service] = append(in.service[spec.Service], b)
-	default:
-		in.global = append(in.global, b)
-	}
+	in.add(binding{entity: e, spec: spec})
 }
 
 // checkPath refuses the paths that no normalized request can match.
@@ -253,39 +178,4 @@ func (c *compiler) checkPath(e Entity, field, path string) {
 			c.fail(e, field, "relative segments are not allowed")
 		}
 	}
-}
-
-// resolve keeps the most specific binding of each plugin for a route, once
-// without consumer and once per consumer: route, then service, then workspace.
-func resolve(in *scopes, service, route string) []SnapshotPlugin {
-	if in == nil {
-		return nil
-	}
-	chosen := map[string]*SnapshotPlugin{}
-	// From the least to the most specific: the last one wins.
-	for _, bindings := range [][]binding{in.global, in.service[service], in.route[route]} {
-		for _, b := range bindings {
-			p := chosen[b.spec.Plugin]
-			if p == nil {
-				p = &SnapshotPlugin{Plugin: b.spec.Plugin}
-				chosen[b.spec.Plugin] = p
-			}
-			resolved := SnapshotBinding{ID: b.entity.ID, Config: b.spec.Config}
-			if b.spec.Consumer == "" {
-				p.Default = &resolved
-				continue
-			}
-			if p.Consumers == nil {
-				p.Consumers = map[string]SnapshotBinding{}
-			}
-			p.Consumers[b.spec.Consumer] = resolved
-		}
-	}
-
-	plugins := make([]SnapshotPlugin, 0, len(chosen))
-	for _, p := range chosen {
-		plugins = append(plugins, *p)
-	}
-	slices.SortFunc(plugins, func(a, b SnapshotPlugin) int { return strings.Compare(a.Plugin, b.Plugin) })
-	return plugins
 }

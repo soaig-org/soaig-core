@@ -87,29 +87,43 @@ local function render_histogram(out, name, labels, series)
   out[#out + 1] = name .. "_count{" .. labels .. "} " .. format_number(count)
 end
 
+--- Splits "name_bucket" into the name of its histogram and "bucket".
+local function histogram_part(name)
+  local base, part = name:match("^(.*)_(%a+)$")
+  if base and families[base] and families[base].kind == "histogram" then
+    return base, part
+  end
+end
+
+--- Adds a value to the series of a histogram: a bucket, the sum or the count.
+local function add_part(all_series, labels, part, value)
+  local bound
+  if part == "bucket" then
+    labels, bound = labels:match('^(.*),le="([^"]+)"$')
+  end
+  local series = all_series[labels] or { buckets = {} }
+  all_series[labels] = series
+  if bound then
+    series.buckets[bound] = value
+  else
+    series[part] = value
+  end
+end
+
+--- Values of the dictionary by family, then by labels.
 local function group(dict)
   local grouped = {}
   for _, key in ipairs(dict:get_keys(0)) do
     local name, labels = key:match("^([%w_]+){(.*)}$")
     local value = dict:get(key)
     if name and value then
-      local base, part = name:match("^(.*)_(%a+)$")
-      if base and families[base] and families[base].kind == "histogram" then
-        grouped[base] = grouped[base] or {}
-        local bound
-        if part == "bucket" then
-          labels, bound = labels:match('^(.*),le="([^"]+)"$')
-        end
-        local series = grouped[base][labels] or { buckets = {} }
-        grouped[base][labels] = series
-        if bound then
-          series.buckets[bound] = value
-        else
-          series[part] = value
-        end
+      local histogram, part = histogram_part(name)
+      local family = histogram or name
+      grouped[family] = grouped[family] or {}
+      if histogram then
+        add_part(grouped[family], labels, part, value)
       else
-        grouped[name] = grouped[name] or {}
-        grouped[name][labels] = value
+        grouped[family][labels] = value
       end
     end
   end
@@ -125,30 +139,40 @@ local function sorted_keys(map)
   return keys
 end
 
+local function render_header(out, name, kind, help)
+  out[#out + 1] = "# HELP " .. name .. " " .. help
+  out[#out + 1] = "# TYPE " .. name .. " " .. kind
+end
+
+local function render_sample(out, name, labels, value)
+  out[#out + 1] = name .. (labels == "" and "" or "{" .. labels .. "}") .. " " .. format_number(value)
+end
+
+local function render_family(out, name, all_series)
+  local family = families[name] or { kind = "untyped", help = name }
+  render_header(out, name, family.kind, family.help)
+  local render = family.kind == "histogram" and render_histogram or render_sample
+  for _, labels in ipairs(sorted_keys(all_series)) do
+    render(out, name, labels, all_series[labels])
+  end
+end
+
+local function render_gauge(out, gauge)
+  render_header(out, gauge.name, "gauge", gauge.help)
+  for _, sample in ipairs(gauge.samples or { { labels = "", value = gauge.value } }) do
+    render_sample(out, gauge.name, sample.labels, sample.value)
+  end
+end
+
 --- Renders the shared metrics, followed by gauges computed on demand.
 function _M.render(gauges)
   local out = {}
   local grouped = group(ngx.shared.soaig_metrics)
   for _, name in ipairs(sorted_keys(grouped)) do
-    local family = families[name] or { kind = "untyped", help = name }
-    out[#out + 1] = "# HELP " .. name .. " " .. family.help
-    out[#out + 1] = "# TYPE " .. name .. " " .. family.kind
-    for _, labels in ipairs(sorted_keys(grouped[name])) do
-      local value = grouped[name][labels]
-      if family.kind == "histogram" then
-        render_histogram(out, name, labels, value)
-      else
-        out[#out + 1] = name .. (labels == "" and "" or "{" .. labels .. "}") .. " " .. format_number(value)
-      end
-    end
+    render_family(out, name, grouped[name])
   end
   for _, gauge in ipairs(gauges or {}) do
-    out[#out + 1] = "# HELP " .. gauge.name .. " " .. gauge.help
-    out[#out + 1] = "# TYPE " .. gauge.name .. " gauge"
-    for _, sample in ipairs(gauge.samples or { { labels = "", value = gauge.value } }) do
-      local labels = sample.labels == "" and "" or "{" .. sample.labels .. "}"
-      out[#out + 1] = gauge.name .. labels .. " " .. format_number(sample.value)
-    end
+    render_gauge(out, gauge)
   end
   return concat(out, "\n") .. "\n"
 end

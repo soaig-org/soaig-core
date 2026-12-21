@@ -57,7 +57,7 @@ function _M.versions()
 end
 
 local function prepare(handler, binding)
-  if not binding or not binding.config then
+  if not binding.config then
     return nil
   end
   local config = binding.config

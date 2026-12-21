@@ -1,0 +1,51 @@
+# Soaig, instructions for coding agents
+
+Soaig is a minimalist, open source gateway: an API gateway first, an AI gateway next. This repository holds the gateway (Lua on OpenResty), its control plane (Go, PostgreSQL), the agent that links them and the `soaigctl` command.
+
+Read [`docs/development.md`](docs/development.md) before a change: it has the tour of the code and the common changes. The decisions in [`docs/adr`](docs/adr/README.md) are binding. A change that contradicts one comes with a new record.
+
+## Structure
+
+| Folder | Content |
+| --- | --- |
+| `dataplane/soaig/` | Gateway: phases (`runtime.lua`), router, balancer, plugin engine, SDK (`init.lua`) |
+| `dataplane/nginx/` | nginx configuration |
+| `plugins/<name>/` | Official plugins: `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
+| `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `app` (startup) |
+| `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
+| `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
+| `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
+| `tests/`, `bench/` | Integration, resilience and endurance tests, benchmark |
+| `docker/`, `deploy/` | Images, development stack |
+
+## Commands
+
+```bash
+./start.sh                # run everything in Docker
+./start.sh test           # every test
+./start.sh test lua       # or go, stack
+go test ./...             # Go without Docker, database tests are skipped
+golangci-lint run --build-tags=integration
+```
+
+## Rules of this repository
+
+- Coverage stays above 97% for Go and 99% for Lua. Never lower a threshold, disable a linter or skip a test to pass.
+- A plugin only uses the SDK, `require "soaig"`, never the internal modules of the gateway.
+- On the path of a request, nothing blocks, and what can be prepared when the configuration is loaded is not computed again.
+- The gateway keeps serving when the control plane or the database is down.
+- The contract in `api/` changes in the same commit as the code.
+- A published database migration never changes: add a new one.
+- Do not edit `internal/syncpb`, it is generated.
+
+## Rules of every Soaig repository
+
+- **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/): `type: subject` or `type(scope): subject`, 72 characters at most. Types: feat, fix, docs, test, refactor, perf, build, ci, chore. One subject for each commit.
+- **Branches**: `main` only changes through a pull request whose checks pass. Never force push to it.
+- **Hooks**: run `lefthook install` once. Do not bypass them with `--no-verify`.
+- **Clean code**: small functions with one purpose, names that explain, no dead code. A comment says why, not what.
+- **Tests** come with the code, and a bug fix comes with a test that fails without it.
+- **Minimalism**: prefer less code, and add a dependency only when there is no reasonable way without it.
+- **Security**: never commit a secret, not even for tests. Certificates and development tokens are generated on the machine, and [gitleaks](https://github.com/gitleaks/gitleaks) checks every commit. GitHub Actions are pinned by commit SHA, with the smallest permissions.
+- **Documentation** is in simple English, changes with the code, and never announces what does not exist or a number that was not measured.
+- **License**: Apache 2.0. Do not add code under an incompatible one.

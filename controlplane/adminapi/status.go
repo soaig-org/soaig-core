@@ -1,0 +1,67 @@
+package adminapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+)
+
+// offlineAfter is three missed reports of a data plane.
+const offlineAfter = 30 * time.Second
+
+func (s *server) ready(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Store.Ping(r.Context()); err != nil {
+		return &apiError{http.StatusServiceUnavailable, "database_unavailable", "The database does not answer."}
+	}
+	reply(w, http.StatusOK, map[string]string{"status": "ready"})
+	return nil
+}
+
+func (s *server) getSnapshot(w http.ResponseWriter, r *http.Request) error {
+	snapshot, err := s.Store.LatestSnapshot(r.Context())
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, snapshot)
+	return nil
+}
+
+func (s *server) listPlugins(w http.ResponseWriter, _ *http.Request) error {
+	reply(w, http.StatusOK, map[string]any{"items": s.Catalog.Plugins()})
+	return nil
+}
+
+type dataPlane struct {
+	store.DataPlane
+	State string `json:"state"`
+}
+
+// state compares a data plane with the published snapshot.
+func (s *server) state(node store.DataPlane, published uint64) string {
+	switch {
+	case s.Now().Sub(node.LastSeenAt) > offlineAfter:
+		return "offline"
+	case node.SnapshotVersion != published:
+		return "outdated"
+	default:
+		return "healthy"
+	}
+}
+
+func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
+	nodes, err := s.Store.DataPlanes(r.Context())
+	if err != nil {
+		return err
+	}
+	snapshot, err := s.Store.LatestSnapshot(r.Context())
+	if err != nil {
+		return err
+	}
+	items := make([]dataPlane, len(nodes))
+	for i, node := range nodes {
+		items[i] = dataPlane{DataPlane: node, State: s.state(node, snapshot.Version)}
+	}
+	reply(w, http.StatusOK, map[string]any{"items": items, "snapshot_version": snapshot.Version})
+	return nil
+}

@@ -2,6 +2,7 @@
 -- Each subfolder holds tls.crt and tls.key, as Kubernetes mounts them. The names
 -- come from the certificate itself. Changes are picked up without a restart.
 local ffi = require "ffi"
+local file = require "soaig.file"
 local ssl = require "ngx.ssl"
 local pkey = require "resty.openssl.pkey"
 local x509 = require "resty.openssl.x509"
@@ -31,16 +32,6 @@ local function folders(root)
   end
   ffi.C.globfree(result)
   return found
-end
-
-local function read(name)
-  local file, err = io.open(name, "rb")
-  if not file then
-    return nil, err
-  end
-  local content = file:read("*a")
-  file:close()
-  return content
 end
 
 local function names_of(certificate)
@@ -82,29 +73,48 @@ local function parse(certificate_text, key_text)
   return { chain = chain, key = private, names = names_of(certificate) }
 end
 
+--- Text of both files of a folder, or nil and a message.
+local function read_pair(folder)
+  local certificate, err = file.read(folder .. "/tls.crt")
+  if not certificate then
+    return nil, err
+  end
+  local key
+  key, err = file.read(folder .. "/tls.key")
+  if not key then
+    return nil, err
+  end
+  return { certificate = certificate, key = key }
+end
+
+--- Entry of a folder. `known` is the previous one, kept when the files are
+-- unchanged or unusable.
+local function load_folder(folder, known)
+  local pair, err = read_pair(folder)
+  if not pair then
+    ngx.log(ngx.ERR, "certificate not read: ", err)
+    return known
+  end
+  local source = pair.certificate .. pair.key
+  if known and known.source == source then
+    return known
+  end
+  local entry
+  entry, err = parse(pair.certificate, pair.key)
+  if not entry then
+    ngx.log(ngx.ERR, "certificate ", folder, " refused: ", err)
+    return known
+  end
+  entry.source = source
+  ngx.log(ngx.NOTICE, "certificate ", folder, " loaded for ", table.concat(entry.names, ", "))
+  return entry
+end
+
 --- Reads the folder again. A broken certificate never replaces a good one.
 function _M.scan(root)
   local seen, names = {}, {}
   for _, folder in ipairs(folders(root)) do
-    local entry = loaded[folder]
-    local certificate, err = read(folder .. "/tls.crt")
-    local key
-    if certificate then
-      key, err = read(folder .. "/tls.key")
-    end
-    local source = key and certificate .. key
-    if not source then
-      ngx.log(ngx.ERR, "certificate not read: ", err)
-    elseif not entry or entry.source ~= source then
-      local parsed
-      parsed, err = parse(certificate, key)
-      if parsed then
-        parsed.source, entry = source, parsed
-        ngx.log(ngx.NOTICE, "certificate ", folder, " loaded for ", table.concat(parsed.names, ", "))
-      else
-        ngx.log(ngx.ERR, "certificate ", folder, " refused: ", err)
-      end
-    end
+    local entry = load_folder(folder, loaded[folder])
     seen[folder] = entry
     for _, name in ipairs(entry and entry.names or {}) do
       names[name] = names[name] or entry

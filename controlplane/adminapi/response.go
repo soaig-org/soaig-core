@@ -1,0 +1,93 @@
+package adminapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/config"
+)
+
+// apiError is an error with its HTTP answer.
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+func notFound(message string) *apiError {
+	return &apiError{http.StatusNotFound, "not_found", message}
+}
+
+// handlerFunc answers a request, or returns the error to answer with.
+type handlerFunc func(http.ResponseWriter, *http.Request) error
+
+// handler gives every operation the same error handling.
+func (s *server) handler(handle handlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := handle(w, r)
+		if err == nil {
+			return
+		}
+		if answer := toAPIError(err); answer != nil {
+			replyError(w, answer, problems(err)...)
+			return
+		}
+		s.Logger.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		replyError(w, &apiError{http.StatusInternalServerError, "internal_error", "The control plane hit an unexpected error."})
+	})
+}
+
+// toAPIError returns nil for an error that is not the fault of the client.
+func toAPIError(err error) *apiError {
+	var answer *apiError
+	var invalid *config.ValidationError
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &answer):
+		return answer
+	case errors.As(err, &invalid):
+		return &apiError{http.StatusUnprocessableEntity, "invalid_configuration", "The configuration is not valid."}
+	case errors.As(err, &tooLarge):
+		return &apiError{http.StatusRequestEntityTooLarge, "too_large", "The request body is too large."}
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("This object does not exist.")
+	case errors.Is(err, store.ErrConflict):
+		return &apiError{http.StatusConflict, "already_exists", "An object with this name already exists."}
+	case errors.Is(err, store.ErrNotEmpty):
+		return &apiError{http.StatusConflict, "not_empty", "Delete the content of the workspace first."}
+	default:
+		return nil
+	}
+}
+
+func problems(err error) []config.Problem {
+	var invalid *config.ValidationError
+	if errors.As(err, &invalid) {
+		return invalid.Problems
+	}
+	return nil
+}
+
+// invalidField reports one wrong field of a request.
+func invalidField(path, message string) error {
+	return &config.ValidationError{Problems: []config.Problem{{Path: path, Message: message}}}
+}
+
+func reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body) // the client is gone
+}
+
+func replyError(w http.ResponseWriter, e *apiError, problems ...config.Problem) {
+	type body struct {
+		Code     string           `json:"code"`
+		Message  string           `json:"message"`
+		Problems []config.Problem `json:"problems,omitempty"`
+	}
+	reply(w, e.status, map[string]body{"error": {Code: e.code, Message: e.message, Problems: problems}})
+}

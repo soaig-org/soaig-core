@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,95 +27,31 @@ import (
 	"github.com/soaig-org/soaig-core/plugins"
 )
 
-const (
-	minTokenLength  = 32
-	shutdownTimeout = 10 * time.Second
-)
+const shutdownTimeout = 10 * time.Second
 
-// Config is read from the environment.
-type Config struct {
-	DatabaseURL string
-	AdminToken  string
-	AdminListen string
-	SyncListen  string
-	TLSDir      string
-	// PluginsDir holds the plugins that are not official ones, if any.
-	PluginsDir string
-}
-
-// ConfigFromEnv reads the SOAIG_ variables.
-func ConfigFromEnv(getenv func(string) string) (Config, error) {
-	or := func(name, fallback string) string {
-		if value := getenv(name); value != "" {
-			return value
-		}
-		return fallback
-	}
-	c := Config{
-		DatabaseURL: getenv("SOAIG_DATABASE_URL"),
-		AdminToken:  getenv("SOAIG_ADMIN_TOKEN"),
-		AdminListen: or("SOAIG_ADMIN_LISTEN", ":8001"),
-		SyncListen:  or("SOAIG_SYNC_LISTEN", ":8005"),
-		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
-		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
-	}
-	if c.DatabaseURL == "" {
-		return c, errors.New("SOAIG_DATABASE_URL is required")
-	}
-	if len(c.AdminToken) < minTokenLength {
-		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
-	}
-	return c, nil
+// dependencies is what the servers share.
+type dependencies struct {
+	catalog *config.Catalog
+	tls     *tls.Config
+	store   *store.Store
 }
 
 // Run serves until ctx ends. ready, if any, receives the listening addresses.
 func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, sync net.Addr)) error {
-	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders(c.PluginsDir)...)
+	deps, err := load(ctx, c)
 	if err != nil {
 		return err
 	}
-	signer, err := pki.LoadSigningKey(filepath.Join(c.TLSDir, pki.SigningFile))
-	if err != nil {
-		return fmt.Errorf("loading the signing key: %w", err)
-	}
-	tlsConfig, err := pki.ServerTLS(c.TLSDir)
-	if err != nil {
-		return fmt.Errorf("loading the TLS certificate: %w", err)
-	}
-	db, err := store.Open(ctx, c.DatabaseURL, signer)
+	defer deps.store.Close()
+	adminListener, syncListener, err := listen(ctx, c)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	admin := newAdminServer(c, deps, logger)
+	configSync := syncserver.New(deps.store, logger)
+	rpc := newSyncServer(deps.tls, configSync)
 
-	var listen net.ListenConfig
-	adminListener, err := listen.Listen(ctx, "tcp", c.AdminListen)
-	if err != nil {
-		return err
-	}
-	syncListener, err := listen.Listen(ctx, "tcp", c.SyncListen)
-	if err != nil {
-		_ = adminListener.Close()
-		return err
-	}
-
-	admin := &http.Server{
-		Handler: adminapi.New(adminapi.Options{
-			Store: db, Catalog: catalog, Token: c.AdminToken, OpenAPI: api.OpenAPI, Schemas: api.Schemas, Logger: logger,
-		}),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-	configSync := syncserver.New(db, logger)
-	rpc := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(tlsConfig)),
-		// Detects the nodes that vanished without closing their connection.
-		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 20 * time.Second, Timeout: 10 * time.Second}),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second, PermitWithoutStream: true}),
-	)
-	syncpb.RegisterConfigSyncServer(rpc, configSync)
-
+	// The first server that fails stops the others.
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	go configSync.Run(ctx)
@@ -136,4 +73,60 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return cause
 	}
 	return nil
+}
+
+// load reads the files and opens the database.
+func load(ctx context.Context, c Config) (*dependencies, error) {
+	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders(c.PluginsDir)...)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := pki.LoadSigningKey(filepath.Join(c.TLSDir, pki.SigningFile))
+	if err != nil {
+		return nil, fmt.Errorf("loading the signing key: %w", err)
+	}
+	tlsConfig, err := pki.ServerTLS(c.TLSDir)
+	if err != nil {
+		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
+	}
+	db, err := store.Open(ctx, c.DatabaseURL, signer)
+	if err != nil {
+		return nil, err
+	}
+	return &dependencies{catalog: catalog, tls: tlsConfig, store: db}, nil
+}
+
+func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error) {
+	var listen net.ListenConfig
+	if admin, err = listen.Listen(ctx, "tcp", c.AdminListen); err != nil {
+		return nil, nil, err
+	}
+	if sync, err = listen.Listen(ctx, "tcp", c.SyncListen); err != nil {
+		_ = admin.Close()
+		return nil, nil, err
+	}
+	return admin, sync, nil
+}
+
+func newAdminServer(c Config, deps *dependencies, logger *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler: adminapi.New(adminapi.Options{
+			Store: deps.store, Catalog: deps.catalog, Token: c.AdminToken,
+			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Logger: logger,
+		}),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
+
+func newSyncServer(tlsConfig *tls.Config, service syncpb.ConfigSyncServer) *grpc.Server {
+	server := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(tlsConfig)),
+		// Detects the nodes that vanished without closing their connection.
+		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 20 * time.Second, Timeout: 10 * time.Second}),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second, PermitWithoutStream: true}),
+	)
+	syncpb.RegisterConfigSyncServer(server, service)
+	return server
 }

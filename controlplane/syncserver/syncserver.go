@@ -23,10 +23,12 @@ import (
 )
 
 const (
-	retryListen = 2 * time.Second
+	defaultRetryListen = 2 * time.Second
 	// Catches a publication whose notification was lost.
 	refreshPeriod = 30 * time.Second
 )
+
+type stream = grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage]
 
 // Store is what the server needs from the database.
 type Store interface {
@@ -40,6 +42,8 @@ type Server struct {
 	syncpb.UnimplementedConfigSyncServer
 	store  Store
 	logger *slog.Logger
+	// retryListen is the shortest delay before listening to the database again.
+	retryListen time.Duration
 
 	mu      sync.Mutex
 	latest  *syncpb.Snapshot
@@ -48,26 +52,13 @@ type Server struct {
 
 // New returns a server. Run must be started for it to follow publications.
 func New(s Store, logger *slog.Logger) *Server {
-	return &Server{store: s, logger: logger, changed: make(chan struct{})}
+	return &Server{store: s, logger: logger, retryListen: defaultRetryListen, changed: make(chan struct{})}
 }
 
 // Run follows publications until ctx ends.
 func (s *Server) Run(ctx context.Context) {
 	wake := make(chan struct{}, 1)
-	go func() {
-		for ctx.Err() == nil {
-			err := s.store.Listen(ctx, func() {
-				select {
-				case wake <- struct{}{}:
-				default:
-				}
-			})
-			if ctx.Err() == nil {
-				s.logger.Warn("lost the notifications of the database", "error", err)
-				sleep(ctx, retryListen+rand.N(retryListen)) // #nosec G404 -- not a secret
-			}
-		}
-	}()
+	go s.listen(ctx, wake)
 	ticker := time.NewTicker(refreshPeriod)
 	defer ticker.Stop()
 	for {
@@ -83,6 +74,23 @@ func (s *Server) Run(ctx context.Context) {
 	}
 }
 
+// listen fills wake after each publication, and survives a lost database.
+func (s *Server) listen(ctx context.Context, wake chan<- struct{}) {
+	notify := func() {
+		select {
+		case wake <- struct{}{}:
+		default: // a refresh is already due
+		}
+	}
+	for ctx.Err() == nil {
+		err := s.store.Listen(ctx, notify)
+		if ctx.Err() == nil {
+			s.logger.Warn("lost the notifications of the database", "error", err)
+			sleep(ctx, s.retryListen+rand.N(s.retryListen)) // #nosec G404 -- not a secret
+		}
+	}
+}
+
 func sleep(ctx context.Context, d time.Duration) {
 	select {
 	case <-ctx.Done():
@@ -90,6 +98,7 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// refresh replaces the latest snapshot and wakes up the connections.
 func (s *Server) refresh(ctx context.Context) error {
 	snapshot, err := s.store.LatestSnapshot(ctx)
 	if err != nil {
@@ -107,6 +116,7 @@ func (s *Server) refresh(ctx context.Context) error {
 	return nil
 }
 
+// current returns the latest snapshot, and a channel closed when it is replaced.
 func (s *Server) current() (*syncpb.Snapshot, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -115,22 +125,25 @@ func (s *Server) current() (*syncpb.Snapshot, <-chan struct{}) {
 
 // identity is the common name of the verified client certificate.
 func identity(ctx context.Context) (string, error) {
-	p, _ := peer.FromContext(ctx)
-	if p != nil {
-		if info, ok := p.AuthInfo.(credentials.TLSInfo); ok && len(info.State.VerifiedChains) > 0 {
-			name := info.State.VerifiedChains[0][0].Subject.CommonName
-			if config.ValidName(name) {
-				return name, nil
-			}
-		}
+	refused := status.Error(codes.Unauthenticated, "a client certificate with a valid name is required")
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return "", refused
 	}
-	return "", status.Error(codes.Unauthenticated, "a client certificate with a valid name is required")
+	info, ok := p.AuthInfo.(credentials.TLSInfo)
+	if !ok || len(info.State.VerifiedChains) == 0 {
+		return "", refused
+	}
+	name := info.State.VerifiedChains[0][0].Subject.CommonName
+	if !config.ValidName(name) {
+		return "", refused
+	}
+	return name, nil
 }
 
 // Connect serves one data plane.
-func (s *Server) Connect(stream grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage]) error {
-	ctx := stream.Context()
-	name, err := identity(ctx)
+func (s *Server) Connect(stream stream) error {
+	name, err := identity(stream.Context())
 	if err != nil {
 		return err
 	}
@@ -152,17 +165,22 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[syncpb.AgentMessage, sy
 	}
 
 	received := make(chan error, 1)
-	go func() { received <- s.receive(stream, name, hello, logger) }()
+	node := store.DataPlane{Name: name, AgentVersion: hello.GetAgentVersion(), SnapshotVersion: hello.GetSnapshotVersion()}
+	go func() { received <- s.receive(stream, node, logger) }()
+	return s.send(stream, hello.GetSnapshotVersion(), received)
+}
 
-	sent := hello.GetSnapshotVersion()
+// send pushes each new snapshot until the data plane leaves. known is the version
+// that the data plane already has.
+func (s *Server) send(stream stream, known uint64, received <-chan error) error {
 	for {
 		snapshot, changed := s.current()
-		if snapshot != nil && snapshot.GetVersion() != sent {
+		if snapshot != nil && snapshot.GetVersion() != known {
 			message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}
 			if err := stream.Send(message); err != nil {
 				return err
 			}
-			sent = snapshot.GetVersion()
+			known = snapshot.GetVersion()
 		}
 		select {
 		case err := <-received:
@@ -173,10 +191,10 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[syncpb.AgentMessage, sy
 }
 
 // receive records acknowledgements and reports until the stream ends.
-func (s *Server) receive(stream grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage], name string, hello *syncpb.Hello, logger *slog.Logger) error {
-	node := store.DataPlane{Name: name, AgentVersion: hello.GetAgentVersion(), SnapshotVersion: hello.GetSnapshotVersion()}
+func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logger) error {
+	ctx := stream.Context()
 	for {
-		if err := s.store.SaveDataPlane(stream.Context(), node); err != nil && stream.Context().Err() == nil {
+		if err := s.store.SaveDataPlane(ctx, node); err != nil && ctx.Err() == nil {
 			logger.Error("cannot record the state of the data plane", "error", err)
 		}
 		message, err := stream.Recv()
@@ -187,17 +205,21 @@ func (s *Server) receive(stream grpc.BidiStreamingServer[syncpb.AgentMessage, sy
 			return err
 		}
 		if ack := message.GetAck(); ack != nil {
-			node.LastError = ack.GetError()
-			if ack.GetError() == "" {
-				node.SnapshotVersion = ack.GetVersion()
-				logger.Info("snapshot applied", "version", ack.GetVersion())
-			} else {
-				logger.Error("snapshot refused", "version", ack.GetVersion(), "error", ack.GetError())
-			}
+			acknowledge(&node, ack, logger)
 		}
 		if report := message.GetReport(); report != nil {
 			node.SnapshotVersion = report.GetSnapshotVersion()
 			node.Status = report.GetStatus()
 		}
 	}
+}
+
+func acknowledge(node *store.DataPlane, ack *syncpb.Ack, logger *slog.Logger) {
+	node.LastError = ack.GetError()
+	if ack.GetError() != "" {
+		logger.Error("snapshot refused", "version", ack.GetVersion(), "error", ack.GetError())
+		return
+	}
+	node.SnapshotVersion = ack.GetVersion()
+	logger.Info("snapshot applied", "version", ack.GetVersion())
 }

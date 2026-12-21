@@ -981,7 +981,7 @@ paths:
     get:
       tags:
       - Operations
-      operationId: listPlugins
+      operationId: listAvailablePlugins
       summary: List the available plugins
       responses:
         '200':
@@ -1185,6 +1185,8 @@ components:
           $ref: schemas/upstream.json#/properties/name
         targets:
           $ref: schemas/upstream.json#/properties/targets
+        health_check:
+          $ref: schemas/upstream.json#/properties/health_check
     UpstreamDocument:
       $ref: schemas/upstream.json
     Service:

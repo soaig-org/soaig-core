@@ -1,0 +1,8 @@
+# Secrets that Git must never hold. `gitleaks git` reads this file.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public keys of the examples and of the benchmark"
+regexTarget = "secret"
+regexes = ['^demo-key-do-not-use-in-production$', '^benchmark-key$']

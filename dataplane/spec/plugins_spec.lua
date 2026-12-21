@@ -97,6 +97,11 @@ describe("plugins.compile", function()
     assert.equal(1, plan.access[1].by_consumer.c1.a)
   end)
 
+  it("ignores a binding without configuration", function()
+    local plan = plugins.compile({ { plugin = "t-one", default = { id = "4" } } })
+    assert.is_nil(plan.access[1].config)
+  end)
+
   it("reports what is wrong", function()
     local cases = {
       { { plugin = "t-none" }, "plugin 't-none' is not allowed on this node" },

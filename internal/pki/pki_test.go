@@ -2,7 +2,11 @@ package pki_test
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
@@ -158,6 +162,18 @@ func TestGenerateFailures(t *testing.T) {
 	if err := pki.Generate(dir, nil, []string{"node"}); err == nil {
 		t.Error("a node that cannot be written must be reported")
 	}
+	if err := os.RemoveAll(filepath.Join(dir, "control-plane")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "control-plane"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.Generate(dir, []string{"cp"}, nil); err == nil {
+		t.Error("a control plane that cannot be written must be reported")
+	}
+	if err := pki.Generate(dir, []string{"é"}, nil); err == nil {
+		t.Error("a name that no certificate can hold is accepted")
+	}
 	for _, file := range []string{pki.VerifyingFile, pki.SigningFile} {
 		if err := os.Remove(filepath.Join(dir, "authority", file)); err != nil {
 			t.Fatal(err)
@@ -169,5 +185,31 @@ func TestGenerateFailures(t *testing.T) {
 	after, _ := os.ReadFile(filepath.Join(dir, "authority", pki.CAFile))
 	if string(before) != string(after) {
 		t.Error("an incomplete authority was replaced")
+	}
+}
+
+func TestForeignAuthority(t *testing.T) {
+	dir := t.TempDir()
+	generate(t, dir, []string{"cp"}, nil)
+	public, private, _ := ed25519.GenerateKey(nil)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	cert, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, block := range map[string]*pem.Block{
+		"ca.crt": {Type: "CERTIFICATE", Bytes: cert},
+		"ca.key": {Type: "PRIVATE KEY", Bytes: key},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "authority", file), pem.EncodeToMemory(block), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pki.Generate(dir, []string{"cp"}, nil); err == nil || !strings.Contains(err.Error(), "ECDSA") {
+		t.Errorf("got %v", err)
 	}
 }

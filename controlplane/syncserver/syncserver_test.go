@@ -29,6 +29,8 @@ type fakeStore struct {
 	err      error
 	notify   func()
 	saved    chan store.DataPlane
+	// lostListens is how many times Listen fails before it works.
+	lostListens int
 }
 
 func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
@@ -40,8 +42,14 @@ func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 func (f *fakeStore) Listen(ctx context.Context, notify func()) error {
 	f.mu.Lock()
 	f.notify = notify
+	lost := f.lostListens > 0
+	f.lostListens--
 	f.mu.Unlock()
+	if lost {
+		return errors.New("connection reset")
+	}
 	notify()
+	notify() // two publications in a row wake the server once
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -49,6 +57,12 @@ func (f *fakeStore) Listen(ctx context.Context, notify func()) error {
 func (f *fakeStore) SaveDataPlane(_ context.Context, d store.DataPlane) error {
 	f.saved <- d
 	return errors.New("the disk is full") // logged, never fatal
+}
+
+func (f *fakeStore) failuresLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lostListens
 }
 
 func (f *fakeStore) publish(version uint64) {
@@ -69,8 +83,13 @@ type fixture struct {
 
 func start(t *testing.T, secure bool) fixture {
 	t.Helper()
+	return startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)}, secure)
+}
+
+func startWith(t *testing.T, f *fakeStore, secure bool) fixture {
+	t.Helper()
 	dir := t.TempDir()
-	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1"}); err != nil {
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1", "not a name"}); err != nil {
 		t.Fatal(err)
 	}
 	creds := insecure.NewCredentials()
@@ -81,13 +100,13 @@ func start(t *testing.T, secure bool) fixture {
 		}
 		creds = credentials.NewTLS(config)
 	}
-	f := &fakeStore{saved: make(chan store.DataPlane, 100)}
 	f.publish(1)
 	server := syncserver.New(f, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	server.SetRetryListen(time.Millisecond)
 	rpc := grpc.NewServer(grpc.Creds(creds))
 	syncpb.RegisterConfigSyncServer(rpc, server)
 	go server.Run(t.Context())
@@ -232,6 +251,15 @@ func TestRefusedConnections(t *testing.T) {
 		t.Error("a stream without hello must fail")
 	}
 
+	tlsConfig, err := pki.ClientTLS(filepath.Join(f.dir, "not a name"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = f.connect(t, credentials.NewTLS(tlsConfig))
+	if _, err := s.Recv(); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("got %v", err)
+	}
+
 	// Without a verified certificate there is no identity.
 	f = start(t, false)
 	s = f.connect(t, insecure.NewCredentials())
@@ -256,6 +284,23 @@ func TestDatabaseFailuresDoNotStopTheServer(t *testing.T) {
 	f.store.mu.Unlock()
 	f.store.publish(3)
 	if got := receive(t, s); got != 3 {
+		t.Errorf("got %d", got)
+	}
+}
+
+func TestLostNotificationsAreRestored(t *testing.T) {
+	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100), lostListens: 2}, true)
+	s := f.connect(t, nil)
+	send(t, s, hello(1))
+	deadline := time.Now().Add(5 * time.Second)
+	for f.store.failuresLeft() >= 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the server gave up")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	f.store.publish(2)
+	if got := receive(t, s); got != 2 {
 		t.Errorf("got %d", got)
 	}
 }

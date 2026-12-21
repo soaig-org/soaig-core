@@ -1,0 +1,42 @@
+package app
+
+import (
+	"errors"
+	"time"
+)
+
+// Config is read from the environment.
+type Config struct {
+	ControlPlane  string
+	TLSDir        string
+	Snapshot      string
+	ControlSocket string
+
+	// Set by tests; they have sensible defaults.
+	ReportPeriod time.Duration
+	MinBackoff   time.Duration
+	MaxBackoff   time.Duration
+}
+
+// ConfigFromEnv reads the SOAIG_ variables.
+func ConfigFromEnv(getenv func(string) string) (Config, error) {
+	or := func(name, fallback string) string {
+		if value := getenv(name); value != "" {
+			return value
+		}
+		return fallback
+	}
+	c := Config{
+		ControlPlane:  getenv("SOAIG_CONTROL_PLANE"),
+		TLSDir:        or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
+		Snapshot:      or("SOAIG_SNAPSHOT", "/var/lib/soaig/snapshot.json"),
+		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),
+		ReportPeriod:  10 * time.Second,
+		MinBackoff:    time.Second,
+		MaxBackoff:    10 * time.Second,
+	}
+	if c.ControlPlane == "" {
+		return c, errors.New("SOAIG_CONTROL_PLANE is required, such as control-plane:8005")
+	}
+	return c, nil
+}
