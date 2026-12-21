@@ -1,0 +1,257 @@
+package syncserver_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/controlplane/syncserver"
+	"github.com/soaig-org/soaig-core/internal/pki"
+	"github.com/soaig-org/soaig-core/internal/syncpb"
+)
+
+type fakeStore struct {
+	mu       sync.Mutex
+	snapshot store.Snapshot
+	err      error
+	notify   func()
+	saved    chan store.DataPlane
+}
+
+func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.snapshot, f.err
+}
+
+func (f *fakeStore) Listen(ctx context.Context, notify func()) error {
+	f.mu.Lock()
+	f.notify = notify
+	f.mu.Unlock()
+	notify()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (f *fakeStore) SaveDataPlane(_ context.Context, d store.DataPlane) error {
+	f.saved <- d
+	return errors.New("the disk is full") // logged, never fatal
+}
+
+func (f *fakeStore) publish(version uint64) {
+	f.mu.Lock()
+	f.snapshot = store.Snapshot{Version: version, Body: []byte("body"), Signature: []byte("signature")}
+	notify := f.notify
+	f.mu.Unlock()
+	if notify != nil {
+		notify()
+	}
+}
+
+type fixture struct {
+	store *fakeStore
+	addr  string
+	dir   string
+}
+
+func start(t *testing.T, secure bool) fixture {
+	t.Helper()
+	dir := t.TempDir()
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1"}); err != nil {
+		t.Fatal(err)
+	}
+	creds := insecure.NewCredentials()
+	if secure {
+		config, err := pki.ServerTLS(filepath.Join(dir, "control-plane"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		creds = credentials.NewTLS(config)
+	}
+	f := &fakeStore{saved: make(chan store.DataPlane, 100)}
+	f.publish(1)
+	server := syncserver.New(f, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := grpc.NewServer(grpc.Creds(creds))
+	syncpb.RegisterConfigSyncServer(rpc, server)
+	go server.Run(t.Context())
+	go func() { _ = rpc.Serve(listener) }()
+	t.Cleanup(rpc.Stop)
+	return fixture{store: f, addr: listener.Addr().String(), dir: dir}
+}
+
+type stream = grpc.BidiStreamingClient[syncpb.AgentMessage, syncpb.ControlMessage]
+
+func (f fixture) connect(t *testing.T, creds credentials.TransportCredentials) stream {
+	t.Helper()
+	if creds == nil {
+		config, err := pki.ClientTLS(filepath.Join(f.dir, "node-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		creds = credentials.NewTLS(config)
+	}
+	conn, err := grpc.NewClient(f.addr, grpc.WithTransportCredentials(creds))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	s, err := syncpb.NewConfigSyncClient(conn).Connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func send(t *testing.T, s stream, message *syncpb.AgentMessage) {
+	t.Helper()
+	if err := s.Send(message); err != nil && !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+}
+
+func hello(version uint64) *syncpb.AgentMessage {
+	return &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Hello{Hello: &syncpb.Hello{AgentVersion: "1", SnapshotVersion: version}}}
+}
+
+func receive(t *testing.T, s stream) uint64 {
+	t.Helper()
+	message, err := s.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return message.GetSnapshot().GetVersion()
+}
+
+func TestSnapshotsFollowPublications(t *testing.T) {
+	f := start(t, true)
+	s := f.connect(t, nil)
+	send(t, s, hello(0))
+	if got := receive(t, s); got != 1 {
+		t.Errorf("got %d", got)
+	}
+	f.store.publish(2)
+	if got := receive(t, s); got != 2 {
+		t.Errorf("got %d", got)
+	}
+
+	// A node that is up to date only receives the next one.
+	other := f.connect(t, nil)
+	send(t, other, hello(2))
+	<-f.store.saved
+	f.store.publish(3)
+	if got := receive(t, other); got != 3 {
+		t.Errorf("got %d", got)
+	}
+	// So does a node ahead of the database, after a restored backup.
+	ahead := f.connect(t, nil)
+	send(t, ahead, hello(99))
+	if got := receive(t, ahead); got != 3 {
+		t.Errorf("got %d", got)
+	}
+}
+
+func TestStateIsRecorded(t *testing.T) {
+	f := start(t, true)
+	s := f.connect(t, nil)
+	next := func() store.DataPlane {
+		t.Helper()
+		select {
+		case d := <-f.store.saved:
+			return d
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was recorded")
+			return store.DataPlane{}
+		}
+	}
+	send(t, s, hello(0))
+	if got := next(); got.Name != "node-1" || got.AgentVersion != "1" {
+		t.Errorf("%+v", got)
+	}
+	ack := func(version uint64, problem string) {
+		send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Ack{Ack: &syncpb.Ack{Version: version, Error: problem}}})
+	}
+	ack(1, "")
+	if got := next(); got.SnapshotVersion != 1 || got.LastError != "" {
+		t.Errorf("%+v", got)
+	}
+	ack(2, "refused")
+	if got := next(); got.SnapshotVersion != 1 || got.LastError != "refused" {
+		t.Errorf("%+v", got)
+	}
+	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: &syncpb.Report{SnapshotVersion: 4, Status: []byte(`{}`)}}})
+	if got := next(); got.SnapshotVersion != 4 || string(got.Status) != "{}" {
+		t.Errorf("%+v", got)
+	}
+	if err := s.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := s.Recv(); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRefusedConnections(t *testing.T) {
+	f := start(t, true)
+	s := f.connect(t, nil)
+	send(t, s, &syncpb.AgentMessage{})
+	if _, err := s.Recv(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("got %v", err)
+	}
+	s = f.connect(t, nil)
+	if err := s.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Recv(); err == nil {
+		t.Error("a stream without hello must fail")
+	}
+
+	// Without a verified certificate there is no identity.
+	f = start(t, false)
+	s = f.connect(t, insecure.NewCredentials())
+	send(t, s, hello(0))
+	if _, err := s.Recv(); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestDatabaseFailuresDoNotStopTheServer(t *testing.T) {
+	f := start(t, true)
+	s := f.connect(t, nil)
+	send(t, s, hello(0))
+	receive(t, s)
+	f.store.mu.Lock()
+	f.store.err = errors.New("down")
+	f.store.mu.Unlock()
+	f.store.publish(2)
+	time.Sleep(50 * time.Millisecond)
+	f.store.mu.Lock()
+	f.store.err = nil
+	f.store.mu.Unlock()
+	f.store.publish(3)
+	if got := receive(t, s); got != 3 {
+		t.Errorf("got %d", got)
+	}
+}

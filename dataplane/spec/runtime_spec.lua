@@ -1,0 +1,208 @@
+local cjson = require "cjson.safe"
+
+describe("runtime", function()
+  local runtime, config, balancer, snapshot, real_current, real_prepare, seen
+
+  local function step(name, run, options)
+    options = options or {}
+    return { name = name, run = run, config = not options.only_consumer and { from = "default" } or nil, by_consumer = options.by_consumer }
+  end
+
+  before_each(function()
+    package.loaded["ngx.balancer"] = {}
+    runtime = helpers.fresh("soaig.runtime")
+    config = require "soaig.config"
+    balancer = require "soaig.balancer"
+    real_current, real_prepare = config.current, balancer.prepare
+    seen = {}
+    local service = { name = "orders", path = "/v1", scheme = "https", host = "api.local", host_header = "api.local:444" }
+    local route = { service = service, strip_path = true, plan = {} }
+    snapshot = {
+      global_plan = {}, service = service, route = route,
+      router = { match = function(_, host, path) seen.host = host if path:find("^/orders") then return route, 7 end end },
+    }
+    config.current = function() return snapshot end
+    balancer.prepare = function() return true end
+  end)
+
+  after_each(function()
+    config.current, balancer.prepare = real_current, real_prepare
+    package.loaded["ngx.balancer"], package.loaded["soaig.balancer"] = nil, nil
+    helpers.reset()
+  end)
+
+  local function call(uri, options)
+    options = options or {}
+    options.uri = uri
+    options.var = options.var or { host = "API.com", http_host = "API.com:8000" }
+    local request = helpers.request(options)
+    runtime.access()
+    return request
+  end
+
+  local function code(request)
+    return cjson.decode(request.body()).error.code
+  end
+
+  it("lists the allowed plugins", function()
+    assert.equal(6, #runtime.allowed_plugins(nil))
+    assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
+    assert.equal(7, #runtime.allowed_plugins("bundled,mine,acl"))
+  end)
+
+  it("starts", function()
+    config.current = real_current
+    local request = helpers.request()
+    request.worker = { id = function() return 0 end, pid = function() return 1 end, count = function() return 1 end }
+    runtime.init()
+    runtime.init_worker()
+    assert.equal("acl", require("soaig.plugins").get("acl").name)
+  end)
+
+  it("proxies to the service", function()
+    local request = call("/orders/1?a=b", { var = { host = "API.com", args = "a=b" } })
+    assert.is_nil(request.exited)
+    assert.equal("api.com", seen.host)
+    assert.equal("/v1/1?a=b", request.var.soaig_uri)
+    assert.equal("https", request.var.soaig_scheme)
+    assert.equal("api.local", request.var.soaig_upstream_name)
+    assert.equal("api.local:444", request.var.soaig_upstream_host)
+  end)
+
+  it("keeps the path and the host on demand", function()
+    snapshot.route.strip_path, snapshot.route.preserve_host = false, true
+    local request = call("/orders/1", { var = { http_host = "API.com:8000", args = "" } })
+    assert.equal("/v1/orders/1", request.var.soaig_uri)
+    assert.equal("API.com:8000", request.var.soaig_upstream_host)
+  end)
+
+  it("answers when it cannot proxy", function()
+    local request = call("/none")
+    assert.equal(404, request.exited)
+    assert.equal("route_not_found", code(request))
+    balancer.prepare = function() return nil, "no target" end
+    request = call("/orders")
+    assert.equal(503, request.exited)
+    assert.equal("upstream_unavailable", code(request))
+    snapshot = nil
+    request = call("/orders")
+    assert.equal("no_configuration", code(request))
+  end)
+
+  it("stops when a plugin answers", function()
+    local soaig = require "soaig"
+    local after = false
+    snapshot.route.plan.access = {
+      step("deny", function() soaig.response.error(403, "forbidden", "No.") end),
+      step("next", function() after = true end),
+    }
+    local request = call("/orders")
+    assert.equal(403, request.exited)
+    assert.is_false(after)
+    snapshot.global_plan.rewrite = snapshot.route.plan.access
+    assert.equal(403, call("/none").exited)
+  end)
+
+  it("blocks the request when an access plugin crashes", function()
+    snapshot.route.plan.access = { step("broken", function() error("boom") end) }
+    local request = call("/orders")
+    assert.equal(500, request.exited)
+    assert.equal("internal_error", code(request))
+    assert.matches("plugin broken failed in access: .*boom", request.logs[1].message)
+  end)
+
+  it("lets the response pass when a later plugin crashes", function()
+    snapshot.route.plan.log = { step("broken", function() error("boom") end) }
+    local request = call("/orders")
+    runtime.log()
+    assert.is_nil(request.exited)
+    assert.matches("failed in log", request.logs[1].message)
+  end)
+
+  it("chooses the configuration of the consumer", function()
+    local used
+    local run = function(conf) used = conf.from end
+    snapshot.route.plan.log = { step("p", run, { by_consumer = { c1 = { from = "consumer" } } }) }
+    local request = call("/orders")
+    runtime.log()
+    assert.equal("default", used)
+    request.ctx.soaig.consumer = { id = "c1" }
+    runtime.log()
+    assert.equal("consumer", used)
+
+    used = nil
+    snapshot.route.plan.log = { step("p", run, { only_consumer = true, by_consumer = { c2 = {} } }) }
+    runtime.log()
+    assert.is_nil(used)
+  end)
+
+  describe("response phases", function()
+    it("run the plugins of the route", function()
+      local phases = {}
+      for _, phase in ipairs({ "header_filter", "body_filter" }) do
+        snapshot.route.plan[phase] = { step("p", function() phases[#phases + 1] = phase end) }
+      end
+      call("/orders")
+      runtime.header_filter()
+      runtime.body_filter()
+      assert.same({ "header_filter", "body_filter" }, phases)
+    end)
+
+    it("fall back to the global plugins", function()
+      local ran = false
+      snapshot.global_plan.log = { step("p", function() ran = true end) }
+      call("/none")
+      runtime.log()
+      assert.is_true(ran)
+    end)
+
+    it("turn nginx errors into documents", function()
+      local request = call("/orders")
+      request.status = 502
+      request.header["Content-Length"] = 12
+      runtime.header_filter()
+      assert.is_nil(request.header["Content-Length"])
+      request.arg = { "<html>", false }
+      runtime.body_filter()
+      assert.is_nil(request.arg[1])
+      request.arg = { "", true }
+      runtime.body_filter()
+      assert.equal("upstream_unreachable", cjson.decode(request.arg[1]).error.code)
+      request.arg = { nil, true }
+      runtime.body_filter()
+      assert.is_nil(request.arg[1])
+    end)
+
+    it("name unusual errors, even before the access phase", function()
+      local request = helpers.request({ status = 431, var = {} })
+      runtime.header_filter()
+      request.arg = { "", true }
+      runtime.body_filter()
+      assert.equal("error", cjson.decode(request.arg[1]).error.code)
+      runtime.log()
+    end)
+
+    it("leave errors of the upstream alone", function()
+      for _, time in ipairs({ "0.010", "-, 0.010" }) do
+        local request = call("/orders")
+        request.status = 503
+        request.var.upstream_header_time = time
+        runtime.header_filter()
+        assert.is_nil(request.ctx.soaig_error)
+      end
+      local request = call("/orders")
+      request.status = 502
+      request.var.upstream_header_time = "0.010, -"
+      runtime.header_filter()
+      assert.is_string(request.ctx.soaig_error)
+    end)
+  end)
+
+  it("counts odd statuses as errors", function()
+    local metrics = require "soaig.metrics"
+    local request = helpers.request({ status = 0 })
+    runtime.log()
+    metrics.flush()
+    assert.equal(1, request.shared.soaig_metrics:get('soaig_node_requests_total{class="5xx"}'))
+  end)
+end)

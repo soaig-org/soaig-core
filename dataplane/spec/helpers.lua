@@ -1,0 +1,111 @@
+--- Stands in for the parts of the nginx API that need a request.
+local real = ngx
+
+local _M = {}
+
+local function first(headers, name)
+  name = name:lower()
+  for key, value in pairs(headers) do
+    if key:lower() == name then
+      return value, key
+    end
+  end
+end
+
+--- Installs a fake request and returns what the code did with it.
+function _M.request(options)
+  options = options or {}
+  local headers = options.headers or {}
+  local args = options.args or {}
+  local fake = {
+    var = options.var or {},
+    ctx = {},
+    header = {},
+    status = options.status or 200,
+    arg = {},
+    output = {},
+    logs = {},
+    now = options.now or real.now,
+  }
+  fake.var.remote_addr = fake.var.remote_addr or "192.0.2.1"
+  fake.var.request_uri = options.uri or "/"
+  fake.req = {
+    get_method = function() return options.method or "GET" end,
+    get_headers = function()
+      return setmetatable({}, { __index = function(_, name) return (first(headers, name)) end })
+    end,
+    set_header = function(name, value) headers[select(2, first(headers, name)) or name] = value end,
+    clear_header = function(name)
+      local _, key = first(headers, name)
+      if key then
+        headers[key] = nil
+      end
+    end,
+    get_uri_args = function() return args end,
+    set_uri_args = function(value) args = value end,
+  }
+  fake.say = function(text) fake.output[#fake.output + 1] = text .. "\n" end
+  fake.print = function(text) fake.output[#fake.output + 1] = text end
+  fake.log = function(level, ...)
+    fake.logs[#fake.logs + 1] = { level = level, message = table.concat({ ... }) }
+  end
+  fake.exit = function(status)
+    fake.exited = status
+    return status
+  end
+  fake.sleep = options.sleep or function() end
+  fake.timer = {
+    at = function(_, callback, ...)
+      fake.timer.callback, fake.timer.arguments = callback, { ... }
+      return not options.no_timer
+    end,
+    every = function(_, callback)
+      fake.timer.callback = callback
+      return true
+    end,
+  }
+  fake.request_headers = headers
+  fake.body = function() return table.concat(fake.output) end
+  _G.ngx = setmetatable(fake, { __index = real })
+  return fake
+end
+
+--- A request with the context that the access phase prepares.
+function _M.context(options)
+  local request = _M.request(options)
+  local consumers = {}
+  for _, consumer in ipairs(options and options.consumers or {}) do
+    consumers[consumer.id] = consumer
+  end
+  request.ctx.soaig = {
+    path = options and options.path or "/",
+    route = { id = "r1", name = "orders", workspace = "default" },
+    service = { id = "s1", name = "orders", workspace = "default" },
+    snapshot = { consumers = consumers, credentials = options and options.credentials or {} },
+    consumer = options and options.consumer,
+  }
+  return request
+end
+
+--- Loads a fresh copy of a module, without its previous state.
+function _M.fresh(name)
+  package.loaded[name] = nil
+  return require(name)
+end
+
+function _M.write(content)
+  local name = os.tmpname()
+  local file = assert(io.open(name, "w"))
+  file:write(content)
+  file:close()
+  return name
+end
+
+function _M.reset()
+  _G.ngx = real
+  for _, name in ipairs({ "soaig_control", "soaig_counters", "soaig_metrics" }) do
+    real.shared[name]:flush_all()
+  end
+end
+
+return _M

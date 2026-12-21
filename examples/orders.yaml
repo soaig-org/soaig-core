@@ -1,0 +1,41 @@
+# A complete example: one API with an API key, a quota and metrics.
+#   curl -H 'X-API-Key: demo-key-do-not-use-in-production' http://localhost:8000/orders/42
+format: soaig/v1
+
+services:
+  - name: orders
+    host: echo
+    port: 8080
+
+routes:
+  - name: orders
+    service: orders
+    paths: [/orders]
+    strip_path: false
+
+consumers:
+  - name: mobile-app
+    groups: [partners]
+
+keys:
+  # SHA-256 of "demo-key-do-not-use-in-production". Create real ones with
+  # "soaigctl key" or through the Admin API.
+  - name: mobile-app-demo
+    consumer: mobile-app
+    sha256: 4c9c103750da7864e8841dded84364f347c3d247a4dd2c91398edcc980dbfd82
+
+plugins:
+  - name: request-id
+    plugin: correlation-id
+  - name: metrics
+    plugin: prometheus
+  - name: orders-key
+    plugin: key-auth
+    route: orders
+  - name: orders-quota
+    plugin: rate-limiting
+    route: orders
+    config:
+      limits:
+        - { window: second, limit: 20 }
+        - { window: day, limit: 10000 }

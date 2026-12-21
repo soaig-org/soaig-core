@@ -1,0 +1,8 @@
+name: rate-limiting
+version: 0.1.0
+summary: Limits requests per second, minute, hour or day.
+category: traffic
+priority: 900
+phases: [access, header_filter]
+scopes: [global, service, route, consumer]
+soaig: ">=0.1.0 <1.0.0"

@@ -1,0 +1,433 @@
+//go:build integration
+
+// Package integration tests a running stack from the outside: the Admin API on
+// one side, the gateway on the other.
+package integration
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+var (
+	admin   = os.Getenv("SOAIG_ADMIN_URL")
+	token   = os.Getenv("SOAIG_ADMIN_TOKEN")
+	gateway = os.Getenv("SOAIG_GATEWAY_URL")
+	status  = os.Getenv("SOAIG_STATUS_URL")
+)
+
+var client = &http.Client{Timeout: 20 * time.Second}
+
+func call(t *testing.T, method, url, body string, headers map[string]string) (*http.Response, string) {
+	t.Helper()
+	// Not t.Context(), which is over when the cleanup runs.
+	request, err := http.NewRequestWithContext(context.Background(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range headers {
+		if name == "Host" {
+			request.Host = value
+		}
+		request.Header.Set(name, value)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	content, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response, string(content)
+}
+
+func manage(t *testing.T, method, path, body string, want int) map[string]any {
+	t.Helper()
+	response, content := call(t, method, admin+path, body, map[string]string{"Authorization": "Bearer " + token})
+	if response.StatusCode != want {
+		t.Fatalf("%s %s: got %d, want %d: %s", method, path, response.StatusCode, want, content)
+	}
+	document := map[string]any{}
+	if content != "" {
+		if err := json.Unmarshal([]byte(content), &document); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return document
+}
+
+// settle waits until every live data plane runs the latest snapshot.
+func settle(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		healthy := 0
+		for _, item := range manage(t, "GET", "/v1/data-planes", "", 200)["items"].([]any) {
+			switch item.(map[string]any)["state"] {
+			case "healthy":
+				healthy++
+			case "outdated":
+				healthy = -1000
+			}
+		}
+		if healthy > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the data planes do not follow the configuration")
+}
+
+// workspace applies a configuration in a workspace of its own. Its routes must
+// use the host "<name>.test".
+func workspace(t *testing.T, file string) string {
+	t.Helper()
+	name := strings.ToLower(t.Name())
+	manage(t, "POST", "/v1/workspaces", `{"name":"`+name+`"}`, 201)
+	t.Cleanup(func() {
+		empty := "format: soaig/v1\nworkspace: " + name + "\nupstreams:\nservices:\nroutes:\nconsumers:\nkeys:\nplugins:\n"
+		manage(t, "PUT", "/v1/workspaces/"+name+"/config", empty, 200)
+		manage(t, "DELETE", "/v1/workspaces/"+name, "", 204)
+	})
+	apply(t, name, file)
+	return name + ".test"
+}
+
+func apply(t *testing.T, name, file string) {
+	t.Helper()
+	file = "format: soaig/v1\nworkspace: " + name + "\n" + strings.ReplaceAll(file, "HOST", name+".test")
+	manage(t, "PUT", "/v1/workspaces/"+name+"/config", file, 200)
+	settle(t)
+}
+
+func send(t *testing.T, host, method, path, body string, headers map[string]string) (*http.Response, string) {
+	t.Helper()
+	all := map[string]string{"Host": host}
+	for name, value := range headers {
+		all[name] = value
+	}
+	return call(t, method, gateway+path, body, all)
+}
+
+type echo struct {
+	Method, URI, Host, Body string
+	Headers                 map[string]string
+}
+
+func decode(t *testing.T, body string) echo {
+	t.Helper()
+	var e echo
+	if err := json.Unmarshal([]byte(body), &e); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	return e
+}
+
+const plain = `
+services: [{name: echo, host: echo, port: 8080}]
+routes: [{name: all, service: echo, hosts: [HOST]}]
+`
+
+func TestProxy(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080, path: /base}]
+routes:
+  - {name: api, service: echo, hosts: [HOST], paths: [/api]}
+  - {name: keep, service: echo, hosts: [HOST], paths: [/keep], strip_path: false, preserve_host: true}
+  - {name: post, service: echo, hosts: [HOST], paths: [/api], methods: [POST], headers: {X-Version: ["2"]}}
+`)
+	for path, want := range map[string]string{
+		"/api":                 "/base",
+		"/api/a?b=c&d=%2F":     "/base/a?b=c&d=%2F",
+		"/api/a%2Fb/%C3%A9":    "/base/a%2Fb/%C3%A9",
+		"/keep/a":              "/base/keep/a",
+		"//api///a":            "/base/a",
+		"/nope/../api/./x":     "/base/x",
+		"/nope/%2e%2e/api/%41": "/base/A",
+	} {
+		response, body := send(t, host, "GET", path, "", nil)
+		if response.StatusCode != 200 || decode(t, body).URI != want {
+			t.Errorf("%s: got %d, %s", path, response.StatusCode, body)
+		}
+	}
+	for _, path := range []string{"/", "/apis", "/api/../other"} {
+		if response, body := send(t, host, "GET", path, "", nil); response.StatusCode != 404 || !strings.Contains(body, "route_not_found") {
+			t.Errorf("%s: got %d, %s", path, response.StatusCode, body)
+		}
+	}
+	_, body := send(t, host, "POST", "/api", strings.Repeat("x", 1<<20), map[string]string{"X-Version": "2", "X-Forwarded-Proto": "https"})
+	got := decode(t, body)
+	if got.Method != "POST" || len(got.Body) != 1<<20 || got.Host != "echo:8080" || got.Headers["x-forwarded-host"] != host || got.Headers["x-forwarded-proto"] != "http" {
+		t.Errorf("%s %s, %d bytes, %v", got.Method, got.Host, len(got.Body), got.Headers)
+	}
+	if _, body := send(t, host, "GET", "/keep", "", nil); decode(t, body).Host != host {
+		t.Errorf("%s", body)
+	}
+	if response, body := send(t, host, "POST", "/api", strings.Repeat("x", 11<<20), nil); response.StatusCode != 413 || !strings.Contains(body, "request_too_large") {
+		t.Errorf("got %d, %.200s", response.StatusCode, body)
+	}
+	if response, body := send(t, host, "HEAD", "/api", "", nil); response.StatusCode != 200 || body != "" {
+		t.Errorf("got %d, %q", response.StatusCode, body)
+	}
+}
+
+func TestStream(t *testing.T) {
+	host := workspace(t, plain)
+	request, _ := http.NewRequestWithContext(t.Context(), "GET", gateway+"/stream/5", nil)
+	request.Host = host
+	start := time.Now()
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	line, err := bufio.NewReader(response.Body).ReadString('\n')
+	if err != nil || line != "data: 0\n" {
+		t.Errorf("%q, %v", line, err)
+	}
+	if first := time.Since(start); first > 250*time.Millisecond {
+		t.Errorf("the first event took %s: the gateway buffers the stream", first)
+	}
+}
+
+func TestUpgrade(t *testing.T) {
+	host := workspace(t, plain)
+	conn, err := net.Dial("tcp", strings.TrimPrefix(gateway, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_, _ = fmt.Fprintf(conn, "GET /upgrade HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", host)
+	reader := bufio.NewReader(conn)
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil || response.StatusCode != 101 || response.Header.Get("Upgrade") != "websocket" {
+		t.Fatalf("%v, %v", response, err)
+	}
+	for _, message := range []string{"ping\n", "pong\n"} {
+		_, _ = io.WriteString(conn, message)
+		if got, err := reader.ReadString('\n'); got != message {
+			t.Errorf("got %q, %v", got, err)
+		}
+	}
+}
+
+// Under load, connections to an upstream are reused rather than reopened, which
+// would exhaust the local ports.
+func TestUpstreamConnectionsAreReused(t *testing.T) {
+	host := workspace(t, plain)
+	count := func() int {
+		_, body := send(t, host, "GET", "/connections", "", nil)
+		n, err := strconv.Atoi(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
+	const clients = 150
+	var group sync.WaitGroup
+	for range clients {
+		group.Go(func() {
+			for range 20 {
+				// Long enough for all the clients to be served at the same time.
+				if response, _ := send(t, host, "GET", "/delay/20", "", nil); response.StatusCode != 200 {
+					t.Errorf("got %d", response.StatusCode)
+				}
+			}
+		})
+	}
+	group.Wait()
+	// Each worker has its own connections.
+	if opened := count() - before; opened > 3*clients {
+		t.Errorf("%d connections for %d requests", opened, 20*clients)
+	}
+}
+
+func TestKeysAndQuotas(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes: [{name: all, service: echo, hosts: [HOST]}]
+consumers: [{name: gold, groups: [gold]}, {name: free}]
+plugins:
+  - {name: key, plugin: key-auth}
+  - {name: quota, plugin: rate-limiting, config: {limits: [{window: day, limit: 3}]}}
+  - {name: gold-quota, plugin: rate-limiting, consumer: gold, config: {limits: [{window: day, limit: 1000}]}}
+`)
+	name := strings.TrimSuffix(host, ".test")
+	keys := map[string]string{}
+	for _, consumer := range []string{"gold", "free"} {
+		created := manage(t, "POST", "/v1/workspaces/"+name+"/keys", `{"name":"`+consumer+`","consumer":"`+consumer+`"}`, 201)
+		keys[consumer] = created["key"].(string)
+	}
+	settle(t)
+
+	if response, _ := send(t, host, "GET", "/", "", nil); response.StatusCode != 401 {
+		t.Errorf("got %d", response.StatusCode)
+	}
+	response, body := send(t, host, "GET", "/", "", map[string]string{"X-API-Key": keys["gold"], "X-Consumer-Name": "forged", "X-Consumer-Groups": "admin"})
+	got := decode(t, body)
+	if got.Headers["x-consumer-name"] != "gold" || got.Headers["x-consumer-groups"] != "gold" || got.Headers["x-api-key"] != "" {
+		t.Errorf("%v", got.Headers)
+	}
+	if response.Header.Get("RateLimit-Limit") != "1000" {
+		t.Errorf("%v", response.Header)
+	}
+	statuses := ""
+	for range 5 {
+		response, _ := send(t, host, "GET", "/", "", map[string]string{"X-API-Key": keys["free"]})
+		statuses += fmt.Sprint(response.StatusCode, " ")
+	}
+	if statuses != "200 200 200 429 429 " {
+		t.Errorf("got %s", statuses)
+	}
+
+	manage(t, "DELETE", "/v1/workspaces/"+name+"/keys/gold", "", 204)
+	settle(t)
+	if response, _ := send(t, host, "GET", "/", "", map[string]string{"X-API-Key": keys["gold"]}); response.StatusCode != 401 {
+		t.Errorf("a deleted key still works: %d", response.StatusCode)
+	}
+}
+
+func TestKeysDoNotCrossWorkspaces(t *testing.T) {
+	host := workspace(t, plain+"plugins: [{name: key, plugin: key-auth}]\n")
+	manage(t, "POST", "/v1/workspaces", `{"name":"neighbour"}`, 201)
+	defer func() {
+		manage(t, "PUT", "/v1/workspaces/neighbour/config", "format: soaig/v1\nworkspace: neighbour\nconsumers:\nkeys:\n", 200)
+		manage(t, "DELETE", "/v1/workspaces/neighbour", "", 204)
+	}()
+	manage(t, "POST", "/v1/workspaces/neighbour/consumers", `{"name":"c"}`, 201)
+	key := manage(t, "POST", "/v1/workspaces/neighbour/keys", `{"name":"k","consumer":"c"}`, 201)["key"].(string)
+	settle(t)
+	if response, _ := send(t, host, "GET", "/", "", map[string]string{"X-API-Key": key}); response.StatusCode != 401 {
+		t.Errorf("got %d", response.StatusCode)
+	}
+}
+
+func TestUpstreamFailures(t *testing.T) {
+	host := workspace(t, `
+upstreams:
+  - {name: half, targets: [{host: 127.0.0.1, port: 9}, {host: echo, port: 8080}]}
+services:
+  - {name: down, host: 127.0.0.1, port: 9, retries: 0}
+  - {name: unknown, host: does-not-exist.invalid}
+  - {name: half, host: echo, upstream: half}
+  - {name: slow, host: echo, port: 8080, path: /delay, read_timeout: 100, retries: 0}
+  - {name: echo, host: echo, port: 8080}
+routes:
+  - {name: down, service: down, hosts: [HOST], paths: [/down]}
+  - {name: unknown, service: unknown, hosts: [HOST], paths: [/unknown]}
+  - {name: half, service: half, hosts: [HOST], paths: [/half]}
+  - {name: slow, service: slow, hosts: [HOST], paths: [/slow]}
+  - {name: echo, service: echo, hosts: [HOST], paths: [/echo]}
+`)
+	for path, want := range map[string]string{
+		"/down":            "502 upstream_unreachable",
+		"/unknown":         "503 upstream_unavailable",
+		"/slow/1000":       "504 upstream_timeout",
+		"/echo/status/503": `503 "uri":"/status/503"`,
+	} {
+		response, body := send(t, host, "GET", path, "", nil)
+		code, text, _ := strings.Cut(want, " ")
+		if fmt.Sprint(response.StatusCode) != code || !strings.Contains(body, text) {
+			t.Errorf("%s: got %d, %s", path, response.StatusCode, body)
+		}
+	}
+	for range 10 {
+		if response, body := send(t, host, "GET", "/half", "", nil); response.StatusCode != 200 {
+			t.Fatalf("the healthy target was not used: %d, %s", response.StatusCode, body)
+		}
+	}
+}
+
+// Configuration changes under load: no request may fail.
+func TestReloadWithoutLoss(t *testing.T) {
+	host := workspace(t, plain)
+	name := strings.TrimSuffix(host, ".test")
+	var requests, failures atomic.Int64
+	var group sync.WaitGroup
+	done := make(chan struct{})
+	for range 8 {
+		group.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				request, _ := http.NewRequestWithContext(t.Context(), "GET", gateway+"/", nil)
+				request.Host = host
+				response, err := client.Do(request)
+				requests.Add(1)
+				if err != nil {
+					failures.Add(1)
+					continue
+				}
+				if response.StatusCode != 200 {
+					failures.Add(1)
+				}
+				_, _ = io.Copy(io.Discard, response.Body)
+				_ = response.Body.Close()
+			}
+		})
+	}
+	for i := range 10 {
+		apply(t, name, plain+fmt.Sprintf("consumers: [{name: c%d}]\n", i))
+	}
+	close(done)
+	group.Wait()
+	if failures.Load() > 0 || requests.Load() < 100 {
+		t.Errorf("%d failures out of %d requests", failures.Load(), requests.Load())
+	}
+	t.Logf("%d requests during 10 reloads", requests.Load())
+}
+
+func TestCorsAndMetrics(t *testing.T) {
+	host := workspace(t, plain+`
+plugins:
+  - {name: cors, plugin: cors, config: {origins: ["https://app.test"], credentials: true}}
+  - {name: key, plugin: key-auth}
+  - {name: metrics, plugin: prometheus}
+`)
+	response, _ := send(t, host, "OPTIONS", "/", "", map[string]string{"Origin": "https://app.test", "Access-Control-Request-Method": "PUT"})
+	if response.StatusCode != 204 || response.Header.Get("Access-Control-Allow-Origin") != "https://app.test" {
+		t.Errorf("got %d, %v", response.StatusCode, response.Header)
+	}
+	// A browser must be able to read the refusal.
+	response, _ = send(t, host, "GET", "/", "", map[string]string{"Origin": "https://app.test"})
+	if response.StatusCode != 401 || response.Header.Get("Access-Control-Allow-Origin") != "https://app.test" {
+		t.Errorf("got %d, %v", response.StatusCode, response.Header)
+	}
+
+	want := `soaig_http_requests_total{workspace="` + strings.TrimSuffix(host, ".test") + `",service="echo",route="all",status="401"} 1`
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, body := call(t, "GET", status+"/metrics", "", nil); strings.Contains(body, want) {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("missing %s in:\n%s", want, body)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestControlPlaneRefusesInvalidConfigurations(t *testing.T) {
+	document := manage(t, "POST", "/v1/workspaces/default/routes", `{"name":"r","service":"none","paths":["/"]}`, 422)
+	if !strings.Contains(fmt.Sprint(document), "does not exist") {
+		t.Errorf("%v", document)
+	}
+}

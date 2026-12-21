@@ -1,0 +1,173 @@
+package pki_test
+
+import (
+	"crypto/ed25519"
+	"crypto/tls"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/soaig-org/soaig-core/internal/pki"
+)
+
+func generate(t *testing.T, dir string, hosts, nodes []string) {
+	t.Helper()
+	if err := pki.Generate(dir, hosts, nodes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// handshake returns the name that the server reads in the client certificate.
+func handshake(t *testing.T, serverDir, clientDir, host string) (string, error) {
+	t.Helper()
+	server, err := pki.ServerTLS(serverDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := pki.ClientTLS(clientDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.ServerName = host
+	near, far := net.Pipe()
+	defer func() { _ = near.Close() }()
+	go func() {
+		defer func() { _ = far.Close() }()
+		_ = tls.Client(far, client).Handshake()
+	}()
+	conn := tls.Server(near, server)
+	if err := conn.Handshake(); err != nil {
+		return "", err
+	}
+	return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
+}
+
+func TestMutualTLS(t *testing.T) {
+	dir, other := t.TempDir(), t.TempDir()
+	generate(t, dir, []string{"control-plane", "127.0.0.1"}, []string{"node-1"})
+	generate(t, other, []string{"control-plane"}, []string{"node-1"})
+	server := filepath.Join(dir, "control-plane")
+
+	for _, host := range []string{"control-plane", "127.0.0.1"} {
+		if name, err := handshake(t, server, filepath.Join(dir, "node-1"), host); err != nil || name != "node-1" {
+			t.Errorf("%s: got %q, %v", host, name, err)
+		}
+	}
+	if _, err := handshake(t, server, filepath.Join(dir, "node-1"), "elsewhere"); err == nil {
+		t.Error("the client must check the host name")
+	}
+	if _, err := handshake(t, server, filepath.Join(other, "node-1"), "control-plane"); err == nil {
+		t.Error("a certificate of another authority must be refused")
+	}
+
+	// A node added later joins the same authority, and a renewal leaves the
+	// others valid.
+	generate(t, dir, []string{"control-plane"}, []string{"node-2"})
+	for _, node := range []string{"node-1", "node-2"} {
+		if name, err := handshake(t, server, filepath.Join(dir, node), "control-plane"); err != nil || name != node {
+			t.Errorf("got %q, %v", name, err)
+		}
+	}
+}
+
+func TestSigningKeys(t *testing.T) {
+	dir := t.TempDir()
+	generate(t, dir, []string{"cp"}, []string{"node"})
+	private, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := pki.LoadVerifyingKey(filepath.Join(dir, "node", pki.VerifyingFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(public, []byte("x"), ed25519.Sign(private, []byte("x"))) {
+		t.Error("the keys do not match")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "node", pki.SigningFile)); err == nil {
+		t.Error("a data plane must not receive the signing key")
+	}
+	for _, file := range []string{"control-plane/tls.key", "control-plane/signing.key", "authority/ca.key", "node/tls.key"} {
+		info, err := os.Stat(filepath.Join(dir, file))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, %v", file, info.Mode(), err)
+		}
+	}
+}
+
+func TestInvalidFiles(t *testing.T) {
+	dir := t.TempDir()
+	generate(t, dir, []string{"cp"}, []string{"node"})
+	node := filepath.Join(dir, "node")
+	garbage := filepath.Join(dir, "garbage")
+	if err := os.WriteFile(garbage, []byte("-----BEGIN X-----\nAAAA\n-----END X-----\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{filepath.Join(dir, "none"), "/dev/null", garbage, filepath.Join(node, pki.KeyFile), filepath.Join(node, pki.CertFile)} {
+		if _, err := pki.LoadSigningKey(file); err == nil {
+			t.Errorf("signing key: %s is accepted", file)
+		}
+		if _, err := pki.LoadVerifyingKey(file); err == nil {
+			t.Errorf("verifying key: %s is accepted", file)
+		}
+	}
+
+	load := func() error {
+		if _, err := pki.ServerTLS(node); err == nil {
+			t.Error("ServerTLS accepts a broken folder")
+		}
+		_, err := pki.ClientTLS(node)
+		return err
+	}
+	if err := os.Remove(filepath.Join(node, pki.KeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if load() == nil {
+		t.Error("a missing key is accepted")
+	}
+	if err := os.WriteFile(filepath.Join(node, pki.CAFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := load(); err == nil || !strings.Contains(err.Error(), "no certificate") {
+		t.Errorf("got %v", err)
+	}
+	if err := os.Remove(filepath.Join(node, pki.CAFile)); err != nil {
+		t.Fatal(err)
+	}
+	if load() == nil {
+		t.Error("a missing authority is accepted")
+	}
+}
+
+func TestGenerateFailures(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.Generate(filepath.Join(dir, "file"), []string{"cp"}, nil); err == nil {
+		t.Error("a file is accepted as a folder")
+	}
+	generate(t, dir, []string{"cp"}, nil)
+	for _, name := range []string{"node", "control-plane-2"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pki.Generate(dir, nil, []string{"node"}); err == nil {
+		t.Error("a node that cannot be written must be reported")
+	}
+	for _, file := range []string{pki.VerifyingFile, pki.SigningFile} {
+		if err := os.Remove(filepath.Join(dir, "authority", file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The authority must never be replaced silently: existing nodes would be cut off.
+	before, _ := os.ReadFile(filepath.Join(dir, "authority", pki.CAFile))
+	_ = pki.Generate(dir, []string{"cp"}, nil)
+	after, _ := os.ReadFile(filepath.Join(dir, "authority", pki.CAFile))
+	if string(before) != string(after) {
+		t.Error("an incomplete authority was replaced")
+	}
+}

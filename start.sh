@@ -1,0 +1,214 @@
+#!/bin/sh
+# Starts Soaig in containers for development. Docker is the only requirement.
+set -eu
+cd "$(dirname "$0")"
+
+usage() {
+  cat <<'EOF'
+Usage: ./start.sh [command]
+
+  (none)               start the gateway, the control plane, PostgreSQL and a test API
+  --obs                also start Prometheus and Grafana
+  --standalone         start the gateway alone, on examples/orders.yaml
+  logs [container]     follow the logs
+  test [part]          run every test, or a part: lua, go, stack or images
+  stop                 stop everything and keep the data
+  reset                stop everything and delete the data
+EOF
+}
+
+say() { printf '%s\n' "$*"; }
+die() { say "$*" >&2; exit 1; }
+
+# deploy/dev/compose.override.yml holds your local changes, if any.
+compose() {
+  if [ -n "${override:-}" ]; then
+    set -- -f "$override" "$@"
+  elif [ -f deploy/dev/compose.override.yml ]; then
+    set -- -f deploy/dev/compose.override.yml "$@"
+  fi
+  docker compose --env-file deploy/dev/.env -f deploy/docker-compose.dev.yml "$@"
+}
+
+random() { od -An -tx1 -N24 /dev/urandom | tr -d ' \n'; }
+
+prepare() {
+  command -v docker > /dev/null || die "Docker is not installed: https://docs.docker.com/get-docker/"
+  docker info > /dev/null 2>&1 || die "Docker is not running."
+  docker compose version > /dev/null 2>&1 || die "Docker Compose v2 is required."
+
+  # Local secrets, never committed.
+  mkdir -p deploy/dev/state deploy/dev/tls/control-plane deploy/dev/tls/gateway-1
+  uid=$(id -u)
+  gid=$(id -g)
+  if [ "$uid" = 0 ]; then
+    # nginx refuses to run as root without the right to change users.
+    uid=65532 gid=65532
+    chown $uid:$gid deploy/dev/state deploy/dev/tls deploy/dev/tls/*
+  fi
+  if [ ! -f deploy/dev/.env ]; then
+    (
+      umask 077
+      cat > deploy/dev/.env <<EOF
+SOAIG_UID=$uid
+SOAIG_GID=$gid
+SOAIG_ADMIN_TOKEN=$(random)
+SOAIG_POSTGRES_PASSWORD=$(random)
+EOF
+    )
+  fi
+}
+
+certificates() {
+  [ ! -f deploy/dev/tls/gateway-1/tls.crt ] || return 0
+  compose run --rm --no-deps -v "$PWD/deploy/dev/tls:/out" --entrypoint soaigctl gateway \
+    certs --dir /out --host control-plane --data-plane gateway-1
+}
+
+# Waits until a gateway container holds a configuration.
+ready() {
+  attempts=60
+  until compose exec -T "$1" wget -qO /dev/null http://127.0.0.1:8100/ready 2> /dev/null; do
+    attempts=$((attempts - 1))
+    [ "$attempts" -gt 0 ] || die "The gateway has no configuration. See ./start.sh logs $1"
+    sleep 0.5
+  done
+}
+
+soaigctl() {
+  compose exec -T -e SOAIG_ADMIN_URL=http://control-plane:8001 -e SOAIG_ADMIN_TOKEN gateway soaigctl "$@"
+}
+
+start() {
+  compose build --quiet gateway control-plane echo
+  certificates
+  compose up --detach --wait "$@"
+  SOAIG_ADMIN_TOKEN=$(sed -n 's/^SOAIG_ADMIN_TOKEN=//p' deploy/dev/.env)
+  export SOAIG_ADMIN_TOKEN
+}
+
+example() {
+  # Only fills an empty workspace: your changes are never overwritten.
+  if soaigctl apply --dry-run - < examples/orders.yaml | grep -q '^\(update\|delete\) '; then
+    say "The default workspace already has its own configuration, the example is not loaded."
+  else
+    soaigctl apply - < examples/orders.yaml > /dev/null
+  fi
+  ready gateway
+}
+
+welcome() {
+  cat <<EOF
+
+Soaig is running.
+
+  Gateway      http://localhost:${SOAIG_GATEWAY_PORT:-8000}
+  Metrics      http://localhost:${SOAIG_STATUS_PORT:-8100}/metrics
+EOF
+  [ "$1" = standalone ] || cat <<EOF
+  Admin API    http://localhost:${SOAIG_ADMIN_PORT:-8001}  (token in deploy/dev/.env)
+EOF
+  [ "$1" != obs ] || cat <<EOF
+  Prometheus   http://localhost:${SOAIG_PROMETHEUS_PORT:-9090}
+  Grafana      http://localhost:${SOAIG_GRAFANA_PORT:-3000}
+EOF
+  cat <<EOF
+
+Try it:
+
+  curl -H 'X-API-Key: demo-key-do-not-use-in-production' http://localhost:${SOAIG_GATEWAY_PORT:-8000}/orders/42
+
+EOF
+}
+
+test_lua() {
+  say "== Lua: linter and unit tests"
+  compose build --quiet test-lua
+  compose run --rm test-lua
+}
+
+test_go() {
+  say "== Go: unit tests"
+  compose build --quiet test-go
+  compose run --rm test-go
+}
+
+test_stack() {
+  say "== Complete stack"
+  compose build --quiet test-go
+  start gateway control-plane postgres echo
+  example
+  compose run --rm test-integration
+  . tests/resilience.sh
+}
+
+# Tests the images named by SOAIG_GATEWAY_IMAGE and SOAIG_CONTROL_PLANE_IMAGE.
+test_images() {
+  say "== Production images"
+  compose build --quiet test-go gateway echo
+  certificates
+  override=tests/compose.release.yml
+  compose up --detach --wait gateway control-plane postgres echo
+  compose run --rm test-integration
+}
+
+case ${1:-} in
+  "")
+    prepare
+    start gateway control-plane postgres echo
+    example
+    welcome full
+    ;;
+  --obs)
+    prepare
+    start gateway control-plane postgres echo prometheus grafana
+    example
+    welcome obs
+    ;;
+  --standalone)
+    prepare
+    compose build --quiet standalone echo
+    compose stop gateway > /dev/null 2>&1 || true
+    compose up --detach --wait standalone echo
+    ready standalone
+    welcome standalone
+    ;;
+  logs)
+    shift
+    prepare
+    compose --profile '*' logs --follow --tail 100 "$@"
+    ;;
+  test)
+    prepare
+    case ${2:-all} in
+      all) test_lua; test_go; test_stack ;;
+      lua) test_lua ;;
+      go) test_go ;;
+      stack) test_stack ;;
+      images) test_images ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    say "Tests passed."
+    ;;
+  stop)
+    prepare
+    compose --profile '*' down
+    ;;
+  reset)
+    prepare
+    printf 'Delete the containers, the database, the certificates and the tokens? [y/N] '
+    read -r answer
+    case $answer in
+      y | Y | yes)
+        compose --profile '*' down --volumes
+        rm -rf deploy/dev/.env deploy/dev/state deploy/dev/tls
+        ;;
+      *) say "Nothing was deleted." ;;
+    esac
+    ;;
+  -h | --help | help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

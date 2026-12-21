@@ -1,0 +1,118 @@
+describe("config", function()
+  local config, file, getenv
+
+  local function write(content)
+    local f = assert(io.open(file, "w"))
+    f:write(content)
+    f:close()
+  end
+
+  before_each(function()
+    helpers.reset()
+    file = os.tmpname()
+    getenv = os.getenv
+    os.getenv = function(name) -- luacheck: ignore
+      return name == "SOAIG_SNAPSHOT" and file or getenv(name)
+    end
+    config = helpers.fresh("soaig.config")
+  end)
+
+  after_each(function()
+    os.getenv = getenv -- luacheck: ignore
+    os.remove(file)
+    helpers.reset()
+  end)
+
+  --- Plays the single worker of the test process.
+  local function start(options)
+    options = options or {}
+    local request = helpers.request(options)
+    request.worker = { id = function() return 0 end, count = function() return options.workers or 1 end }
+    config.init()
+    config.init_worker()
+    request.sleep = function() request.timer.callback(false) end
+    return request
+  end
+
+  it("starts without configuration", function()
+    os.remove(file)
+    local request = start()
+    assert.is_nil(config.current())
+    assert.matches("starting without configuration", request.logs[1].message)
+  end)
+
+  it("loads the file at startup", function()
+    write('{"format":1,"version":4}')
+    start()
+    assert.equal(4, config.current().version)
+  end)
+
+  it("swaps to a new version on reload", function()
+    write('{"format":1,"version":4}')
+    start()
+    write('{"format":1,"version":5}')
+    assert.equal(5, config.reload().version)
+    assert.equal(5, config.current().version)
+    assert.is_nil(config.last_error())
+  end)
+
+  it("keeps the previous version when the file is invalid", function()
+    write('{"format":1,"version":4}')
+    start()
+    write("{")
+    local built, err = config.reload()
+    assert.is_nil(built)
+    assert.matches("^invalid JSON", err)
+    assert.equal(err, config.last_error())
+    assert.equal(4, config.current().version)
+    write('{"format":1,"version":6}')
+    config.reload()
+    assert.is_nil(config.last_error())
+  end)
+
+  it("reports workers that do not follow", function()
+    write('{"format":1,"version":4}')
+    local time = 0
+    start({ workers = 2, now = function() time = time + 5 return time end })
+    local built, err = config.reload()
+    assert.is_nil(built)
+    assert.matches("did not apply", err)
+  end)
+
+  it("ignores a file that became invalid after its validation", function()
+    write('{"format":1,"version":4}')
+    local request = start()
+    write("{")
+    ngx.shared.soaig_control:incr("generation", 1, 0)
+    request.timer.callback(false)
+    assert.equal(4, config.current().version)
+    assert.matches("keeping the previous one", request.logs[1].message)
+  end)
+
+  it("does nothing when the worker stops", function()
+    write('{"format":1,"version":4}')
+    local request = start()
+    ngx.shared.soaig_control:incr("generation", 1, 0)
+    write('{"format":1,"version":5}')
+    request.timer.callback(true)
+    assert.equal(4, config.current().version)
+  end)
+
+  it("catches up when a worker starts late", function()
+    write('{"format":1,"version":4}')
+    helpers.request()
+    config.init()
+    write('{"format":1,"version":5}')
+    ngx.shared.soaig_control:incr("generation", 1, 0)
+    ngx.worker = { id = function() return 0 end, count = function() return 1 end }
+    config.init_worker()
+    assert.equal(5, config.current().version)
+  end)
+
+  it("reads the default path", function()
+    os.getenv = getenv -- luacheck: ignore
+    local built, err = config.read()
+    assert.is_nil(built)
+    assert.matches("/var/lib/soaig/snapshot.json", err)
+  end)
+end)

@@ -1,0 +1,32 @@
+# Compares Soaig and Kong. Hosted runners vary too much for this: it needs a
+# dedicated machine, registered as a runner with the label soaig-bench.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Duration of each measure
+        default: "30"
+
+permissions: {}
+
+jobs:
+  bench:
+    runs-on: [self-hosted, soaig-bench]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          docker build -f docker/gateway.Dockerfile -t soaig-gateway .
+          docker build -f docker/bench.Dockerfile -t soaig-bench .
+      - name: Measure
+        run: sh bench/run.sh "$SECONDS_PER_RUN" 5 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          SECONDS_PER_RUN: ${{ inputs.seconds }}

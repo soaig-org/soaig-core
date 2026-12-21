@@ -1,0 +1,117 @@
+local dns = require "soaig.dns"
+
+describe("balancer", function()
+  local balancer, calls, peer_error, keepalive_error, real_resolve, real_cached, addresses
+
+  local function target(host)
+    return { host = host, port = 80, weight = 1 }
+  end
+
+  local function service(targets, options)
+    local s = {
+      host = "api.local", tls = false, retries = 2, targets = targets, distinct_targets = targets,
+      connect_timeout = 1, write_timeout = 2, read_timeout = 3,
+    }
+    for key, value in pairs(options or {}) do
+      s[key] = value
+    end
+    return s
+  end
+
+  before_each(function()
+    calls, peer_error, keepalive_error = {}, nil, nil
+    addresses = { a = "1.1.1.1", b = "2.2.2.2" }
+    package.loaded["ngx.balancer"] = {
+      set_more_tries = function(count) calls.tries = count return true end,
+      set_timeouts = function(...) calls.timeouts = { ... } return true end,
+      set_current_peer = function(...) calls.peer = { ... } return not peer_error, peer_error end,
+      enable_keepalive = function(...) calls.keepalive = { ... } return not keepalive_error, keepalive_error end,
+    }
+    real_resolve, real_cached = dns.resolve, dns.cached
+    dns.resolve = function(host) return addresses[host], not addresses[host] and "unknown" or nil end
+    dns.cached = dns.resolve
+    balancer = helpers.fresh("soaig.balancer")
+  end)
+
+  after_each(function()
+    dns.resolve, dns.cached = real_resolve, real_cached
+    package.loaded["ngx.balancer"] = nil
+    package.loaded["soaig.balancer"] = nil
+    helpers.reset()
+  end)
+
+  it("connects to the chosen target", function()
+    local request = helpers.request()
+    local ctx = { service = service({ target("a") }) }
+    request.ctx.soaig = ctx
+    assert.is_true(balancer.prepare(ctx))
+    balancer.run()
+    assert.same({ "1.1.1.1", 80 }, calls.peer)
+    assert.equal(2, calls.tries)
+    assert.same({ 1, 2, 3 }, calls.timeouts)
+    assert.same({ 60, 10000 }, calls.keepalive)
+  end)
+
+  it("separates the connections of TLS services", function()
+    local request = helpers.request()
+    local ctx = { service = service({ target("a") }, { tls = true, retries = 0 }) }
+    request.ctx.soaig = ctx
+    balancer.prepare(ctx)
+    balancer.run()
+    assert.same({ "1.1.1.1", 80, "api.local" }, calls.peer)
+    assert.is_nil(calls.tries)
+  end)
+
+  it("rotates between targets", function()
+    local s = service({ target("a"), target("b") })
+    local seen = {}
+    for i = 1, 4 do
+      local ctx = { service = s }
+      balancer.prepare(ctx)
+      seen[i] = ctx.address
+    end
+    assert.equal(seen[1], seen[3])
+    assert.equal(seen[2], seen[4])
+    assert.not_equal(seen[1], seen[2])
+  end)
+
+  it("retries on another target", function()
+    local request = helpers.request()
+    local ctx = { service = service({ target("a"), target("b") }) }
+    request.ctx.soaig = ctx
+    balancer.prepare(ctx)
+    balancer.run()
+    local first = calls.peer[1]
+    balancer.run()
+    assert.not_equal(first, calls.peer[1])
+    assert.equal(2, ctx.attempts)
+  end)
+
+  it("retries on the same target when it is the only one", function()
+    local request = helpers.request()
+    local ctx = { service = service({ target("a") }) }
+    request.ctx.soaig = ctx
+    balancer.prepare(ctx)
+    balancer.run()
+    balancer.run()
+    assert.equal("1.1.1.1", calls.peer[1])
+  end)
+
+  it("explains why no target can be used", function()
+    assert.same({ nil, "no target available" }, { balancer.prepare({ service = service({}) }) })
+    assert.same({ nil, "cannot resolve z: unknown" }, { balancer.prepare({ service = service({ target("z") }) }) })
+  end)
+
+  it("reports errors of nginx", function()
+    local request = helpers.request()
+    local ctx = { service = service({ target("a") }) }
+    request.ctx.soaig = ctx
+    balancer.prepare(ctx)
+    keepalive_error = "no pool"
+    balancer.run()
+    assert.matches("no pool", request.logs[1].message)
+    peer_error = "bad address"
+    balancer.run()
+    assert.equal(502, request.exited)
+  end)
+end)

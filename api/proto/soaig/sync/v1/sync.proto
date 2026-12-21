@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package soaig.sync.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/soaig-org/soaig-core/internal/syncpb;syncpb";
+
+// ConfigSync is the only channel between data planes and the control plane.
+// The data plane opens it, over mTLS. Its identity is the common name of its
+// client certificate, never a field of a message.
+service ConfigSync {
+  rpc Connect(stream AgentMessage) returns (stream ControlMessage);
+}
+
+message AgentMessage {
+  oneof message {
+    Hello hello = 1;
+    Ack ack = 2;
+    Report report = 3;
+  }
+}
+
+message ControlMessage {
+  oneof message {
+    Snapshot snapshot = 1;
+  }
+}
+
+// First message of the agent.
+message Hello {
+  string agent_version = 1;
+  // Version already on disk, 0 when there is none.
+  uint64 snapshot_version = 2;
+}
+
+// A complete configuration.
+message Snapshot {
+  uint64 version = 1;
+  // JSON document read by the gateway.
+  bytes body = 2;
+  // Ed25519 signature of body.
+  bytes signature = 3;
+}
+
+// Result of the last snapshot received.
+message Ack {
+  uint64 version = 1;
+  // Empty when the snapshot is active on every worker.
+  string error = 2;
+}
+
+// State of the node, sent every ten seconds.
+message Report {
+  google.protobuf.Timestamp sent_at = 1;
+  uint64 snapshot_version = 2;
+  // Status document of the gateway, as served on its /status endpoint.
+  bytes status = 3;
+}

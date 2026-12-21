@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/service.json",
+  "title": "Service",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "host"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "description": "Unique name in the workspace. It never changes."
+    },
+    "protocol": {
+      "enum": [
+        "http",
+        "https"
+      ],
+      "default": "http"
+    },
+    "host": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$|^[0-9a-f:.]+$",
+      "description": "Host name of the API. It is also the Host header and the TLS name."
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "description": "Defaults to 80 for http and 443 for https."
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-F]{2})*$",
+      "default": "/",
+      "description": "Prefix added to every request path."
+    },
+    "upstream": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Upstream that provides the addresses. Without it, requests go to host."
+    },
+    "retries": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10,
+      "default": 2,
+      "description": "Other attempts after a connection failure."
+    },
+    "connect_timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "default": 5000,
+      "description": "Milliseconds."
+    },
+    "write_timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "default": 60000,
+      "description": "Milliseconds."
+    },
+    "read_timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "default": 60000,
+      "description": "Milliseconds."
+    }
+  }
+}

@@ -1,0 +1,169 @@
+package app_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/soaig-org/soaig-core/cli/app"
+	"github.com/soaig-org/soaig-core/internal"
+)
+
+type result struct {
+	status         int
+	stdout, stderr string
+}
+
+func run(t *testing.T, environment map[string]string, stdin string, args ...string) result {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	status := app.Run(t.Context(), args, app.Env{
+		Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr,
+		Getenv: func(name string) string { return environment[name] },
+	})
+	return result{status, stdout.String(), stderr.String()}
+}
+
+func (r result) want(t *testing.T, status int, text string) {
+	t.Helper()
+	if r.status != status || !strings.Contains(r.stdout+r.stderr, text) {
+		t.Errorf("got %d, want %d with %q\nstdout: %s\nstderr: %s", r.status, status, text, r.stdout, r.stderr)
+	}
+}
+
+const example = "../../examples/orders.yaml"
+
+func TestUsage(t *testing.T) {
+	run(t, nil, "").want(t, 2, "Usage:")
+	run(t, nil, "", "help").want(t, 0, "Usage:")
+	run(t, nil, "", "nope").want(t, 2, `unknown command "nope"`)
+	for _, args := range [][]string{
+		{"version", "x"}, {"key", "x"}, {"validate"}, {"compile"}, {"apply"}, {"apply", "a", "b"}, {"certs"},
+		{"certs", "--dir", "x"}, {"certs", "x"}, {"compile", "--nope"},
+	} {
+		if got := run(t, nil, "", args...); got.status != 2 || got.stderr == "" {
+			t.Errorf("%v: %+v", args, got)
+		}
+	}
+	run(t, nil, "", "version").want(t, 0, internal.Version)
+	run(t, nil, "", "key").want(t, 0, "sha256: ")
+}
+
+func TestValidateAndCompile(t *testing.T) {
+	run(t, nil, "", "validate", example).want(t, 0, "valid: 1 services, 1 routes, 1 consumers")
+	run(t, nil, "format: x", "validate", "-").want(t, 1, "- is not valid:")
+	run(t, nil, "", "validate", "none.yaml").want(t, 1, "no such file")
+	const dangling = "format: soaig/v1\nroutes: [{name: r, service: none, paths: [/]}]"
+	run(t, nil, dangling, "compile", "-").want(t, 1, `service "none" does not exist`)
+
+	output := filepath.Join(t.TempDir(), "snapshot.json")
+	run(t, nil, "", "compile", "--output", output, example).want(t, 0, "")
+	content, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := run(t, nil, "", "compile", example)
+	for _, text := range []string{string(content), printed.stdout} {
+		var snapshot struct{ Routes []any }
+		if err := json.Unmarshal([]byte(text), &snapshot); err != nil || len(snapshot.Routes) != 1 {
+			t.Errorf("%v: %s", err, text)
+		}
+	}
+	run(t, nil, "", "compile", "--output", "/none/x", example).want(t, 1, "no such file")
+}
+
+func TestAdditionalPlugins(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "mine"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"plugin.yaml": "name: mine\nscopes: [global]", "schema.json": "{}"} {
+		if err := os.WriteFile(filepath.Join(dir, "mine", name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const file = "format: soaig/v1\nplugins: [{name: p, plugin: mine}]"
+	run(t, nil, file, "validate", "-").want(t, 1, `unknown plugin "mine"`)
+	environment := map[string]string{"SOAIG_PLUGINS_DIR": dir}
+	run(t, environment, file, "validate", "-").want(t, 0, "valid")
+	if err := os.Remove(filepath.Join(dir, "mine", "schema.json")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, environment, file, "validate", "-").want(t, 1, "schema.json")
+	run(t, environment, file, "apply", "-").want(t, 1, "schema.json")
+}
+
+func TestCerts(t *testing.T) {
+	dir := t.TempDir()
+	run(t, nil, "", "certs", "--dir", dir, "--host", "cp", "--host", "10.0.0.1", "--data-plane", "node").want(t, 0, "")
+	for _, file := range []string{"control-plane/tls.crt", "node/tls.crt"} {
+		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+			t.Error(err)
+		}
+	}
+	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "../x").want(t, 1, "not a valid data plane name")
+}
+
+func TestApply(t *testing.T) {
+	var status int
+	var answer, query string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.Method + " " + r.URL.String() + " " + r.Header.Get("Authorization")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	environment := map[string]string{"SOAIG_ADMIN_URL": server.URL + "/", "SOAIG_ADMIN_TOKEN": "secret"}
+
+	status, answer = 200, `{"changes":[{"action":"create","kind":"service","name":"orders"}]}`
+	run(t, environment, "", "apply", example).want(t, 0, "create service/orders\n1 changes applied")
+	if query != "PUT /v1/workspaces/default/config Bearer secret" {
+		t.Error(query)
+	}
+	run(t, environment, "", "apply", "--dry-run", example).want(t, 0, "1 changes to apply")
+	if !strings.Contains(query, "?dry_run=true") {
+		t.Error(query)
+	}
+
+	status, answer = 422, `{"error":{"message":"Not valid.","problems":[{"entity":"route/r","message":"is wrong"}]}}`
+	run(t, environment, "", "apply", example).want(t, 1, "Not valid.\nroute/r: is wrong")
+	answer = `{"error":{"message":"Nope."}}`
+	run(t, environment, "", "apply", example).want(t, 1, "Nope.")
+	status, answer = 502, "<html>"
+	run(t, environment, "", "apply", example).want(t, 1, "502")
+	status, answer = 200, "<html>"
+	run(t, environment, "", "apply", example).want(t, 1, "invalid character")
+
+	run(t, environment, "format: x", "apply", "-").want(t, 1, "is not valid")
+	run(t, environment, "", "apply", "none.yaml").want(t, 1, "no such file")
+	run(t, nil, "", "apply", example).want(t, 1, "SOAIG_ADMIN_TOKEN is not set")
+	run(t, map[string]string{"SOAIG_ADMIN_URL": "http://\x00", "SOAIG_ADMIN_TOKEN": "x"}, "", "apply", example).want(t, 1, "invalid")
+	server.Close()
+	run(t, environment, "", "apply", example).want(t, 1, "refused")
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestBrokenOutput(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"changes":[{}]}`))
+	}))
+	defer server.Close()
+	for _, args := range [][]string{{"version"}, {"key"}, {"validate", example}, {"compile", example}, {"apply", example}} {
+		var stderr bytes.Buffer
+		status := app.Run(t.Context(), args, app.Env{Stdout: brokenWriter{}, Stderr: &stderr, Getenv: func(name string) string {
+			return map[string]string{"SOAIG_ADMIN_URL": server.URL, "SOAIG_ADMIN_TOKEN": "x"}[name]
+		}})
+		if status != 1 {
+			t.Errorf("%v: got %d", args, status)
+		}
+	}
+}

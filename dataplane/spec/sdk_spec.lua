@@ -1,0 +1,114 @@
+local cjson = require "cjson.safe"
+local soaig = require "soaig"
+
+describe("soaig SDK", function()
+  after_each(helpers.reset)
+
+  it("gives each plugin its own state", function()
+    helpers.context()
+    soaig.state("a").x = 1
+    assert.equal(1, soaig.state("a").x)
+    assert.is_nil(soaig.state("b").x)
+  end)
+
+  it("reads the request", function()
+    helpers.context({
+      method = "POST", path = "/a", headers = { ["X-One"] = "1", ["X-Many"] = { "a", "b" } },
+      args = { one = "1", many = { "a", "b" }, flag = true },
+    })
+    assert.equal("POST", soaig.request.method())
+    assert.equal("/a", soaig.request.path())
+    assert.equal("192.0.2.1", soaig.request.ip())
+    assert.equal("1", soaig.request.header("x-one"))
+    assert.equal("a", soaig.request.header("X-Many"))
+    assert.is_nil(soaig.request.header("X-None"))
+    assert.equal("1", soaig.request.query("one"))
+    assert.equal("a", soaig.request.query("many"))
+    assert.is_nil(soaig.request.query("flag"))
+  end)
+
+  it("changes the request", function()
+    local request = helpers.context({ headers = { A = "1" }, args = { key = "s", other = "o" } })
+    soaig.request.set_header("B", "2")
+    soaig.request.clear_header("a")
+    soaig.request.clear_query("key")
+    assert.same({ B = "2" }, request.request_headers)
+    assert.same({ other = "o" }, ngx.req.get_uri_args())
+  end)
+
+  it("adds response headers", function()
+    local request = helpers.context({ status = 201 })
+    soaig.response.set_header("A", "1")
+    for _, value in ipairs({ "x", "y", "z" }) do
+      soaig.response.add_header("Vary", value)
+    end
+    assert.same({ A = "1", Vary = { "x", "y", "z" } }, request.header)
+    assert.equal(201, soaig.response.status())
+  end)
+
+  it("ends a request with a document, a text or nothing", function()
+    local request = helpers.context()
+    soaig.response.error(403, "forbidden", "No.", { ["X-A"] = "1" })
+    assert.equal(403, request.exited)
+    assert.is_true(request.ctx.soaig.exited)
+    assert.equal("1", request.header["X-A"])
+    assert.same({ error = { code = "forbidden", message = "No." } }, cjson.decode(request.body()))
+    assert.equal(#request.body(), request.header["Content-Length"])
+
+    request = helpers.context()
+    soaig.response.exit(200, "text")
+    assert.equal("text\n", request.body())
+    request = helpers.context()
+    soaig.response.exit(200)
+    assert.equal(0, request.header["Content-Length"])
+    request = helpers.context()
+    soaig.response.exit(204)
+    assert.is_nil(request.header["Content-Length"])
+  end)
+
+  it("describes the route and its service", function()
+    local request = helpers.context()
+    assert.same({ id = "r1", name = "orders", workspace = "default" }, soaig.route.get())
+    assert.equal("s1", soaig.service.get().id)
+    request.ctx.soaig.route = nil
+    assert.is_nil(soaig.route.get())
+  end)
+
+  it("authenticates a consumer of the same workspace", function()
+    local request = helpers.context({
+      consumers = {
+        { id = "c1", name = "app", workspace = "default", groups = { "a", "b" } },
+        { id = "c2", name = "other", workspace = "team" },
+      },
+    })
+    assert.is_nil(soaig.consumer.get())
+    assert.is_false(soaig.consumer.in_group("a"))
+    assert.is_nil(soaig.consumer.authenticate("c0"))
+    assert.is_nil(soaig.consumer.authenticate("c2"))
+    assert.equal("app", soaig.consumer.authenticate("c1", { name = "k" }).name)
+    assert.equal("a,b", request.var.soaig_consumer_groups)
+    assert.is_true(soaig.consumer.in_group("b"))
+    assert.is_false(soaig.consumer.in_group("c"))
+    request.ctx.soaig.route = nil
+    soaig.consumer.authenticate("c2")
+    assert.equal("", request.var.soaig_consumer_groups)
+  end)
+
+  it("finds credentials", function()
+    helpers.context({ credentials = { jwt = { a = { consumer = "c1" } } } })
+    assert.equal("c1", soaig.credentials.find("jwt", "a").consumer)
+    assert.is_nil(soaig.credentials.find("none", "a"))
+  end)
+
+  it("hashes", function()
+    local expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert.equal(expected, soaig.crypto.sha256("abc"))
+    assert.equal(expected, soaig.crypto.sha256("abc"))
+  end)
+
+  it("logs", function()
+    local request = helpers.context()
+    soaig.log.warn("a", 1)
+    assert.same({ level = ngx.WARN, message = "a1" }, request.logs[1])
+  end)
+end)

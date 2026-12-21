@@ -1,0 +1,1624 @@
+openapi: 3.1.0
+info:
+  title: Soaig Admin API
+  version: 0.1.0
+  summary: The only way to change the configuration of Soaig.
+  description: 'Every write is checked as a whole before it is saved: a configuration that a gateway could not run
+    is refused with the list of its problems. Each accepted write publishes a new version, which gateways apply
+    within seconds.'
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+servers:
+- url: http://localhost:8001
+  description: Development, with ./start.sh
+security:
+- token: []
+tags:
+- name: Configuration
+  description: A whole workspace at once, from a file kept in Git.
+- name: Workspaces
+  description: Isolate teams or environments.
+- name: Upstreams
+  description: A set of addresses that share the traffic of a service.
+- name: Services
+  description: An API behind the gateway.
+- name: Routes
+  description: The requests that go to a service.
+- name: Consumers
+  description: An application or a person that calls the APIs.
+- name: Keys
+  description: An API key of a consumer.
+- name: Plugins
+  description: A plugin, bound to a workspace, a service, a route or a consumer.
+- name: Operations
+  description: State of the platform.
+paths:
+  /v1/workspaces:
+    get:
+      tags:
+      - Workspaces
+      operationId: listWorkspaces
+      summary: List the workspaces
+      responses:
+        '200':
+          description: The workspaces, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Workspace'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+      - Workspaces
+      operationId: createWorkspace
+      summary: Create a workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  $ref: '#/components/schemas/Name'
+      responses:
+        '201':
+          description: The new workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Workspaces
+      operationId: getWorkspace
+      summary: Read a workspace
+      responses:
+        '200':
+          description: The workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Workspaces
+      operationId: deleteWorkspace
+      summary: Delete an empty workspace
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/config:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    put:
+      tags:
+      - Configuration
+      operationId: applyConfig
+      summary: Apply a declarative file
+      description: 'Brings the workspace to the state of the file, all at once. A section that is missing from the
+        file is left alone. A section that is present is complete: what it does not list is deleted.'
+      parameters:
+      - name: dry_run
+        in: query
+        description: Check the file and list the changes without applying them.
+        schema:
+          type: boolean
+          default: false
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema:
+              $ref: '#/components/schemas/Declaration'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Declaration'
+      responses:
+        '200':
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - dry_run
+                - changes
+                properties:
+                  dry_run:
+                    type: boolean
+                  changes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Change'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/upstreams:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Upstreams
+      operationId: listUpstreams
+      summary: List the upstreams
+      parameters:
+      - $ref: '#/components/parameters/after'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of upstreams, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Upstream'
+                  next:
+                    type: string
+                    description: Value of `after` for the next page. Absent on the last one.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Upstreams
+      operationId: createUpstream
+      summary: Create an upstream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpstreamDocument'
+      responses:
+        '201':
+          description: The new upstream.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Upstream'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/upstreams/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Upstreams
+      operationId: getUpstream
+      summary: Read an upstream
+      responses:
+        '200':
+          description: The upstream.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Upstream'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Upstreams
+      operationId: putUpstream
+      summary: Create or replace an upstream
+      description: The document is replaced as a whole. Its name must be the one of the URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpstreamDocument'
+      responses:
+        '200':
+          description: The upstream.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Upstream'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Upstreams
+      operationId: deleteUpstream
+      summary: Delete an upstream
+      description: Refused while another object refers to it.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/services:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Services
+      operationId: listServices
+      summary: List the services
+      parameters:
+      - $ref: '#/components/parameters/after'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of services, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Service'
+                  next:
+                    type: string
+                    description: Value of `after` for the next page. Absent on the last one.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Services
+      operationId: createService
+      summary: Create a service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceDocument'
+      responses:
+        '201':
+          description: The new service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Service'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/services/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Services
+      operationId: getService
+      summary: Read a service
+      responses:
+        '200':
+          description: The service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Service'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Services
+      operationId: putService
+      summary: Create or replace a service
+      description: The document is replaced as a whole. Its name must be the one of the URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceDocument'
+      responses:
+        '200':
+          description: The service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Service'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Services
+      operationId: deleteService
+      summary: Delete a service
+      description: Refused while another object refers to it.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/routes:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Routes
+      operationId: listRoutes
+      summary: List the routes
+      parameters:
+      - $ref: '#/components/parameters/after'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of routes, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Route'
+                  next:
+                    type: string
+                    description: Value of `after` for the next page. Absent on the last one.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Routes
+      operationId: createRoute
+      summary: Create a route
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteDocument'
+      responses:
+        '201':
+          description: The new route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/routes/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Routes
+      operationId: getRoute
+      summary: Read a route
+      responses:
+        '200':
+          description: The route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Routes
+      operationId: putRoute
+      summary: Create or replace a route
+      description: The document is replaced as a whole. Its name must be the one of the URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteDocument'
+      responses:
+        '200':
+          description: The route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Routes
+      operationId: deleteRoute
+      summary: Delete a route
+      description: Refused while another object refers to it.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/consumers:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Consumers
+      operationId: listConsumers
+      summary: List the consumers
+      parameters:
+      - $ref: '#/components/parameters/after'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of consumers, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Consumer'
+                  next:
+                    type: string
+                    description: Value of `after` for the next page. Absent on the last one.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Consumers
+      operationId: createConsumer
+      summary: Create a consumer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsumerDocument'
+      responses:
+        '201':
+          description: The new consumer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Consumer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/consumers/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Consumers
+      operationId: getConsumer
+      summary: Read a consumer
+      responses:
+        '200':
+          description: The consumer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Consumer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Consumers
+      operationId: putConsumer
+      summary: Create or replace a consumer
+      description: The document is replaced as a whole. Its name must be the one of the URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsumerDocument'
+      responses:
+        '200':
+          description: The consumer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Consumer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Consumers
+      operationId: deleteConsumer
+      summary: Delete a consumer
+      description: Refused while another object refers to it.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/keys:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Keys
+      operationId: listKeys
+      summary: List the keys
+      parameters:
+      - $ref: '#/components/parameters/after'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of keys, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Key'
+                  next:
+                    type: string
+                    description: Value of `after` for the next page. Absent on the last one.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Keys
+      operationId: createKey
+      summary: Create a key
+      description: Without `sha256`, the control plane generates the key and returns it once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              - consumer
+              properties:
+                name:
+                  $ref: schemas/key.json#/properties/name
+                consumer:
+                  $ref: schemas/key.json#/properties/consumer
+                sha256:
+                  $ref: schemas/key.json#/properties/sha256
+                expires_at:
+                  $ref: schemas/key.json#/properties/expires_at
+      responses:
+        '201':
+          description: The new key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/keys/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Keys
+      operationId: getKey
+      summary: Read a key
+      responses:
+        '200':
+          description: The key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Key'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Keys
+      operationId: putKey
+      summary: Create or replace a key
+      description: The document is replaced as a whole. Its name must be the one of the URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyDocument'
+      responses:
+        '200':
+          description: The key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Key'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Keys
+      operationId: deleteKey
+      summary: Delete a key
+      description: Refused while another object refers to it.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/plugins:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Plugins
+      operationId: listPlugins
+      summary: List the plugins
+      parameters:
+      - $ref: '#/components/parameters/after'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of plugins, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Plugin'
+                  next:
+                    type: string
+                    description: Value of `after` for the next page. Absent on the last one.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Plugins
+      operationId: createPlugin
+      summary: Create a plugin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginDocument'
+      responses:
+        '201':
+          description: The new plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/plugins/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Plugins
+      operationId: getPlugin
+      summary: Read a plugin
+      responses:
+        '200':
+          description: The plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Plugins
+      operationId: putPlugin
+      summary: Create or replace a plugin
+      description: The document is replaced as a whole. Its name must be the one of the URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginDocument'
+      responses:
+        '200':
+          description: The plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Plugins
+      operationId: deletePlugin
+      summary: Delete a plugin
+      description: Refused while another object refers to it.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/data-planes:
+    get:
+      tags:
+      - Operations
+      operationId: listDataPlanes
+      summary: List the gateways and their state
+      responses:
+        '200':
+          description: The gateways, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DataPlane'
+                  snapshot_version:
+                    type: integer
+                    description: Version that every gateway should run.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/snapshot:
+    get:
+      tags:
+      - Operations
+      operationId: getSnapshot
+      summary: Read the version of the active configuration
+      responses:
+        '200':
+          description: The active snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - version
+                - created_at
+                properties:
+                  version:
+                    type: integer
+                  created_at:
+                    $ref: '#/components/schemas/Time'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/plugins:
+    get:
+      tags:
+      - Operations
+      operationId: listPlugins
+      summary: List the available plugins
+      responses:
+        '200':
+          description: The plugins and the schema of their configuration.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PluginManifest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /healthz:
+    get:
+      tags:
+      - Operations
+      operationId: health
+      summary: Tell whether the process runs
+      security: []
+      responses:
+        '200':
+          description: It runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /readyz:
+    get:
+      tags:
+      - Operations
+      operationId: ready
+      summary: Tell whether the database answers
+      security: []
+      responses:
+        '200':
+          description: It answers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ready
+        '503':
+          description: It does not.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /openapi.yaml:
+    get:
+      tags:
+      - Operations
+      operationId: getOpenAPI
+      summary: This document
+      security: []
+      responses:
+        '200':
+          description: OpenAPI 3.1 document.
+          content:
+            application/yaml:
+              schema:
+                type: string
+  /schemas/{file}:
+    get:
+      tags:
+      - Operations
+      operationId: getSchema
+      summary: JSON Schema of a kind of object
+      security: []
+      parameters:
+      - name: file
+        in: path
+        required: true
+        schema:
+          enum:
+          - upstream.json
+          - service.json
+          - route.json
+          - consumer.json
+          - key.json
+          - plugin.json
+      responses:
+        '200':
+          description: JSON Schema.
+          content:
+            application/json:
+              schema:
+                type: object
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: Value of SOAIG_ADMIN_TOKEN.
+  parameters:
+    workspace:
+      name: workspace
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Name'
+      example: default
+    name:
+      name: name
+      in: path
+      required: true
+      description: Name of the object. Its identifier is also accepted for reading.
+      schema:
+        type: string
+    after:
+      name: after
+      in: query
+      description: Name after which the page starts.
+      schema:
+        type: string
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
+  responses:
+    BadRequest:
+      description: A parameter is not valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: The token is missing or wrong.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The object or its workspace does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The name is taken, or the object is protected.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooLarge:
+      description: The body is over 10 MB.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Invalid:
+      description: The configuration is not valid. `problems` lists everything to fix.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Upstream:
+      description: A set of addresses that share the traffic of a service.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      - targets
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/upstream.json#/properties/name
+        targets:
+          $ref: schemas/upstream.json#/properties/targets
+    UpstreamDocument:
+      $ref: schemas/upstream.json
+    Service:
+      description: An API behind the gateway.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      - host
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/service.json#/properties/name
+        protocol:
+          $ref: schemas/service.json#/properties/protocol
+        host:
+          $ref: schemas/service.json#/properties/host
+        port:
+          $ref: schemas/service.json#/properties/port
+        path:
+          $ref: schemas/service.json#/properties/path
+        upstream:
+          $ref: schemas/service.json#/properties/upstream
+        retries:
+          $ref: schemas/service.json#/properties/retries
+        connect_timeout:
+          $ref: schemas/service.json#/properties/connect_timeout
+        write_timeout:
+          $ref: schemas/service.json#/properties/write_timeout
+        read_timeout:
+          $ref: schemas/service.json#/properties/read_timeout
+    ServiceDocument:
+      $ref: schemas/service.json
+    Route:
+      description: The requests that go to a service.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      - service
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/route.json#/properties/name
+        service:
+          $ref: schemas/route.json#/properties/service
+        hosts:
+          $ref: schemas/route.json#/properties/hosts
+        paths:
+          $ref: schemas/route.json#/properties/paths
+        methods:
+          $ref: schemas/route.json#/properties/methods
+        headers:
+          $ref: schemas/route.json#/properties/headers
+        priority:
+          $ref: schemas/route.json#/properties/priority
+        strip_path:
+          $ref: schemas/route.json#/properties/strip_path
+        preserve_host:
+          $ref: schemas/route.json#/properties/preserve_host
+    RouteDocument:
+      $ref: schemas/route.json
+    Consumer:
+      description: An application or a person that calls the APIs.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/consumer.json#/properties/name
+        custom_id:
+          $ref: schemas/consumer.json#/properties/custom_id
+        groups:
+          $ref: schemas/consumer.json#/properties/groups
+    ConsumerDocument:
+      $ref: schemas/consumer.json
+    Key:
+      description: An API key of a consumer.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      - consumer
+      - sha256
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/key.json#/properties/name
+        consumer:
+          $ref: schemas/key.json#/properties/consumer
+        sha256:
+          $ref: schemas/key.json#/properties/sha256
+        expires_at:
+          $ref: schemas/key.json#/properties/expires_at
+    KeyDocument:
+      $ref: schemas/key.json
+    CreatedKey:
+      description: An API key of a consumer.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      - consumer
+      - sha256
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/key.json#/properties/name
+        consumer:
+          $ref: schemas/key.json#/properties/consumer
+        sha256:
+          $ref: schemas/key.json#/properties/sha256
+        expires_at:
+          $ref: schemas/key.json#/properties/expires_at
+        key:
+          type: string
+          description: The key itself, only when it was generated. It is never shown again.
+    Plugin:
+      description: A plugin, bound to a workspace, a service, a route or a consumer.
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - workspace
+      - created_at
+      - updated_at
+      - name
+      - plugin
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        name:
+          $ref: schemas/plugin.json#/properties/name
+        plugin:
+          $ref: schemas/plugin.json#/properties/plugin
+        enabled:
+          $ref: schemas/plugin.json#/properties/enabled
+        service:
+          $ref: schemas/plugin.json#/properties/service
+        route:
+          $ref: schemas/plugin.json#/properties/route
+        consumer:
+          $ref: schemas/plugin.json#/properties/consumer
+        config:
+          $ref: schemas/plugin.json#/properties/config
+    PluginDocument:
+      $ref: schemas/plugin.json
+    Name:
+      type: string
+      pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+    Time:
+      type: string
+      format: date-time
+    Workspace:
+      type: object
+      required:
+      - name
+      - created_at
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        created_at:
+          $ref: '#/components/schemas/Time'
+    Declaration:
+      type: object
+      additionalProperties: false
+      required:
+      - format
+      properties:
+        format:
+          const: soaig/v1
+        workspace:
+          type: string
+          default: default
+          description: Must match the URL.
+        upstreams:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/UpstreamDocument'
+        services:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/ServiceDocument'
+        routes:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/RouteDocument'
+        consumers:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/ConsumerDocument'
+        keys:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/KeyDocument'
+        plugins:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/PluginDocument'
+    Change:
+      type: object
+      required:
+      - action
+      - kind
+      - name
+      properties:
+        action:
+          enum:
+          - create
+          - update
+          - delete
+        kind:
+          enum:
+          - upstream
+          - service
+          - route
+          - consumer
+          - key
+          - plugin
+        name:
+          type: string
+    DataPlane:
+      type: object
+      required:
+      - name
+      - state
+      - snapshot_version
+      - status
+      - first_seen_at
+      - last_seen_at
+      properties:
+        name:
+          type: string
+          description: Common name of its certificate.
+        state:
+          enum:
+          - healthy
+          - outdated
+          - offline
+          description: '`outdated`: runs another version. `offline`: silent for 30 seconds.'
+        agent_version:
+          type: string
+        snapshot_version:
+          type: integer
+        last_error:
+          type: string
+          description: Why the last configuration was refused.
+        status:
+          type: object
+          description: 'Last report: workers, connections, requests by status class, shared memory, plugins.'
+        first_seen_at:
+          $ref: '#/components/schemas/Time'
+        last_seen_at:
+          $ref: '#/components/schemas/Time'
+    PluginManifest:
+      type: object
+      required:
+      - name
+      - version
+      - schema
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        summary:
+          type: string
+        category:
+          type: string
+        priority:
+          type: integer
+          description: Plugins run from the highest to the lowest.
+        phases:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            enum:
+            - global
+            - service
+            - route
+            - consumer
+        soaig:
+          type: string
+          description: Compatible versions.
+        schema:
+          type: object
+          description: JSON Schema of `config`.
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: Stable identifier.
+            message:
+              type: string
+            problems:
+              type: array
+              items:
+                type: object
+                required:
+                - message
+                properties:
+                  entity:
+                    type: string
+                    description: Written `kind/name`.
+                  path:
+                    type: string
+                  message:
+                    type: string

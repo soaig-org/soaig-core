@@ -1,0 +1,139 @@
+# Development stack, started by start.sh. CI runs the integration tests on it.
+name: soaig
+
+x-hardening: &hardening
+  user: "${SOAIG_UID:-65532}:${SOAIG_GID:-65532}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  gateway:
+    <<: *hardening
+    build: { context: .., dockerfile: docker/gateway.Dockerfile, target: dev }
+    image: soaig-gateway:dev
+    ports:
+      - "127.0.0.1:${SOAIG_GATEWAY_PORT:-8000}:8000"
+      - "127.0.0.1:${SOAIG_STATUS_PORT:-8100}:8100"
+    environment:
+      SOAIG_CONTROL_PLANE: control-plane:8005
+      SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
+    volumes:
+      - ../dataplane:/opt/soaig/dataplane:ro
+      - ../plugins:/opt/soaig/plugins:ro
+      - ./dev/tls/gateway-1:/etc/soaig/tls:ro
+      - ./dev/state:/var/lib/soaig
+    tmpfs: [/tmp]
+
+  control-plane:
+    <<: *hardening
+    build: { context: .., dockerfile: docker/control-plane.Dockerfile, target: dev }
+    image: soaig-control-plane:dev
+    ports: ["127.0.0.1:${SOAIG_ADMIN_PORT:-8001}:8001"]
+    environment:
+      SOAIG_DATABASE_URL: "postgres://soaig:${SOAIG_POSTGRES_PASSWORD:?run ./start.sh}@postgres:5432/soaig?sslmode=disable"
+      SOAIG_ADMIN_TOKEN: "${SOAIG_ADMIN_TOKEN:?run ./start.sh}"
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - ..:/src:ro
+      - ./dev/tls/control-plane:/etc/soaig/tls:ro
+    tmpfs: ["/tmp:exec"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8001/readyz"]
+      interval: 2s
+      start_period: 90s
+      retries: 30
+
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    ports: ["127.0.0.1:${SOAIG_POSTGRES_PORT:-5432}:5432"]
+    environment:
+      POSTGRES_USER: soaig
+      POSTGRES_PASSWORD: "${SOAIG_POSTGRES_PASSWORD:?run ./start.sh}"
+    volumes: [postgres:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U soaig -h 127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+  echo:
+    <<: *hardening
+    build: { context: .., dockerfile: docker/echo.Dockerfile }
+    image: soaig-echo:dev
+
+  # The gateway alone, on a file: ./start.sh --standalone
+  standalone:
+    <<: *hardening
+    profiles: [standalone]
+    build: { context: .., dockerfile: docker/gateway.Dockerfile, target: dev }
+    image: soaig-gateway:dev
+    ports:
+      - "127.0.0.1:${SOAIG_GATEWAY_PORT:-8000}:8000"
+      - "127.0.0.1:${SOAIG_STATUS_PORT:-8100}:8100"
+    environment:
+      SOAIG_CONFIG: /etc/soaig/soaig.yaml
+      SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
+    volumes:
+      - ../dataplane:/opt/soaig/dataplane:ro
+      - ../plugins:/opt/soaig/plugins:ro
+      - ../examples/orders.yaml:/etc/soaig/soaig.yaml:ro
+    tmpfs: [/tmp, "/var/lib/soaig:mode=1777"]
+
+  prometheus:
+    profiles: [obs]
+    image: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    ports: ["127.0.0.1:${SOAIG_PROMETHEUS_PORT:-9090}:9090"]
+    volumes: ["./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+
+  grafana:
+    profiles: [obs]
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    ports: ["127.0.0.1:${SOAIG_GRAFANA_PORT:-3000}:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/datasource.yml:/etc/grafana/provisioning/datasources/soaig.yml:ro
+      - ./observability/dashboards.yml:/etc/grafana/provisioning/dashboards/soaig.yml:ro
+      - ./observability/soaig.json:/var/lib/grafana/dashboards/soaig.json:ro
+
+  # Tools of "./start.sh test".
+  test-lua:
+    profiles: [test]
+    build: { context: .., dockerfile: docker/test.Dockerfile }
+    image: soaig-test:dev
+    volumes: ["..:/src:ro"]
+
+  test-go:
+    profiles: [test]
+    build: { context: .., dockerfile: docker/control-plane.Dockerfile, target: source }
+    image: soaig-test-go:dev
+    entrypoint: [sh, tests/go.sh]
+    environment:
+      SOAIG_TEST_DATABASE_URL: "postgres://soaig:${SOAIG_POSTGRES_PASSWORD:?run ./start.sh}@postgres:5432/soaig?sslmode=disable"
+      GOFLAGS: -buildvcs=false
+    volumes: ["..:/src:ro", "go-cache:/root/.cache/go-build"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  test-integration:
+    profiles: [test]
+    image: soaig-test-go:dev
+    entrypoint: [go, test, -count=1, -tags=integration, ./tests/integration]
+    environment:
+      SOAIG_ADMIN_URL: http://control-plane:8001
+      SOAIG_ADMIN_TOKEN: "${SOAIG_ADMIN_TOKEN:?run ./start.sh}"
+      SOAIG_GATEWAY_URL: http://gateway:8000
+      SOAIG_STATUS_URL: http://gateway:8100
+      GOFLAGS: -buildvcs=false
+    volumes: ["..:/src:ro", "go-cache:/root/.cache/go-build"]
+
+volumes:
+  postgres:
+  go-cache:

@@ -1,0 +1,394 @@
+package config_test
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/soaig-org/soaig-core/api"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/plugins"
+)
+
+func catalog(t *testing.T) *config.Catalog {
+	t.Helper()
+	c, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// problems returns the messages of a validation error, one per line.
+func problems(t *testing.T, err error) string {
+	t.Helper()
+	var invalid *config.ValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("got %v, want a validation error", err)
+	}
+	return invalid.Error()
+}
+
+func parse(t *testing.T, file string) *config.Declaration {
+	t.Helper()
+	d, err := catalog(t).ParseFile([]byte("format: soaig/v1\n" + file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func entities(declarations ...*config.Declaration) []config.Entity {
+	var all []config.Entity
+	for _, d := range declarations {
+		for _, kind := range config.Kinds {
+			all = append(all, d.Entities[kind]...)
+		}
+	}
+	return all
+}
+
+func compile(t *testing.T, declarations ...*config.Declaration) *config.Snapshot {
+	t.Helper()
+	s, err := config.Compile(entities(declarations...), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+const complete = `
+upstreams:
+  - {name: pool, targets: [{host: 10.0.0.1, port: 80}, {host: 10.0.0.2, port: 80, weight: 3}]}
+services:
+  - {name: orders, host: orders.local, upstream: pool}
+  - {name: secure, host: secure.local, protocol: https}
+  - {name: other, host: other.local, port: 8080}
+routes:
+  - {name: orders, service: orders, paths: [/orders]}
+  - {name: secure, service: secure, hosts: ["*.example.com"]}
+consumers:
+  - {name: app, groups: [partners]}
+  - {name: batch}
+keys:
+  - {name: k1, consumer: app, sha256: "` + hash1 + `", expires_at: "2030-01-01T00:00:00Z"}
+  - {name: k2, consumer: app, sha256: "` + hash2 + `"}
+`
+
+const (
+	hash1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	hash2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	hash3 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+)
+
+func TestCompileResolvesReferences(t *testing.T) {
+	s := compile(t, parse(t, complete))
+	if s.Format != config.SnapshotFormat || s.Version != 7 {
+		t.Errorf("format %d, version %d", s.Format, s.Version)
+	}
+	byName := map[string]config.SnapshotService{}
+	for _, service := range s.Services {
+		byName[service.Name] = service
+	}
+	if got := s.Upstreams[byName["orders"].Upstream].Targets; len(got) != 2 || got[0].Weight != 1 || got[1].Weight != 3 {
+		t.Errorf("targets: %+v", got)
+	}
+	for name, port := range map[string]int{"orders": 80, "secure": 443, "other": 8080} {
+		if byName[name].Port != port {
+			t.Errorf("%s: port %d, want %d", name, byName[name].Port, port)
+		}
+	}
+	if s.Routes[0].Name != "orders" || s.Routes[0].Service != byName["orders"].ID || !s.Routes[0].StripPath {
+		t.Errorf("route: %+v", s.Routes[0])
+	}
+	identity := s.Credentials["key-auth"][hash1]
+	if s.Consumers[identity.Consumer].Name != "app" || identity.ExpiresAt != 1893456000 {
+		t.Errorf("identity: %+v", identity)
+	}
+	if s.Credentials["key-auth"][hash2].ExpiresAt != 0 {
+		t.Error("a key without expiry must not expire")
+	}
+}
+
+func TestCompileIsDeterministic(t *testing.T) {
+	d := parse(t, complete)
+	reversed := entities(d)
+	slices.Reverse(reversed)
+	first, _ := json.Marshal(compile(t, d))
+	other, err := config.Compile(reversed, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, _ := json.Marshal(other); string(first) != string(second) {
+		t.Error("the order of the entities changes the snapshot")
+	}
+}
+
+func TestCompileReportsEveryProblem(t *testing.T) {
+	d := parse(t, `
+services: [{name: s, host: a.b, upstream: none, path: /a//b}]
+routes: [{name: r, service: none, paths: [/a/../b]}]
+consumers: [{name: c}]
+keys:
+  - {name: k1, consumer: none, sha256: "`+hash1+`"}
+  - {name: k2, consumer: c, sha256: "`+hash1+`"}
+plugins:
+  - {name: a, plugin: prometheus}
+  - {name: b, plugin: prometheus}
+`)
+	_, err := config.Compile(entities(d, d), 1)
+	got := problems(t, err)
+	for _, want := range []string{
+		`service/s: upstream: upstream "none" does not exist`,
+		"service/s: path: empty segments are not allowed",
+		`route/r: service: service "none" does not exist`,
+		"route/r: paths.0: relative segments are not allowed",
+		`key/k1: consumer: consumer "none" does not exist`,
+		"key/k2: sha256: this key is already in use",
+		"plugin/b: plugin/a already runs plugin prometheus in the same scope",
+		"consumer/c: this name is already used",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if _, err := config.Compile([]config.Entity{{Kind: config.KindRoute, Name: "x", Spec: []byte("[]")}}, 1); !strings.Contains(problems(t, err), "unreadable") {
+		t.Error(err)
+	}
+}
+
+func TestPluginResolution(t *testing.T) {
+	limit := func(name, scope string, n int) string {
+		return "  - {name: " + name + ", plugin: rate-limiting, " + scope + "config: {limits: [{window: day, limit: " + strconv.Itoa(n) + "}]}}\n"
+	}
+	bindings := "plugins:\n" +
+		limit("all", "", 1) +
+		limit("service", "service: orders, ", 2) +
+		limit("route", "route: precise, ", 3) +
+		limit("consumer", "consumer: app, ", 4) +
+		limit("route-consumer", "route: precise, consumer: app, ", 5) +
+		"  - {name: metrics, plugin: prometheus}\n" +
+		"  - {name: off, plugin: cors, enabled: false, config: {origins: ['*']}}\n"
+	main := parse(t, strings.Replace(complete, "routes:\n", "routes:\n  - {name: precise, service: orders, paths: [/orders/precise]}\n", 1)+bindings)
+	team := parse(t, "workspace: team\nservices: [{name: s, host: a.b}]\nroutes: [{name: team, service: s, paths: [/team]}]\n"+
+		"plugins: [{name: metrics, plugin: prometheus}]\n")
+	s := compile(t, main, team)
+
+	read := func(b *config.SnapshotBinding) int {
+		if b == nil {
+			return 0
+		}
+		var c struct{ Limits []struct{ Limit int } }
+		if err := json.Unmarshal(b.Config, &c); err != nil {
+			t.Fatal(err)
+		}
+		return c.Limits[0].Limit
+	}
+	check := func(where string, list []config.SnapshotPlugin, names string, byDefault, forApp int) {
+		t.Helper()
+		var got []string
+		for _, p := range list {
+			got = append(got, p.Plugin)
+			if p.Plugin != "rate-limiting" {
+				continue
+			}
+			var app int
+			for _, b := range p.Consumers {
+				app = read(&b)
+			}
+			if read(p.Default) != byDefault || app != forApp {
+				t.Errorf("%s: default %d, consumer %d", where, read(p.Default), app)
+			}
+		}
+		if strings.Join(got, " ") != names {
+			t.Errorf("%s: plugins %v, want %s", where, got, names)
+		}
+	}
+	for _, route := range s.Routes {
+		switch route.Name {
+		case "precise":
+			check(route.Name, route.Plugins, "prometheus rate-limiting", 3, 5)
+		case "orders":
+			check(route.Name, route.Plugins, "prometheus rate-limiting", 2, 4)
+		case "secure":
+			check(route.Name, route.Plugins, "prometheus rate-limiting", 1, 4)
+		case "team":
+			check(route.Name, route.Plugins, "prometheus", 0, 0)
+		}
+	}
+	check("global", s.GlobalPlugins, "prometheus rate-limiting", 1, 4)
+}
+
+func TestNormalize(t *testing.T) {
+	c := catalog(t)
+	for _, test := range []struct{ kind, document, want string }{
+		{"service", `{"name":"s","host":"a.b"}`, `{"connect_timeout":5000,"host":"a.b","name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
+		{"upstream", `{"name":"u","targets":[{"host":"a","port":1}]}`, `{"name":"u","targets":[{"host":"a","port":1,"weight":1}]}`},
+		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
+	} {
+		name, got, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
+		if err != nil || string(got) != test.want {
+			t.Errorf("%s: got %s, %v", name, got, err)
+		}
+	}
+	for _, test := range []struct{ kind, document, want string }{
+		{"service", `{`, "invalid JSON"},
+		{"service", `[]`, "a JSON object is expected"},
+		{"service", `{"name":"s"}`, "service/s: "},
+		{"service", `{"name":"s","host":"a b"}`, "service/s: host: "},
+		{"service", `{"name":"s","host":"a","extra":1}`, "extra"},
+		{"route", `{"name":"r","service":"s"}`, "route/r: "},
+		{"route", `{"name":"r","service":"s","paths":["/a\"b"]}`, "paths.0"},
+		{"route", `{"name":"r","service":"s","hosts":["a.com\nb"]}`, "hosts.0"},
+		{"key", `{"name":"k","consumer":"c","sha256":"zz"}`, "sha256"},
+		{"key", `{"name":"k","consumer":"c","sha256":"` + hash3 + `","expires_at":"tomorrow"}`, "expires_at"},
+		{"plugin", `{"name":"p","plugin":"nope"}`, `unknown plugin "nope"`},
+		{"plugin", `{"name":"p","plugin":"acl","consumer":"c","config":{"allow":["a"]}}`, "plugin acl cannot be limited to a consumer"},
+		{"plugin", `{"name":"p","plugin":"rate-limiting"}`, "config"},
+		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"limits":[{"window":"week","limit":1}]}}`, "config.limits.0.window"},
+		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"by":"header","limits":[{"window":"day","limit":1}]}}`, "header_name"},
+		{"plugin", `{"name":"p","plugin":"cors","config":{"origins":["*"],"credentials":true}}`, "config"},
+	} {
+		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
+		if got := problems(t, err); !strings.Contains(got, test.want) {
+			t.Errorf("%s: got %q, want %q", test.document, got, test.want)
+		}
+	}
+}
+
+func TestParseFile(t *testing.T) {
+	d := parse(t, "workspace: team\nservices: [{name: s, host: a.b}]\nroutes:\n")
+	if d.Workspace != "team" || len(d.Entities[config.KindService]) != 1 {
+		t.Errorf("%+v", d)
+	}
+	if list, present := d.Entities[config.KindRoute]; !present || len(list) != 0 {
+		t.Error("an empty section must be present")
+	}
+	if _, present := d.Entities[config.KindKey]; present {
+		t.Error("a missing section must be absent")
+	}
+
+	_, err := catalog(t).ParseFile([]byte("workspace: ' '\nthings: []\nroutes: {}\nservices: [{name: s}, 3, {name: t, host: a, x: .nan}]\n"))
+	got := problems(t, err)
+	for _, want := range []string{`format: must be "soaig/v1"`, "workspace: is not a valid name", "things: unknown section", "routes: a list is expected", "service/s: ", "services[1]: ", "services[2]: "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if _, err := catalog(t).ParseFile([]byte("a: [")); !strings.Contains(problems(t, err), "invalid YAML") {
+		t.Error(err)
+	}
+}
+
+func TestDiff(t *testing.T) {
+	before := parse(t, "services: [{name: a, host: a}, {name: b, host: b}, {name: d, host: d}, {name: c, host: c}]\nconsumers: [{name: kept}]")
+	current := entities(before)
+	for i := range current {
+		current[i].ID = "id-" + current[i].Name
+	}
+	other := current[0]
+	other.Workspace, other.ID = "team", "id-team"
+	current = append(current, other)
+
+	after := parse(t, "services: [{name: a, host: a}, {name: b, host: changed}, {name: new, host: n}]")
+	changes := after.Diff(current)
+	var got []string
+	for _, c := range changes {
+		got = append(got, string(c.Action)+" "+c.Name+" "+c.Entity.ID)
+	}
+	want := []string{"update b id-b", "create new " + config.StableID("default", config.KindService, "new"), "delete c id-c", "delete d id-d"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	result := config.ApplyChanges(current, changes)
+	if again := after.Diff(result); len(again) != 0 {
+		t.Errorf("a second diff must be empty: %+v", again)
+	}
+	if len(result) != 5 { // a, b, new, kept, and the one of the other workspace
+		t.Errorf("%d entities: %+v", len(result), result)
+	}
+	current[0].Spec = []byte("{")
+	if len(after.Diff(current)) != 5 {
+		t.Error("an unreadable document must be replaced")
+	}
+}
+
+func TestKinds(t *testing.T) {
+	for _, kind := range config.Kinds {
+		if got, ok := config.KindFromPlural(kind.Plural()); !ok || got != kind {
+			t.Errorf("%s: %s, %v", kind, got, ok)
+		}
+	}
+	for _, bad := range []string{"", "s", "service", "things"} {
+		if _, ok := config.KindFromPlural(bad); ok {
+			t.Errorf("%q is accepted", bad)
+		}
+	}
+	for name, want := range map[string]bool{"a": true, "A-1.b_c": true, "": false, "-a": false, "a/b": false, "é": false, strings.Repeat("a", 129): false} {
+		if config.ValidName(name) != want {
+			t.Errorf("ValidName(%q) = %v", name, !want)
+		}
+	}
+}
+
+func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
+	file := func(content string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(content)} }
+	manifest := file("name: a")
+	for want, folder := range map[string]fstest.MapFS{
+		"cannot unmarshal":          {"a/plugin.yaml": file("- a")},
+		"does not match its folder": {"a/plugin.yaml": file("name: b")},
+		"does not exist":            {"a/plugin.yaml": manifest},
+		"invalid character":         {"a/plugin.yaml": manifest, "a/schema.json": file("x")},
+		"not a JSON object":         {"a/plugin.yaml": manifest, "a/schema.json": file("[]")},
+		"schema.json":               {"a/plugin.yaml": manifest, "a/schema.json": file(`{"type":3}`)},
+		"already provided":          {"acl/plugin.yaml": file("name: acl"), "acl/schema.json": file("{}")},
+	} {
+		_, err := config.NewCatalog(api.Schemas, append(plugins.Folders(""), folder)...)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+	if _, err := config.NewCatalog(fstest.MapFS{}); err == nil {
+		t.Error("missing entity schemas must be refused")
+	}
+}
+
+// The Go and Lua sides describe the same plugins and the same snapshot.
+func TestLuaMatchesManifests(t *testing.T) {
+	infos := catalog(t).Plugins()
+	if len(infos) != 6 || infos[0].Name != "acl" {
+		t.Fatalf("%+v", infos)
+	}
+	for _, info := range infos {
+		source, err := os.ReadFile("../../plugins/" + info.Name + "/handler.lua")
+		if err != nil {
+			t.Fatal(err)
+		}
+		header := `name = "` + info.Name + `", version = "` + info.Version + `", priority = ` + strconv.Itoa(info.Priority) + " }"
+		if !strings.Contains(string(source), header) {
+			t.Errorf("%s: handler.lua does not declare %s", info.Name, header)
+		}
+		var phases []string
+		for _, match := range regexp.MustCompile(`function _M\.(\w+)\(`).FindAllStringSubmatch(string(source), -1) {
+			if match[1] != "prepare" {
+				phases = append(phases, match[1])
+			}
+		}
+		if !slices.Equal(phases, info.Phases) {
+			t.Errorf("%s: phases %v in Lua, %v in the manifest", info.Name, phases, info.Phases)
+		}
+	}
+	source, err := os.ReadFile("../../dataplane/soaig/snapshot.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), "_M.FORMAT = "+strconv.Itoa(config.SnapshotFormat)+"\n") {
+		t.Error("snapshot.lua reads another format")
+	}
+}

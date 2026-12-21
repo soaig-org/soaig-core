@@ -1,0 +1,18 @@
+# Replaces the development images by the ones to release, without the sources:
+#   docker compose --env-file deploy/dev/.env -f deploy/docker-compose.dev.yml -f tests/compose.release.yml ...
+services:
+  gateway:
+    build: !reset null
+    image: "${SOAIG_GATEWAY_IMAGE:?}"
+    volumes: !override
+      - ../deploy/dev/tls/gateway-1:/etc/soaig/tls:ro
+      - ../deploy/dev/state:/var/lib/soaig
+  control-plane:
+    build: !reset null
+    image: "${SOAIG_CONTROL_PLANE_IMAGE:?}"
+    volumes: !override
+      - ../deploy/dev/tls/control-plane:/etc/soaig/tls:ro
+    healthcheck: !override
+      test: [CMD, /usr/local/bin/soaig-control-plane, healthcheck]
+      interval: 2s
+      retries: 30

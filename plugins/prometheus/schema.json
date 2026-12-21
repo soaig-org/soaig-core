@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/prometheus.json",
+  "title": "prometheus",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "per_consumer": {
+      "description": "Add a consumer label. Each consumer creates new series: avoid it with thousands of consumers.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

@@ -1,0 +1,8 @@
+name: key-auth
+version: 0.1.0
+summary: Identifies the consumer from an API key.
+category: authentication
+priority: 1000
+phases: [access]
+scopes: [global, service, route]
+soaig: ">=0.1.0 <1.0.0"

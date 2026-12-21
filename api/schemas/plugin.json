@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugin.json",
+  "title": "Plugin binding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "plugin"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "description": "Unique name in the workspace. It never changes."
+    },
+    "plugin": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Plugin to run, such as key-auth."
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "service": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Limits the plugin to a service."
+    },
+    "route": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Limits the plugin to a route."
+    },
+    "consumer": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Limits the plugin to a consumer. Can be combined with a service or a route."
+    },
+    "config": {
+      "type": "object",
+      "default": {},
+      "description": "Checked against the schema of the plugin."
+    }
+  },
+  "not": {
+    "required": [
+      "service",
+      "route"
+    ]
+  }
+}

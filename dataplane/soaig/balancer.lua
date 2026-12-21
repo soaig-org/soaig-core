@@ -1,0 +1,90 @@
+--- Target selection and connection to the upstream.
+local balancer = require "ngx.balancer"
+local dns = require "soaig.dns"
+
+local _M = {}
+
+local KEEPALIVE_SECONDS = 60
+local KEEPALIVE_REQUESTS = 10000
+
+local counters = setmetatable({}, { __mode = "k" })
+
+local function next_target(service)
+  local sequence = service.targets
+  local size = #sequence
+  if size <= 1 then
+    return sequence[1]
+  end
+  local index = (counters[service] or math.random(size)) % size + 1
+  counters[service] = index
+  return sequence[index]
+end
+
+--- Chooses the first target in the access phase, where DNS queries can yield.
+function _M.prepare(ctx)
+  local service = ctx.service
+  local target = next_target(service)
+  if not target then
+    return nil, "no target available"
+  end
+  local address, err = dns.resolve(target.host)
+  if not address then
+    return nil, "cannot resolve " .. target.host .. ": " .. tostring(err)
+  end
+  ctx.target, ctx.address = target, address
+
+  -- Retries happen in a phase that cannot query DNS: warm the other targets.
+  if service.retries > 0 and #service.distinct_targets > 1 then
+    for _, other in ipairs(service.distinct_targets) do
+      if other ~= target then
+        dns.resolve(other.host)
+      end
+    end
+  end
+  return true
+end
+
+local function choose_retry(ctx)
+  local failed = ctx.target
+  for _ = 1, #ctx.service.targets do
+    local target = next_target(ctx.service)
+    if target ~= failed then
+      local address = dns.cached(target.host)
+      if address then
+        ctx.target, ctx.address = target, address
+        return
+      end
+    end
+  end
+  ctx.address = dns.cached(failed.host) or ctx.address
+end
+
+--- Runs in balancer_by_lua, once per attempt.
+function _M.run()
+  local ctx = ngx.ctx.soaig
+  local service = ctx.service
+  if ctx.attempts then
+    ctx.attempts = ctx.attempts + 1
+    choose_retry(ctx)
+  else
+    ctx.attempts = 1
+    if service.retries > 0 then
+      assert(balancer.set_more_tries(service.retries))
+    end
+    assert(balancer.set_timeouts(service.connect_timeout, service.write_timeout, service.read_timeout))
+  end
+
+  -- The host names the connection pool, so that two TLS services behind the same
+  -- address never share a connection.
+  local ok, err = balancer.set_current_peer(ctx.address, ctx.target.port, service.tls and service.host or nil)
+  if not ok then
+    ngx.log(ngx.ERR, "cannot set the upstream peer: ", err)
+    return ngx.exit(502)
+  end
+  ok, err = balancer.enable_keepalive(KEEPALIVE_SECONDS, KEEPALIVE_REQUESTS)
+  if not ok then
+    ngx.log(ngx.ERR, "cannot enable upstream keepalive: ", err)
+  end
+end
+
+return _M

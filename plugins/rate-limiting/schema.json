@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/rate-limiting.json",
+  "title": "rate-limiting",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["limits"],
+  "properties": {
+    "limits": {
+      "description": "Every limit applies: 10 per second and 10,000 per day, for instance.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["window", "limit"],
+        "properties": {
+          "window": { "enum": ["second", "minute", "hour", "day"] },
+          "limit": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "by": {
+      "description": "What is counted. Requests without consumer or without the header are counted per IP address.",
+      "enum": ["consumer", "ip", "header", "route"],
+      "default": "consumer"
+    },
+    "header_name": {
+      "description": "Header to count by, when `by` is `header`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$"
+    },
+    "hide_headers": {
+      "description": "Do not send the RateLimit headers.",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "if": { "properties": { "by": { "const": "header" } }, "required": ["by"] },
+  "then": { "required": ["header_name"] }
+}

@@ -1,0 +1,97 @@
+#!/bin/sh
+# Prepares and starts the gateway. Two modes:
+#   SOAIG_CONFIG         a declarative file: standalone, without control plane
+#   SOAIG_CONTROL_PLANE  host:port of the control plane, reached by soaig-agent
+set -eu
+
+root=/opt/soaig
+run=/tmp/soaig
+export SOAIG_SNAPSHOT="${SOAIG_SNAPSHOT:-/var/lib/soaig/snapshot.json}"
+
+die() {
+  echo "soaig-gateway: $*" >&2
+  exit 2
+}
+
+[ -z "${SOAIG_CONFIG:-}" ] || [ -z "${SOAIG_CONTROL_PLANE:-}" ] || die "set SOAIG_CONFIG or SOAIG_CONTROL_PLANE, not both"
+
+# Two descriptors per proxied request.
+ulimit -n "$(ulimit -Hn)" 2> /dev/null || true
+
+mkdir -p "$run/logs"
+rm -f "$run/control.sock"
+
+# Settings end up in nginx.conf: refuse anything that could add a directive.
+setting() {
+  case $2 in
+    *[!A-Za-z0-9_./:-]*) die "$1 contains a character that is not allowed" ;;
+  esac
+  printf 's|@%s@|%s|g\n' "$1" "$2"
+}
+
+{
+  setting SOAIG_WORKERS "${SOAIG_WORKERS:-auto}"
+  setting SOAIG_LOG_LEVEL "${SOAIG_LOG_LEVEL:-notice}"
+  setting SOAIG_WORKER_CONNECTIONS "${SOAIG_WORKER_CONNECTIONS:-16384}"
+  setting SOAIG_UPSTREAM_KEEPALIVE "${SOAIG_UPSTREAM_KEEPALIVE:-1024}"
+  setting SOAIG_COUNTERS_SIZE "${SOAIG_COUNTERS_SIZE:-64m}"
+  setting SOAIG_METRICS_SIZE "${SOAIG_METRICS_SIZE:-16m}"
+  setting SOAIG_MAX_BODY_SIZE "${SOAIG_MAX_BODY_SIZE:-10m}"
+  setting SOAIG_HTTP_PORT "${SOAIG_HTTP_PORT:-8000}"
+  setting SOAIG_STATUS_PORT "${SOAIG_STATUS_PORT:-8100}"
+  case ${SOAIG_ACCESS_LOG:-on} in
+    on) echo 's|@SOAIG_ACCESS_LOG@|/dev/stdout soaig|' ;;
+    off) echo 's|@SOAIG_ACCESS_LOG@|off|' ;;
+    *) die "SOAIG_ACCESS_LOG must be on or off" ;;
+  esac
+} > "$run/settings.sed"
+sed -f "$run/settings.sed" "$root/dataplane/nginx/nginx.conf.template" > "$run/nginx.conf"
+
+# HTTPS, when a certificate is given.
+: > "$run/tls.conf"
+if [ -n "${SOAIG_TLS_CERTIFICATE:-}" ]; then
+  [ -r "$SOAIG_TLS_CERTIFICATE" ] || die "cannot read SOAIG_TLS_CERTIFICATE"
+  [ -r "${SOAIG_TLS_KEY:-}" ] || die "cannot read SOAIG_TLS_KEY"
+  setting x "$SOAIG_TLS_CERTIFICATE$SOAIG_TLS_KEY${SOAIG_HTTPS_PORT:-8443}" > /dev/null
+  cat > "$run/tls.conf" <<EOF
+listen ${SOAIG_HTTPS_PORT:-8443} ssl reuseport backlog=16384;
+http2 on;
+ssl_certificate $SOAIG_TLS_CERTIFICATE;
+ssl_certificate_key $SOAIG_TLS_KEY;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_cache shared:soaig_tls:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+EOF
+fi
+
+# Addresses of the load balancers whose X-Forwarded-For can be believed.
+: > "$run/realip.conf"
+if [ -n "${SOAIG_TRUSTED_PROXIES:-}" ]; then
+  for address in $(echo "$SOAIG_TRUSTED_PROXIES" | tr ',' ' '); do
+    setting SOAIG_TRUSTED_PROXIES "$address" > /dev/null
+    echo "set_real_ip_from $address;" >> "$run/realip.conf"
+  done
+  printf 'real_ip_header X-Forwarded-For;\nreal_ip_recursive on;\n' >> "$run/realip.conf"
+fi
+
+if [ -n "${SOAIG_CONFIG:-}" ]; then
+  # Your own plugins are in /etc/soaig/plugins/<name>.
+  [ ! -d /etc/soaig/plugins ] || export SOAIG_PLUGINS_DIR=/etc/soaig/plugins
+  soaigctl compile --output "$SOAIG_SNAPSHOT" "$SOAIG_CONFIG"
+elif [ -n "${SOAIG_CONTROL_PLANE:-}" ]; then
+  # The gateway serves its last configuration whether or not the agent runs.
+  (while true; do
+    soaig-agent || true
+    sleep 2
+  done) &
+else
+  echo "soaig-gateway: no SOAIG_CONFIG nor SOAIG_CONTROL_PLANE, using $SOAIG_SNAPSHOT as is" >&2
+fi
+
+if [ -n "${SOAIG_WATCH:-}" ]; then
+  (soaig-watch "$SOAIG_WATCH" sh -c '[ ! -s /tmp/soaig/nginx.pid ] || kill -HUP "$(cat /tmp/soaig/nginx.pid)"') &
+fi
+
+# Becomes PID 1, so that signals reach nginx.
+exec openresty -p "$run" -c "$run/nginx.conf" -g 'daemon off;'

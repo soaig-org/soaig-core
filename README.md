@@ -1,5 +1,117 @@
-# soaig-core
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/soaig-org/.github/main/assets/soaig-logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/soaig-org/.github/main/assets/soaig-logo.svg" width="120" alt="Soaig">
+  </picture>
+</p>
 
-Gateway, control plane, command line and official plugins of [Soaig](https://github.com/soaig-org).
+# Soaig
 
-Licensed under the [Apache License 2.0](LICENSE).
+The minimalist, AI-native gateway, open source. OpenResty and Lua on the request path, a Go control plane, PostgreSQL behind it. The AI features come after the API gateway. The name stands for “So AI Gateway”.
+
+> [!WARNING]
+> Soaig is in early development. Do not use it in production yet.
+
+## Try it
+
+Docker is the only requirement.
+
+```bash
+git clone https://github.com/soaig-org/soaig-core
+cd soaig-core
+./start.sh
+curl -H 'X-API-Key: demo-key-do-not-use-in-production' http://localhost:8000/orders/42
+```
+
+This starts a gateway, the control plane, PostgreSQL and a test API, with the configuration of [`examples/orders.yaml`](examples/orders.yaml): one route, an API key, a quota and metrics.
+
+`./start.sh --standalone` starts the gateway alone, on the same file and without database. `./start.sh help` lists the other commands.
+
+## Change the configuration
+
+Through the [Admin API](api/openapi.yaml):
+
+```bash
+export SOAIG_ADMIN_TOKEN=$(sed -n 's/^SOAIG_ADMIN_TOKEN=//p' deploy/dev/.env)
+curl -X POST http://localhost:8001/v1/workspaces/default/services \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"name": "httpbin", "protocol": "https", "host": "httpbin.org"}'
+```
+
+Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigctl apply soaig.yaml`.
+
+A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
+
+## How it works
+
+```mermaid
+flowchart LR
+  user[CLI, Git, scripts] -->|REST| cp[Control plane]
+  cp --> db[(PostgreSQL)]
+  cp -->|signed snapshots, gRPC over mTLS| agent
+  subgraph Gateway container
+    agent[soaig-agent] --> nginx[OpenResty + plugins]
+  end
+  client[Clients] -->|HTTP| nginx --> api[Your APIs]
+```
+
+The gateway serves from memory. When the control plane or the database is down, traffic goes on, and a gateway can even restart. The reasons behind these choices are in [`docs/adr`](docs/adr/README.md).
+
+## What works today
+
+| Area | Available | Not yet |
+| --- | --- | --- |
+| Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
+| Upstreams | Weights, retries, DNS, connection reuse, HTTPS, streams, WebSocket | Health checks, circuit breaker |
+| Plugins | [`key-auth`](plugins/key-auth), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus) | JWT, IP restriction, transformations, OpenTelemetry, log shipping |
+| Quotas | Per consumer, address, header or route, on each gateway | Shared between gateways |
+| HTTPS | One certificate for the gateway | Certificates by host, ACME |
+| Administration | REST API, workspaces, declarative files, state of the gateways | Users and roles, audit log, portal |
+
+## Settings
+
+Gateway:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SOAIG_CONTROL_PLANE` | | Address of the control plane, such as `control-plane:8005` |
+| `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
+| `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
+| `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the public certificate. They open port 8443 |
+| `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` is believed |
+| `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
+| `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
+| `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body |
+| `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output |
+| `SOAIG_HTTP_PORT`, `SOAIG_HTTPS_PORT`, `SOAIG_STATUS_PORT` | `8000`, `8443`, `8100` | Ports. The status port serves `/health`, `/ready`, `/status` and `/metrics`: keep it private |
+
+Control plane:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SOAIG_DATABASE_URL` | required | PostgreSQL address |
+| `SOAIG_ADMIN_TOKEN` | required | Administrator token, 32 characters or more |
+| `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
+| `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
+
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them. The Admin API speaks plain HTTP: keep it on a private network or behind a TLS proxy.
+
+## Work on Soaig
+
+`./start.sh` mounts the sources: a change to a Lua or Go file is applied within seconds. `./start.sh test` runs the linter, the unit tests with their 95% coverage, the integration tests, and the tests that break parts of the stack.
+
+| Folder | Content |
+| --- | --- |
+| `dataplane/` | Gateway: router, balancer, plugin engine, SDK |
+| `plugins/` | Official plugins |
+| `controlplane/` | Admin API, storage, synchronization |
+| `agent/`, `cli/` | `soaig-agent` and `soaigctl` |
+| `internal/config/` | Model and compiler, shared by the control plane and the command line |
+| `api/` | OpenAPI, JSON Schemas, protobuf |
+| `bench/` | Throughput compared with Kong |
+
+To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
+
+## License
+
+[Apache 2.0](LICENSE)

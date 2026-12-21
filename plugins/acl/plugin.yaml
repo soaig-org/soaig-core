@@ -1,0 +1,8 @@
+name: acl
+version: 0.1.0
+summary: Allows or denies consumers according to their groups.
+category: authorization
+priority: 950
+phases: [access]
+scopes: [global, service, route]
+soaig: ">=0.1.0 <1.0.0"

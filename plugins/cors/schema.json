@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/cors.json",
+  "title": "cors",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["origins"],
+  "properties": {
+    "origins": {
+      "description": "Allowed origins, such as https://app.example.com, or * for any.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(\\*|[a-z][a-z0-9+.-]*://[^/]+)$" }
+    },
+    "methods": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Z]+$" },
+      "default": ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]
+    },
+    "headers": {
+      "description": "Allowed request headers. By default, the headers that the browser asks for.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "exposed_headers": {
+      "description": "Response headers that scripts may read.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "credentials": {
+      "description": "Allow cookies and authorization. Not allowed together with the * origin.",
+      "type": "boolean",
+      "default": false
+    },
+    "max_age": {
+      "description": "Seconds a browser may cache the preflight answer.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 600
+    }
+  },
+  "if": { "properties": { "credentials": { "const": true } }, "required": ["credentials"] },
+  "then": { "properties": { "origins": { "not": { "contains": { "const": "*" } } } } }
+}

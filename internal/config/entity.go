@@ -1,0 +1,145 @@
+// Package config holds the configuration model: entities, their validation, the
+// declarative format and the compiler that produces gateway snapshots. The
+// control plane and the command line share it.
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Kind is a type of entity.
+type Kind string
+
+// Kinds of entities, in dependency order.
+const (
+	KindUpstream Kind = "upstream"
+	KindService  Kind = "service"
+	KindRoute    Kind = "route"
+	KindConsumer Kind = "consumer"
+	KindKey      Kind = "key"
+	KindPlugin   Kind = "plugin"
+)
+
+// Kinds lists every kind of entity.
+var Kinds = []Kind{KindUpstream, KindService, KindRoute, KindConsumer, KindKey, KindPlugin}
+
+// Plural returns the name of the collection in URLs and declarative files.
+func (k Kind) Plural() string { return string(k) + "s" }
+
+// KindFromPlural is the reverse of Plural.
+func KindFromPlural(plural string) (Kind, bool) {
+	kind := Kind(strings.TrimSuffix(plural, "s"))
+	return kind, kind.Plural() == plural && slices.Contains(Kinds, kind)
+}
+
+// Entity is a named object of a workspace. Spec is the validated document, with
+// its defaults filled in.
+type Entity struct {
+	ID        string
+	Workspace string
+	Kind      Kind
+	Name      string
+	Spec      json.RawMessage
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// Problem is one reason why a configuration is rejected.
+type Problem struct {
+	// Entity is written "kind/name", empty when the problem is not about one.
+	Entity  string `json:"entity,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
+// ValidationError groups every problem found, so that they can be fixed at once.
+type ValidationError struct {
+	Problems []Problem
+}
+
+func (e *ValidationError) Error() string {
+	lines := make([]string, len(e.Problems))
+	for i, p := range e.Problems {
+		line := p.Message
+		if p.Path != "" {
+			line = p.Path + ": " + line
+		}
+		if p.Entity != "" {
+			line = p.Entity + ": " + line
+		}
+		lines[i] = line
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ServiceSpec is the document of a service.
+type ServiceSpec struct {
+	Name           string `json:"name"`
+	Protocol       string `json:"protocol"`
+	Host           string `json:"host"`
+	Port           int    `json:"port,omitempty"`
+	Path           string `json:"path"`
+	Upstream       string `json:"upstream,omitempty"`
+	Retries        int    `json:"retries"`
+	ConnectTimeout int    `json:"connect_timeout"`
+	WriteTimeout   int    `json:"write_timeout"`
+	ReadTimeout    int    `json:"read_timeout"`
+}
+
+// RouteSpec is the document of a route.
+type RouteSpec struct {
+	Name         string              `json:"name"`
+	Service      string              `json:"service"`
+	Hosts        []string            `json:"hosts,omitempty"`
+	Paths        []string            `json:"paths,omitempty"`
+	Methods      []string            `json:"methods,omitempty"`
+	Headers      map[string][]string `json:"headers,omitempty"`
+	Priority     int                 `json:"priority"`
+	StripPath    bool                `json:"strip_path"`
+	PreserveHost bool                `json:"preserve_host"`
+}
+
+// Target is an address of an upstream.
+type Target struct {
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
+	Weight int    `json:"weight"`
+}
+
+// UpstreamSpec is the document of an upstream.
+type UpstreamSpec struct {
+	Name    string   `json:"name"`
+	Targets []Target `json:"targets"`
+}
+
+// ConsumerSpec is the document of a consumer.
+type ConsumerSpec struct {
+	Name     string   `json:"name"`
+	CustomID string   `json:"custom_id,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
+}
+
+// KeySpec is the document of an API key.
+type KeySpec struct {
+	Name      string     `json:"name"`
+	Consumer  string     `json:"consumer"`
+	SHA256    string     `json:"sha256"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+// PluginSpec is the document of a plugin binding.
+type PluginSpec struct {
+	Name     string          `json:"name"`
+	Plugin   string          `json:"plugin"`
+	Enabled  bool            `json:"enabled"`
+	Service  string          `json:"service,omitempty"`
+	Route    string          `json:"route,omitempty"`
+	Consumer string          `json:"consumer,omitempty"`
+	Config   json.RawMessage `json:"config"`
+}
+
+func (e Entity) ref() string { return fmt.Sprintf("%s/%s", e.Kind, e.Name) }

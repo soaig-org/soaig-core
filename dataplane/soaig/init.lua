@@ -1,0 +1,214 @@
+--- Plugin SDK. This module is the only API a plugin may use.
+-- Its functions follow semantic versioning: a breaking change bumps the major
+-- number of `soaig.version`.
+local cjson = require "cjson.safe"
+local lrucache = require "resty.lrucache"
+local metrics = require "soaig.metrics"
+local resty_sha256 = require "resty.sha256"
+local to_hex = require("resty.string").to_hex
+
+local soaig = {
+  version = "0.1.0",
+  request = {},
+  response = {},
+  route = {},
+  service = {},
+  consumer = {},
+  credentials = {},
+  metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
+  log = {},
+  crypto = {},
+}
+
+local function context()
+  return ngx.ctx.soaig
+end
+
+--- Table private to a plugin for the duration of the request.
+function soaig.state(plugin)
+  local ctx = context()
+  ctx.state = ctx.state or {}
+  local state = ctx.state[plugin]
+  if not state then
+    state = {}
+    ctx.state[plugin] = state
+  end
+  return state
+end
+
+-- request -------------------------------------------------------------------
+
+function soaig.request.method()
+  return ngx.req.get_method()
+end
+
+--- Normalized path, as used for routing.
+function soaig.request.path()
+  return context().path
+end
+
+-- Read everything rather than the first 100, which a client could fill up. The
+-- size of the request line and headers is already bounded by nginx.
+local UNLIMITED = 0
+
+--- Value of a header. When it is repeated, the first value.
+function soaig.request.header(name)
+  local value = ngx.req.get_headers(UNLIMITED)[name]
+  if type(value) == "table" then
+    return value[1]
+  end
+  return value
+end
+
+function soaig.request.query(name)
+  local value = ngx.req.get_uri_args(UNLIMITED)[name]
+  if type(value) == "table" then
+    value = value[1]
+  end
+  return type(value) == "string" and value or nil
+end
+
+--- Address of the client connected to the gateway.
+function soaig.request.ip()
+  return ngx.var.remote_addr
+end
+
+--- Changes a header of the request sent to the upstream.
+function soaig.request.set_header(name, value)
+  ngx.req.set_header(name, value)
+end
+
+function soaig.request.clear_header(name)
+  ngx.req.clear_header(name)
+end
+
+function soaig.request.clear_query(name)
+  local args = ngx.req.get_uri_args(UNLIMITED)
+  args[name] = nil
+  ngx.req.set_uri_args(args)
+end
+
+-- response ------------------------------------------------------------------
+
+function soaig.response.set_header(name, value)
+  ngx.header[name] = value
+end
+
+function soaig.response.add_header(name, value)
+  local current = ngx.header[name]
+  if current == nil then
+    ngx.header[name] = value
+  elseif type(current) == "table" then
+    current[#current + 1] = value
+    ngx.header[name] = current
+  else
+    ngx.header[name] = { current, value }
+  end
+end
+
+function soaig.response.status()
+  return ngx.status
+end
+
+--- Ends the request with a response from the gateway.
+-- `body` is sent as JSON when it is a table.
+function soaig.response.exit(status, body, headers)
+  context().exited = true
+  ngx.status = status
+  for name, value in pairs(headers or {}) do
+    ngx.header[name] = value
+  end
+  if type(body) == "table" then
+    ngx.header["Content-Type"] = "application/json; charset=utf-8"
+    body = cjson.encode(body)
+  end
+  if body then
+    ngx.header["Content-Length"] = #body + 1
+    ngx.say(body)
+  elseif status ~= 204 then
+    ngx.header["Content-Length"] = 0
+  end
+  return ngx.exit(status)
+end
+
+--- Ends the request with the standard error document.
+function soaig.response.error(status, code, message, headers)
+  return soaig.response.exit(status, { error = { code = code, message = message } }, headers)
+end
+
+-- entities ------------------------------------------------------------------
+
+local function public(entity)
+  return entity and { id = entity.id, name = entity.name, workspace = entity.workspace }
+end
+
+function soaig.route.get()
+  return public(context().route)
+end
+
+function soaig.service.get()
+  return public(context().service)
+end
+
+--- Consumer identified by an authentication plugin, or nil.
+function soaig.consumer.get()
+  return context().consumer
+end
+
+function soaig.consumer.in_group(name)
+  local consumer = context().consumer
+  for _, group in ipairs(consumer and consumer.groups or {}) do
+    if group == name then
+      return true
+    end
+  end
+  return false
+end
+
+--- Attaches a consumer to the request. Later plugins and the upstream see it.
+function soaig.consumer.authenticate(consumer_id, credential)
+  local ctx = context()
+  local consumer = ctx.snapshot.consumers[consumer_id]
+  -- A consumer only exists inside its workspace.
+  if not consumer or (ctx.route and consumer.workspace ~= ctx.route.workspace) then
+    return nil, "unknown consumer"
+  end
+  ctx.consumer = consumer
+  ctx.credential = credential
+  ngx.var.soaig_consumer_id = consumer_id
+  ngx.var.soaig_consumer_name = consumer.name
+  ngx.var.soaig_consumer_groups = table.concat(consumer.groups or {}, ",")
+  return consumer
+end
+
+--- Finds a credential by type and identifier, for instance the hash of a key.
+function soaig.credentials.find(kind, identifier)
+  local credentials = context().snapshot.credentials[kind]
+  return credentials and credentials[identifier]
+end
+
+-- crypto --------------------------------------------------------------------
+
+local digests = assert(lrucache.new(4096))
+
+--- Hexadecimal SHA-256, with a small per-worker cache.
+function soaig.crypto.sha256(value)
+  local digest = digests:get(value)
+  if not digest then
+    local sha = resty_sha256:new()
+    sha:update(value)
+    digest = to_hex(sha:final())
+    digests:set(value, digest)
+  end
+  return digest
+end
+
+-- logs ----------------------------------------------------------------------
+
+for name, level in pairs({ error = ngx.ERR, warn = ngx.WARN, info = ngx.INFO, debug = ngx.DEBUG }) do
+  soaig.log[name] = function(...)
+    ngx.log(level, ...)
+  end
+end
+
+return soaig

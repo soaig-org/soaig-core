@@ -1,0 +1,6 @@
+/bin/
+/deploy/dev/
+/coverage/
+*.out
+.env
+luacov.*

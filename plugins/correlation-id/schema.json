@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/correlation-id.json",
+  "title": "correlation-id",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "header_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$",
+      "default": "X-Request-ID"
+    },
+    "accept_client_id": {
+      "description": "Keep the identifier sent by the client when it is well formed.",
+      "type": "boolean",
+      "default": true
+    },
+    "echo": {
+      "description": "Send the identifier back to the client.",
+      "type": "boolean",
+      "default": true
+    }
+  }
+}

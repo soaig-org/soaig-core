@@ -1,0 +1,303 @@
+package adminapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/soaig-org/soaig-core/api"
+	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/apikey"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/testdb"
+	"github.com/soaig-org/soaig-core/plugins"
+)
+
+const token = "test-token-test-token-test-token"
+
+type client struct {
+	t       *testing.T
+	handler http.Handler
+}
+
+func handler(t *testing.T, s adminapi.Store, now func() time.Time) http.Handler {
+	t.Helper()
+	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return adminapi.New(adminapi.Options{
+		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now,
+	})
+}
+
+func newClient(t *testing.T) (client, *store.Store) {
+	t.Helper()
+	s, err := store.Open(t.Context(), testdb.New(t), make([]byte, 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return client{t, handler(t, s, nil)}, s
+}
+
+// do checks the status and returns the decoded answer.
+func (c client) do(method, path, body string, status int) map[string]any {
+	c.t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	c.handler.ServeHTTP(response, request)
+	if response.Code != status {
+		c.t.Fatalf("%s %s: got %d, want %d: %s", method, path, response.Code, status, response.Body)
+	}
+	checkContract(c.t, method, path, response)
+	document := map[string]any{}
+	if response.Body.Len() > 0 {
+		if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	return document
+}
+
+func (c client) code(document map[string]any) string {
+	c.t.Helper()
+	return document["error"].(map[string]any)["code"].(string)
+}
+
+func names(document map[string]any) []string {
+	var names []string
+	for _, item := range document["items"].([]any) {
+		names = append(names, item.(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+func TestAuthentication(t *testing.T) {
+	h := handler(t, nil, nil)
+	for _, header := range []string{"", "Bearer", "Bearer wrong", "Basic " + token, token} {
+		request := httptest.NewRequest("GET", "/v1/plugins", nil)
+		request.Header.Set("Authorization", header)
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized || response.Header().Get("WWW-Authenticate") == "" {
+			t.Errorf("%q: got %d", header, response.Code)
+		}
+	}
+	request := httptest.NewRequest("GET", "/v1/plugins", nil)
+	request.Header.Set("Authorization", "bearer "+token)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Errorf("got %d", response.Code)
+	}
+}
+
+func TestPublicEndpoints(t *testing.T) {
+	c, s := newClient(t)
+	for path, want := range map[string]string{"/healthz": `"ok"`, "/readyz": `"ready"`, "/openapi.yaml": "openapi: 3.1", "/schemas/key.json": "sha256", "/none": "not_found"} {
+		response := httptest.NewRecorder()
+		c.handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		if !strings.Contains(response.Body.String(), want) {
+			t.Errorf("%s: got %s", path, response.Body)
+		}
+	}
+	s.Close()
+	c.do("GET", "/readyz", "", http.StatusServiceUnavailable)
+	if got := c.code(c.do("GET", "/v1/workspaces", "", http.StatusInternalServerError)); got != "internal_error" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestWorkspaces(t *testing.T) {
+	c, _ := newClient(t)
+	c.do("POST", "/v1/workspaces", `{"name":"team"}`, http.StatusCreated)
+	c.do("POST", "/v1/workspaces", `{"name":"team"}`, http.StatusConflict)
+	c.do("POST", "/v1/workspaces", `{"name":"a b"}`, http.StatusUnprocessableEntity)
+	c.do("POST", "/v1/workspaces", `{`, http.StatusUnprocessableEntity)
+	if got := names(c.do("GET", "/v1/workspaces", "", http.StatusOK)); !slices.Equal(got, []string{"default", "team"}) {
+		t.Errorf("got %v", got)
+	}
+	c.do("GET", "/v1/workspaces/team", "", http.StatusOK)
+	c.do("GET", "/v1/workspaces/none", "", http.StatusNotFound)
+	c.do("POST", "/v1/workspaces/team/consumers", `{"name":"c"}`, http.StatusCreated)
+	if got := c.code(c.do("DELETE", "/v1/workspaces/team", "", http.StatusConflict)); got != "not_empty" {
+		t.Errorf("got %s", got)
+	}
+	c.do("DELETE", "/v1/workspaces/team/consumers/c", "", http.StatusNoContent)
+	c.do("DELETE", "/v1/workspaces/team", "", http.StatusNoContent)
+	if got := c.code(c.do("DELETE", "/v1/workspaces/default", "", http.StatusConflict)); got != "protected" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestEntities(t *testing.T) {
+	c, _ := newClient(t)
+	const services = "/v1/workspaces/default/services"
+	created := c.do("POST", services, `{"name":"orders","host":"orders.local"}`, http.StatusCreated)
+	if created["id"] == "" || created["workspace"] != "default" || created["retries"] != 2.0 || created["created_at"] == nil {
+		t.Errorf("%v", created)
+	}
+	c.do("POST", services, `{"name":"orders","host":"orders.local"}`, http.StatusConflict)
+	refused := c.do("POST", services, `{"name":"x"}`, http.StatusUnprocessableEntity)
+	if problems := refused["error"].(map[string]any)["problems"].([]any); len(problems) != 1 {
+		t.Errorf("%v", refused)
+	}
+	c.do("PUT", services+"/orders", `{"name":"orders","host":"new.local"}`, http.StatusOK)
+	c.do("PUT", services+"/orders", `{"name":"other","host":"new.local"}`, http.StatusUnprocessableEntity)
+	c.do("PUT", services+"/orders", `{`, http.StatusUnprocessableEntity)
+	c.do("PUT", "/v1/workspaces/default/routes/r", `{"name":"r","service":"none","paths":["/"]}`, http.StatusUnprocessableEntity)
+	if got := c.do("GET", services+"/orders", "", http.StatusOK); got["host"] != "new.local" || got["id"] != created["id"] {
+		t.Errorf("%v", got)
+	}
+	c.do("GET", services+"/none", "", http.StatusNotFound)
+	c.do("DELETE", services+"/none", "", http.StatusNotFound)
+	c.do("GET", "/v1/workspaces/none/services", "", http.StatusNotFound)
+	c.do("POST", "/v1/workspaces/none/services", `{"name":"a","host":"a"}`, http.StatusNotFound)
+	for _, method := range []string{"GET", "POST"} {
+		c.do(method, "/v1/workspaces/default/things", "", http.StatusNotFound)
+	}
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		c.do(method, "/v1/workspaces/default/things/x", "", http.StatusNotFound)
+	}
+}
+
+func TestPages(t *testing.T) {
+	c, _ := newClient(t)
+	for _, name := range []string{"a", "b", "c"} {
+		c.do("POST", "/v1/workspaces/default/consumers", `{"name":"`+name+`"}`, http.StatusCreated)
+	}
+	first := c.do("GET", "/v1/workspaces/default/consumers?limit=2", "", http.StatusOK)
+	if got := names(first); !slices.Equal(got, []string{"a", "b"}) || first["next"] != "b" {
+		t.Errorf("%v", first)
+	}
+	last := c.do("GET", "/v1/workspaces/default/consumers?limit=2&after=b", "", http.StatusOK)
+	if _, more := last["next"]; more || !slices.Equal(names(last), []string{"c"}) {
+		t.Errorf("%v", last)
+	}
+	for _, limit := range []string{"0", "1001", "x"} {
+		c.do("GET", "/v1/workspaces/default/consumers?limit="+limit, "", http.StatusBadRequest)
+	}
+}
+
+func TestKeysAreShownOnce(t *testing.T) {
+	c, _ := newClient(t)
+	const keys = "/v1/workspaces/default/keys"
+	c.do("POST", "/v1/workspaces/default/consumers", `{"name":"app"}`, http.StatusCreated)
+	created := c.do("POST", keys, `{"name":"k","consumer":"app"}`, http.StatusCreated)
+	if apikey.Hash(created["key"].(string)) != created["sha256"] {
+		t.Error("the hash does not match the key")
+	}
+	if _, shown := c.do("GET", keys+"/k", "", http.StatusOK)["key"]; shown {
+		t.Error("the key is shown twice")
+	}
+	provided := c.do("POST", keys, `{"name":"k2","consumer":"app","sha256":"`+apikey.Hash("x")+`"}`, http.StatusCreated)
+	if _, shown := provided["key"]; shown {
+		t.Error("a key was generated although a hash was given")
+	}
+	c.do("POST", keys, `[]`, http.StatusUnprocessableEntity)
+}
+
+func TestApplyConfig(t *testing.T) {
+	c, _ := newClient(t)
+	const path = "/v1/workspaces/default/config"
+	const file = "format: soaig/v1\nservices: [{name: s, host: a.b}]\n"
+	version := func() any { return c.do("GET", "/v1/snapshot", "", http.StatusOK)["version"] }
+
+	before := version()
+	planned := c.do("PUT", path+"?dry_run=true", file, http.StatusOK)
+	if planned["dry_run"] != true || len(planned["changes"].([]any)) != 1 || version() != before {
+		t.Errorf("%v", planned)
+	}
+	c.do("PUT", path, file, http.StatusOK)
+	if version() == before {
+		t.Error("nothing was published")
+	}
+	if again := c.do("PUT", path, file, http.StatusOK); len(again["changes"].([]any)) != 0 {
+		t.Errorf("%v", again)
+	}
+	c.do("PUT", path, "format: x", http.StatusUnprocessableEntity)
+	c.do("PUT", path, "format: soaig/v1\nworkspace: other\n", http.StatusUnprocessableEntity)
+	c.do("PUT", path, "format: soaig/v1\nroutes: [{name: r, service: none, paths: [/]}]\n", http.StatusUnprocessableEntity)
+	c.do("PUT", "/v1/workspaces/none/config", "format: soaig/v1\nworkspace: none\n", http.StatusNotFound)
+}
+
+func TestLargeBodies(t *testing.T) {
+	c, _ := newClient(t)
+	body := strings.Repeat(" ", 11<<20)
+	c.do("PUT", "/v1/workspaces/default/config", body, http.StatusRequestEntityTooLarge)
+	c.do("POST", "/v1/workspaces", body, http.StatusRequestEntityTooLarge)
+	c.do("POST", "/v1/workspaces/default/keys", body, http.StatusRequestEntityTooLarge)
+	c.do("PUT", "/v1/workspaces/default/keys/k", body, http.StatusRequestEntityTooLarge)
+}
+
+func TestPlugins(t *testing.T) {
+	c := client{t, handler(t, nil, nil)}
+	if got := names(c.do("GET", "/v1/plugins", "", http.StatusOK)); !slices.Contains(got, "key-auth") {
+		t.Errorf("got %v", got)
+	}
+}
+
+// fakeStore has a fixed fleet, and fails on demand.
+type fakeStore struct {
+	adminapi.Store
+	nodesError, snapshotError, listError error
+}
+
+var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
+	status := json.RawMessage("{}")
+	return []store.DataPlane{
+		{Name: "current", SnapshotVersion: 5, Status: status, LastSeenAt: now.Add(-time.Second)},
+		{Name: "late", SnapshotVersion: 4, Status: status, LastSeenAt: now.Add(-time.Second)},
+		{Name: "gone", SnapshotVersion: 5, Status: status, LastSeenAt: now.Add(-time.Minute)},
+	}, f.nodesError
+}
+
+func (f fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
+	return store.Snapshot{Version: 5}, f.snapshotError
+}
+
+func (f fakeStore) Ping(context.Context) error { return nil }
+
+func (f fakeStore) Workspace(context.Context, string) (store.Workspace, error) {
+	return store.Workspace{}, nil
+}
+
+func (f fakeStore) List(context.Context, string, config.Kind, string, int) ([]config.Entity, error) {
+	return nil, f.listError
+}
+
+func TestDataPlanes(t *testing.T) {
+	clock := func() time.Time { return now }
+	c := client{t, handler(t, fakeStore{}, clock)}
+	states := map[string]any{}
+	for _, item := range c.do("GET", "/v1/data-planes", "", http.StatusOK)["items"].([]any) {
+		node := item.(map[string]any)
+		states[node["name"].(string)] = node["state"]
+	}
+	for name, want := range map[string]string{"current": "healthy", "late": "outdated", "gone": "offline"} {
+		if states[name] != want {
+			t.Errorf("%s is %v, want %s", name, states[name], want)
+		}
+	}
+	broken := errors.New("broken")
+	for _, s := range []fakeStore{{nodesError: broken}, {snapshotError: broken}} {
+		client{t, handler(t, s, clock)}.do("GET", "/v1/data-planes", "", http.StatusInternalServerError)
+	}
+	c = client{t, handler(t, fakeStore{snapshotError: broken, listError: broken}, clock)}
+	c.do("GET", "/v1/snapshot", "", http.StatusInternalServerError)
+	c.do("GET", "/v1/workspaces/default/keys", "", http.StatusInternalServerError)
+}

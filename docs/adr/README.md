@@ -1,0 +1,11 @@
+# Architecture decisions
+
+One file per decision that would be costly to reverse. To propose one, open a pull request that adds a file with the next number: context, decision, consequences. A decision is never edited afterwards. A new one replaces it.
+
+| Number | Decision |
+| --- | --- |
+| [0001](0001-separate-planes.md) | Separate the gateway from the control plane |
+| [0002](0002-agent-and-snapshots.md) | Configure gateways with signed snapshots, through a local agent |
+| [0003](0003-compile-before-commit.md) | Compile the whole configuration before each commit |
+| [0004](0004-compiled-router.md) | Write a router with segment prefixes and no regular expression |
+| [0005](0005-plugin-contract.md) | Give plugins a small, versioned SDK |

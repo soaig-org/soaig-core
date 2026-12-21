@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/key.json",
+  "title": "API key",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "consumer",
+    "sha256"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "description": "Unique name in the workspace. It never changes."
+    },
+    "consumer": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Consumer that owns the key."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the key. The key itself is never stored."
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

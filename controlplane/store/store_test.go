@@ -1,0 +1,375 @@
+package store_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/soaig-org/soaig-core/api"
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/testdb"
+	"github.com/soaig-org/soaig-core/plugins"
+)
+
+var public, private, _ = ed25519.GenerateKey(nil)
+
+func open(t *testing.T, url string) *store.Store {
+	t.Helper()
+	s, err := store.Open(t.Context(), url, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+func entity(t *testing.T, workspace string, kind config.Kind, document string) config.Entity {
+	t.Helper()
+	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, spec, err := catalog.Normalize(kind, []byte(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config.Entity{Workspace: workspace, Kind: kind, Name: name, Spec: spec}
+}
+
+func service(t *testing.T, name, host string) config.Entity {
+	return entity(t, "default", config.KindService, `{"name":"`+name+`","host":"`+host+`"}`)
+}
+
+func latest(t *testing.T, s *store.Store) (store.Snapshot, config.Snapshot) {
+	t.Helper()
+	snapshot, err := s.LatestSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(public, snapshot.Body, snapshot.Signature) {
+		t.Error("the signature is not valid")
+	}
+	var body config.Snapshot
+	if err := json.Unmarshal(snapshot.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Version != snapshot.Version {
+		t.Errorf("the body says %d, the row %d", body.Version, snapshot.Version)
+	}
+	return snapshot, body
+}
+
+func TestOpen(t *testing.T) {
+	url := testdb.New(t)
+	first := open(t, url)
+	before, body := latest(t, first)
+	if len(body.Routes) != 0 {
+		t.Error("the first snapshot must be empty")
+	}
+	// A restart, or a second instance, changes nothing.
+	if after, _ := latest(t, open(t, url)); after.Version != before.Version {
+		t.Errorf("version %d became %d", before.Version, after.Version)
+	}
+	if err := first.Ping(t.Context()); err != nil {
+		t.Error(err)
+	}
+
+	if _, err := store.Open(t.Context(), "postgres://x:y@127.0.0.1:1/none", private); err == nil {
+		t.Error("an unreachable database is accepted")
+	}
+	if _, err := store.Open(t.Context(), "::", private); err == nil {
+		t.Error("an invalid address is accepted")
+	}
+}
+
+func TestInstancesStartTogether(t *testing.T) {
+	url := testdb.New(t)
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() {
+			s, err := store.Open(t.Context(), url, private)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			s.Close()
+		})
+	}
+	group.Wait()
+}
+
+func TestWorkspaces(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	if _, err := s.CreateWorkspace(ctx, "team"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateWorkspace(ctx, "team"); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("got %v", err)
+	}
+	list, err := s.Workspaces(ctx)
+	if err != nil || len(list) != 2 || list[1].Name != "team" {
+		t.Errorf("%+v, %v", list, err)
+	}
+	if w, err := s.Workspace(ctx, "team"); err != nil || w.CreatedAt.IsZero() {
+		t.Errorf("%+v, %v", w, err)
+	}
+	if _, err := s.Create(ctx, entity(t, "team", config.KindConsumer, `{"name":"c"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWorkspace(ctx, "team"); !errors.Is(err, store.ErrNotEmpty) {
+		t.Errorf("got %v", err)
+	}
+	if err := s.Delete(ctx, "team", config.KindConsumer, "c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWorkspace(ctx, "team"); err != nil {
+		t.Error(err)
+	}
+	if err := s.DeleteWorkspace(ctx, "team"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := s.Workspace(ctx, "team"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := s.Create(ctx, entity(t, "team", config.KindConsumer, `{"name":"c"}`)); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestEntities(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	created, err := s.Create(ctx, service(t, "b", "b.local"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.ID == "" || created.CreatedAt.IsZero() {
+		t.Errorf("%+v", created)
+	}
+	if _, err := s.Create(ctx, service(t, "b", "b.local")); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("got %v", err)
+	}
+	updated, err := s.Put(ctx, service(t, "b", "new.local"))
+	if err != nil || updated.ID != created.ID || updated.UpdatedAt.Before(created.UpdatedAt) {
+		t.Errorf("%+v, %v", updated, err)
+	}
+	for _, name := range []string{"C", "a"} {
+		if _, err := s.Put(ctx, service(t, name, "x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ref := range []string{"b", created.ID} {
+		if got, err := s.Get(ctx, "default", config.KindService, ref); err != nil || !strings.Contains(string(got.Spec), "new.local") {
+			t.Errorf("%s: %s, %v", ref, got.Spec, err)
+		}
+	}
+	if _, err := s.Get(ctx, "default", config.KindRoute, "b"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+
+	names := func(after string, limit int) []string {
+		list, err := s.List(ctx, "default", config.KindService, after, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range list {
+			names = append(names, e.Name)
+		}
+		return names
+	}
+	if got := append(names("", 2), names("a", 2)...); !slices.Equal(got, []string{"C", "a", "b"}) {
+		t.Errorf("pages: %v", got)
+	}
+
+	if err := s.Delete(ctx, "default", config.KindService, "a"); err != nil {
+		t.Error(err)
+	}
+	if err := s.Delete(ctx, "default", config.KindService, "a"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+	if _, body := latest(t, s); len(body.Services) != 2 {
+		t.Errorf("%d services in the snapshot", len(body.Services))
+	}
+}
+
+func TestInvalidStateIsNeverCommitted(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	route := entity(t, "default", config.KindRoute, `{"name":"r","service":"s","paths":["/"]}`)
+	before, _ := latest(t, s)
+
+	var invalid *config.ValidationError
+	if _, err := s.Create(ctx, route); !errors.As(err, &invalid) {
+		t.Errorf("got %v", err)
+	}
+	if after, _ := latest(t, s); after.Version != before.Version {
+		t.Error("a refused change published a snapshot")
+	}
+	if _, err := s.Get(ctx, "default", config.KindRoute, "r"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+
+	if _, err := s.Create(ctx, service(t, "s", "x")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, route); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, "default", config.KindService, "s"); !errors.As(err, &invalid) {
+		t.Errorf("a service in use was deleted: %v", err)
+	}
+}
+
+func TestApply(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	declaration := &config.Declaration{Workspace: "default", Entities: map[config.Kind][]config.Entity{
+		config.KindService: {service(t, "s", "x")},
+	}}
+	before, _ := latest(t, s)
+	changes, err := s.Apply(ctx, declaration, true)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("%+v, %v", changes, err)
+	}
+	if after, body := latest(t, s); after.Version != before.Version || len(body.Services) != 0 {
+		t.Error("a dry run changed something")
+	}
+	if _, err := s.Apply(ctx, declaration, false); err != nil {
+		t.Fatal(err)
+	}
+	applied, body := latest(t, s)
+	if len(body.Services) != 1 {
+		t.Error("nothing was applied")
+	}
+	if changes, err := s.Apply(ctx, declaration, false); err != nil || len(changes) != 0 {
+		t.Errorf("%+v, %v", changes, err)
+	}
+	if again, _ := latest(t, s); again.Version != applied.Version {
+		t.Error("applying the same state twice must not publish")
+	}
+}
+
+func TestConcurrentWritesAreSerialized(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	var group sync.WaitGroup
+	var mu sync.Mutex
+	created := 0
+	for range 8 {
+		group.Go(func() {
+			_, err := s.Create(ctx, service(t, "same", "x"))
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				created++
+			} else if !errors.Is(err, store.ErrConflict) {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	if created != 1 {
+		t.Errorf("created %d times", created)
+	}
+}
+
+func TestListen(t *testing.T) {
+	url := testdb.New(t)
+	s, other := open(t, url), open(t, url)
+	ctx, cancel := context.WithCancel(t.Context())
+	notified := make(chan struct{}, 10)
+	done := make(chan error)
+	go func() { done <- s.Listen(ctx, func() { notified <- struct{}{} }) }()
+	wait := func() {
+		t.Helper()
+		select {
+		case <-notified:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no notification")
+		}
+	}
+	wait()
+	if _, err := other.Create(ctx, service(t, "s", "x")); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestDataPlanes(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	for _, node := range []store.DataPlane{
+		{Name: "b", AgentVersion: "1"},
+		{Name: "a", SnapshotVersion: 2, Status: json.RawMessage(`{"workers":4}`), LastError: "oops"},
+		{Name: "a", SnapshotVersion: 3, Status: json.RawMessage(`{"workers":8}`)},
+	} {
+		if err := s.SaveDataPlane(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nodes, err := s.DataPlanes(ctx)
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("%+v, %v", nodes, err)
+	}
+	if a := nodes[0]; a.SnapshotVersion != 3 || a.LastError != "" || !strings.Contains(string(a.Status), "8") || a.LastSeenAt.IsZero() {
+		t.Errorf("%+v", a)
+	}
+	if string(nodes[1].Status) != "{}" {
+		t.Errorf("%s", nodes[1].Status)
+	}
+}
+
+func TestOldSnapshotsAreRemoved(t *testing.T) {
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, "INSERT INTO snapshots (version, body, signature) SELECT -n, '', '' FROM generate_series(1, 200) n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, service(t, "s", "x")); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM snapshots").Scan(&count); err != nil || count != 100 {
+		t.Errorf("%d snapshots, %v", count, err)
+	}
+}
+
+// Every operation reports a lost database instead of a wrong answer.
+func TestLostDatabase(t *testing.T) {
+	s := open(t, testdb.New(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	calls := map[string]func() error{
+		"Ping":            func() error { return s.Ping(ctx) },
+		"Workspaces":      func() error { _, err := s.Workspaces(ctx); return err },
+		"Workspace":       func() error { _, err := s.Workspace(ctx, "default"); return err },
+		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "x"); return err },
+		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "x") },
+		"List":            func() error { _, err := s.List(ctx, "default", config.KindKey, "", 1); return err },
+		"Get":             func() error { _, err := s.Get(ctx, "default", config.KindKey, "x"); return err },
+		"Create":          func() error { _, err := s.Create(ctx, service(t, "s", "x")); return err },
+		"LatestSnapshot":  func() error { _, err := s.LatestSnapshot(ctx); return err },
+		"Listen":          func() error { return s.Listen(ctx, func() {}) },
+		"SaveDataPlane":   func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
+		"DataPlanes":      func() error { _, err := s.DataPlanes(ctx); return err },
+	}
+	for name, call := range calls {
+		if err := call(); err == nil || errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}

@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# Data plane: OpenResty, the Lua gateway, the official plugins and the agent
+# that receives the configuration.
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH VERSION=0.1.0-dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
+      -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
+
+FROM openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637 AS gateway
+RUN addgroup -g 65532 soaig \
+ && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
+ && install -d -o soaig -g soaig /var/lib/soaig
+COPY --from=build /out/ /usr/local/bin/
+COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
+COPY dataplane /opt/soaig/dataplane
+COPY plugins /opt/soaig/plugins
+USER 65532:65532
+VOLUME /var/lib/soaig
+EXPOSE 8000 8443 8100
+STOPSIGNAL SIGQUIT
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --start-interval=1s \
+  CMD wget -qO /dev/null "http://127.0.0.1:${SOAIG_STATUS_PORT:-8100}/health" || exit 1
+ENTRYPOINT ["soaig-gateway"]
+
+# The production image, plus a reload when a mounted Lua file changes.
+FROM gateway AS dev
+COPY deploy/watch.sh /usr/local/bin/soaig-watch
+ENV SOAIG_WATCH=/opt/soaig
+
+FROM gateway

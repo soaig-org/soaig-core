@@ -1,0 +1,34 @@
+local metrics = require "soaig.metrics"
+local plugin = require "plugins.prometheus.handler"
+
+describe("prometheus", function()
+  after_each(helpers.reset)
+
+  local function call(conf, options)
+    local request = helpers.context(options)
+    if options.no_route then
+      request.ctx.soaig.route = nil
+    end
+    plugin.log(conf)
+    metrics.flush()
+    return metrics.render()
+  end
+
+  it("measures requests by route", function()
+    local text = call({}, { status = 200, var = { request_time = "0.004", upstream_response_time = "0.001, - : 0.002" } })
+    assert.matches('soaig_http_requests_total{workspace="default",service="orders",route="orders",status="200"} 1', text, 1, true)
+    assert.matches('soaig_http_request_duration_seconds_sum{workspace="default",service="orders",route="orders"} 0.004000', text, 1, true)
+    assert.matches('soaig_http_upstream_duration_seconds_sum{workspace="default",service="orders",route="orders"} 0.003000', text, 1, true)
+  end)
+
+  it("can add the consumer", function()
+    assert.matches('consumer="app"', call({ per_consumer = true }, { var = {}, consumer = { name = "app" } }))
+    assert.matches('consumer=""', call({ per_consumer = true }, { var = {} }))
+  end)
+
+  it("counts requests without route", function()
+    local text = call({}, { status = 404, var = {}, no_route = true })
+    assert.matches('soaig_http_requests_total{workspace="",service="",route="",status="404"} 1', text, 1, true)
+    assert.not_matches("soaig_http_upstream_duration_seconds_count{workspace=\"\"", text, 1, true)
+  end)
+end)

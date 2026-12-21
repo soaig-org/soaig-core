@@ -1,0 +1,208 @@
+--- Entry points called by nginx.conf, one per phase.
+local balancer = require "soaig.balancer"
+local cjson = require "cjson.safe"
+local config = require "soaig.config"
+local dns = require "soaig.dns"
+local metrics = require "soaig.metrics"
+local plugins = require "soaig.plugins"
+local soaig = require "soaig"
+local node_status = require "soaig.status"
+local uri = require "soaig.uri"
+
+local lower = string.lower
+local sub = string.sub
+local traceback = debug.traceback
+
+local _M = {}
+
+local BUNDLED = { "acl", "correlation-id", "cors", "key-auth", "prometheus", "rate-limiting" }
+
+local ERRORS = {
+  [400] = { "bad_request", "The request is malformed." },
+  [404] = { "route_not_found", "No route matches this request." },
+  [408] = { "request_timeout", "The request took too long to arrive." },
+  [413] = { "request_too_large", "The request body is too large." },
+  [414] = { "uri_too_long", "The request URI is too long." },
+  [500] = { "internal_error", "The gateway hit an unexpected error." },
+  [502] = { "upstream_unreachable", "The upstream service cannot be reached." },
+  [503] = { "unavailable", "The gateway cannot serve this request now." },
+  [504] = { "upstream_timeout", "The upstream service did not answer in time." },
+}
+
+--- Names in SOAIG_PLUGINS, where "bundled" stands for the official plugins.
+function _M.allowed_plugins(value)
+  local names, seen = {}, {}
+  local function add(name)
+    if not seen[name] then
+      seen[name] = true
+      names[#names + 1] = name
+    end
+  end
+  for name in (value or "bundled"):gmatch("[^,%s]+") do
+    if name == "bundled" then
+      for _, bundled in ipairs(BUNDLED) do
+        add(bundled)
+      end
+    else
+      add(name)
+    end
+  end
+  return names
+end
+
+function _M.init()
+  plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
+  dns.init()
+  config.init()
+  node_status.init()
+end
+
+function _M.init_worker()
+  math.randomseed(ngx.now() * 1000 + ngx.worker.pid())
+  config.init_worker()
+  metrics.init_worker()
+end
+
+--- Runs the plugins of a phase, in order.
+-- `stop_on_error` is set in the phases that decide whether a request may pass:
+-- there, a plugin that crashes must block the request.
+local function run(plan, phase, ctx, stop_on_error)
+  local steps = plan and plan[phase]
+  if not steps then
+    return
+  end
+  for i = 1, #steps do
+    local step = steps[i]
+    local consumer = ctx.consumer
+    local conf = consumer and step.by_consumer and step.by_consumer[consumer.id] or step.config
+    if conf then
+      local ok, err = xpcall(step.run, traceback, conf)
+      if ctx.exited and stop_on_error then
+        return
+      end
+      if not ok then
+        ngx.log(ngx.ERR, "plugin ", step.name, " failed in ", phase, ": ", err)
+        if stop_on_error then
+          return soaig.response.error(500, ERRORS[500][1], ERRORS[500][2])
+        end
+      end
+    end
+  end
+end
+
+local function fail(status, code, message)
+  local default = ERRORS[status]
+  return soaig.response.error(status, code or default[1], message or default[2])
+end
+
+function _M.access()
+  local snapshot = config.current()
+  local ctx = { snapshot = snapshot }
+  ngx.ctx.soaig = ctx
+  local var = ngx.var
+  if not snapshot then
+    return fail(503, "no_configuration", "The gateway has no configuration yet.")
+  end
+
+  local path = uri.normalize(var.request_uri)
+  ctx.path = path
+
+  run(snapshot.global_plan, "rewrite", ctx, true)
+  if ctx.exited then
+    return
+  end
+
+  local route, prefix_length = snapshot.router:match(lower(var.host or ""), path, ngx.req.get_method(), soaig.request.header)
+  if not route then
+    return fail(404)
+  end
+  local service = route.service
+  ctx.route, ctx.service = route, service
+
+  run(route.plan, "access", ctx, true)
+  if ctx.exited then
+    return
+  end
+
+  local ok, err = balancer.prepare(ctx)
+  if not ok then
+    ngx.log(ngx.ERR, "service ", service.name, ": ", err)
+    return fail(503, "upstream_unavailable", "The upstream service has no reachable target.")
+  end
+
+  local target = uri.join(service.path, route.strip_path and sub(path, prefix_length + 1) or path)
+  local args = var.args
+  if args and args ~= "" then
+    target = target .. "?" .. args
+  end
+  var.soaig_scheme = service.scheme
+  var.soaig_uri = target
+  var.soaig_upstream_name = service.host
+  var.soaig_upstream_host = route.preserve_host and var.http_host or service.host_header
+end
+
+--- True when nginx produced the response itself, for instance a 502.
+local function is_gateway_error(ctx)
+  if ngx.status < 400 or (ctx and ctx.exited) then
+    return false
+  end
+  local header_time = ngx.var.upstream_header_time
+  return not header_time or sub(header_time, -1) == "-"
+end
+
+local function plan_of(ctx)
+  return ctx.route and ctx.route.plan or ctx.snapshot and ctx.snapshot.global_plan
+end
+
+function _M.header_filter()
+  local ctx = ngx.ctx.soaig
+  if is_gateway_error(ctx) then
+    local default = ERRORS[ngx.status] or { "error", "The gateway rejected this request." }
+    ngx.header["Content-Type"] = "application/json; charset=utf-8"
+    ngx.header["Content-Length"] = nil
+    ngx.ctx.soaig_error = cjson.encode({ error = { code = default[1], message = default[2] } }) .. "\n"
+  end
+  if ctx then
+    run(plan_of(ctx), "header_filter", ctx)
+  end
+end
+
+function _M.body_filter()
+  local request = ngx.ctx
+  if request.soaig_error then
+    if ngx.arg[2] then
+      ngx.arg[1] = request.soaig_error
+      request.soaig_error = nil
+      request.soaig_error_sent = true
+    else
+      ngx.arg[1] = nil
+    end
+    return
+  end
+  local ctx = request.soaig
+  if ctx and not request.soaig_error_sent then
+    local plan = plan_of(ctx)
+    if plan and plan.body_filter then
+      run(plan, "body_filter", ctx)
+    end
+  end
+end
+
+metrics.define("soaig_node_requests_total", "counter", "Requests served by this node, by status class.")
+
+local CLASS_LABELS = {}
+for class = 1, 5 do
+  CLASS_LABELS[class] = metrics.labels({ { "class", class .. "xx" } })
+end
+
+function _M.log()
+  metrics.inc("soaig_node_requests_total", CLASS_LABELS[math.floor(ngx.status / 100)] or CLASS_LABELS[5])
+  local ctx = ngx.ctx.soaig
+  if ctx then
+    run(plan_of(ctx), "log", ctx)
+  end
+end
+
+_M.balancer = balancer.run
+
+return _M

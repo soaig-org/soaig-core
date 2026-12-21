@@ -1,0 +1,298 @@
+package app_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
+	"github.com/soaig-org/soaig-core/agent/app"
+	"github.com/soaig-org/soaig-core/internal/pki"
+	"github.com/soaig-org/soaig-core/internal/syncpb"
+)
+
+var logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+// gateway plays nginx: it loads the snapshot file, unless it holds "refuse".
+type gateway struct {
+	mu       sync.Mutex
+	snapshot string
+	version  uint64
+}
+
+func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if r.URL.Path == "/reload" {
+		content, _ := os.ReadFile(g.snapshot)
+		var document struct{ Version uint64 }
+		if json.Unmarshal(content, &document) != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, "bad snapshot")
+			return
+		}
+		g.version = document.Version
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"snapshot": map[string]any{"version": g.version}})
+}
+
+// controlPlane hands each connection to the test.
+type controlPlane struct {
+	syncpb.UnimplementedConfigSyncServer
+	connections chan connection
+}
+
+type connection struct {
+	stream grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage]
+	done   chan struct{}
+}
+
+func (c *controlPlane) Connect(stream grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage]) error {
+	current := connection{stream: stream, done: make(chan struct{})}
+	c.connections <- current
+	select {
+	case <-current.done:
+	case <-stream.Context().Done():
+	}
+	return nil
+}
+
+type fixture struct {
+	config  app.Config
+	key     ed25519.PrivateKey
+	plane   *controlPlane
+	gateway *gateway
+}
+
+func setup(t *testing.T) fixture {
+	t.Helper()
+	dir := t.TempDir()
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig, err := pki.ServerTLS(filepath.Join(dir, "control-plane"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plane := &controlPlane{connections: make(chan connection, 10)}
+	rpc := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)))
+	syncpb.RegisterConfigSyncServer(rpc, plane)
+	go func() { _ = rpc.Serve(listener) }()
+	t.Cleanup(rpc.Stop)
+
+	return fixture{
+		key: key, plane: plane, gateway: &gateway{snapshot: filepath.Join(dir, "snapshot.json")},
+		config: app.Config{
+			ControlPlane: listener.Addr().String(), TLSDir: filepath.Join(dir, "node"),
+			Snapshot: filepath.Join(dir, "snapshot.json"), ControlSocket: filepath.Join(dir, "control.sock"),
+			ReportPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
+		},
+	}
+}
+
+func (f fixture) startGateway(t *testing.T) {
+	t.Helper()
+	listener, err := net.Listen("unix", f.config.ControlSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: f.gateway, ReadHeaderTimeout: time.Second}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+}
+
+func (f fixture) startAgent(t *testing.T) {
+	t.Helper()
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- app.Run(ctx, f.config, logger) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func (f fixture) accept(t *testing.T) connection {
+	t.Helper()
+	select {
+	case c := <-f.plane.connections:
+		return c
+	case <-time.After(10 * time.Second):
+		t.Fatal("the agent does not connect")
+		return connection{}
+	}
+}
+
+func (c connection) next(t *testing.T) *syncpb.AgentMessage {
+	t.Helper()
+	message, err := c.stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return message
+}
+
+func (c connection) hello(t *testing.T) *syncpb.Hello {
+	t.Helper()
+	hello := c.next(t).GetHello()
+	if hello == nil {
+		t.Fatal("the first message is not hello")
+	}
+	return hello
+}
+
+// push sends a snapshot and returns the acknowledgement.
+func (c connection) push(t *testing.T, body string, key ed25519.PrivateKey) *syncpb.Ack {
+	t.Helper()
+	snapshot := &syncpb.Snapshot{Version: 9, Body: []byte(body), Signature: ed25519.Sign(key, []byte(body))}
+	if err := c.stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if ack := c.next(t).GetAck(); ack != nil {
+			return ack
+		}
+	}
+}
+
+func (f fixture) file(t *testing.T) string {
+	t.Helper()
+	content, err := os.ReadFile(f.config.Snapshot)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+func TestSnapshots(t *testing.T) {
+	f := setup(t)
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	if got := c.hello(t); got.GetSnapshotVersion() != 0 || got.GetAgentVersion() == "" {
+		t.Errorf("%v", got)
+	}
+
+	// A refused snapshot leaves nothing behind.
+	if ack := c.push(t, "broken", f.key); !strings.Contains(ack.GetError(), "bad snapshot") || f.file(t) != "" {
+		t.Errorf("%v, file %q", ack, f.file(t))
+	}
+	const valid = `{"version":9}`
+	if ack := c.push(t, valid, f.key); ack.GetError() != "" || ack.GetVersion() != 9 || f.file(t) != valid {
+		t.Errorf("%v, file %q", ack, f.file(t))
+	}
+	// The previous file comes back.
+	if ack := c.push(t, "broken", f.key); ack.GetError() == "" || f.file(t) != valid {
+		t.Errorf("%v, file %q", ack, f.file(t))
+	}
+	_, forged, _ := ed25519.GenerateKey(nil)
+	if ack := c.push(t, `{"version":10}`, forged); !strings.Contains(ack.GetError(), "signature") || f.file(t) != valid {
+		t.Errorf("%v, file %q", ack, f.file(t))
+	}
+	// Messages of a newer control plane are ignored.
+	if err := c.stream.Send(&syncpb.ControlMessage{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for {
+		if report := c.next(t).GetReport(); report.GetSnapshotVersion() == 9 {
+			if !strings.Contains(string(report.GetStatus()), `"version":9`) {
+				t.Errorf("%s", report.GetStatus())
+			}
+			break
+		}
+	}
+
+	// After a disconnection, the agent says what it already has.
+	close(c.done)
+	if got := f.accept(t).hello(t); got.GetSnapshotVersion() != 9 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestGatewayStartsAfterTheAgent(t *testing.T) {
+	f := setup(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	if got := c.hello(t).GetSnapshotVersion(); got != 0 {
+		t.Errorf("got %d", got)
+	}
+	time.AfterFunc(300*time.Millisecond, func() { f.startGateway(t) })
+	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() != "" {
+		t.Error(ack)
+	}
+}
+
+func TestUnwritableFolder(t *testing.T) {
+	f := setup(t)
+	f.config.Snapshot = filepath.Join(t.TempDir(), "none", "snapshot.json")
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() == "" {
+		t.Error("the failure is not reported")
+	}
+	if err := os.MkdirAll(f.config.Snapshot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() == "" {
+		t.Error("the failure is not reported")
+	}
+}
+
+func TestUnreachableControlPlane(t *testing.T) {
+	f := setup(t)
+	f.config.ControlPlane = "127.0.0.1:1"
+	f.startAgent(t)
+	time.Sleep(50 * time.Millisecond) // a few attempts; the cleanup checks a clean stop
+}
+
+func TestSettings(t *testing.T) {
+	c, err := app.ConfigFromEnv(func(name string) string {
+		return map[string]string{"SOAIG_CONTROL_PLANE": "cp:8005", "SOAIG_TLS_DIR": "/tls"}[name]
+	})
+	if err != nil || c.TLSDir != "/tls" || c.Snapshot != "/var/lib/soaig/snapshot.json" || c.ReportPeriod == 0 {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if _, err := app.ConfigFromEnv(func(string) string { return "" }); err == nil {
+		t.Error("SOAIG_CONTROL_PLANE must be required")
+	}
+
+	f := setup(t)
+	bad := f.config
+	bad.ControlPlane = "\x00"
+	if err := app.Run(t.Context(), bad, logger); err == nil {
+		t.Error("an invalid address is accepted")
+	}
+	for _, file := range []string{pki.CertFile, pki.VerifyingFile} {
+		if err := os.Remove(filepath.Join(f.config.TLSDir, file)); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Run(t.Context(), f.config, logger); err == nil {
+			t.Errorf("a missing %s is accepted", file)
+		}
+	}
+}

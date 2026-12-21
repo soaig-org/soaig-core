@@ -1,0 +1,111 @@
+local plugins = require "soaig.plugins"
+local snapshot = require "soaig.snapshot"
+
+local function service(options)
+  local s = {
+    id = "s1", name = "orders", workspace = "default", protocol = "http", host = "orders.local", port = 8080,
+    path = "/", retries = 2, connect_timeout = 1000, write_timeout = 2000, read_timeout = 3500,
+  }
+  for key, value in pairs(options or {}) do
+    s[key] = value
+  end
+  return s
+end
+
+local function route(options)
+  local r = { id = "r1", name = "orders", workspace = "default", service = "s1", paths = { "/orders" }, strip_path = true }
+  for key, value in pairs(options or {}) do
+    r[key] = value
+  end
+  return r
+end
+
+describe("snapshot.sequence", function()
+  local function names(targets)
+    local out = {}
+    for i, target in ipairs(snapshot.sequence(targets)) do
+      out[i] = target.host
+    end
+    return table.concat(out, " ")
+  end
+
+  it("spreads weights evenly", function()
+    assert.equal("a a b a c a a", names({ { host = "a", weight = 5 }, { host = "b", weight = 1 }, { host = "c", weight = 1 } }))
+  end)
+
+  it("reduces weights", function()
+    assert.equal("a b", names({ { host = "a", weight = 50 }, { host = "b", weight = 50 } }))
+  end)
+
+  it("drains targets of weight 0", function()
+    assert.equal("b", names({ { host = "a", weight = 0 }, { host = "b", weight = 7 } }))
+    assert.equal("", names({ { host = "a", weight = 0 } }))
+  end)
+
+  it("defaults to a weight of 1", function()
+    assert.equal("a b", names({ { host = "a" }, { host = "b" } }))
+  end)
+end)
+
+describe("snapshot.build", function()
+  it("refuses other formats", function()
+    for _, document in ipairs({ false, "text", {}, { format = 2 } }) do
+      local built, err = snapshot.build(document)
+      assert.is_nil(built)
+      assert.equal("unsupported snapshot format", err)
+    end
+  end)
+
+  it("accepts an empty configuration", function()
+    local built = snapshot.build({ format = 1, version = 3 })
+    assert.equal(3, built.version)
+    assert.is_nil(built.router:match("h", "/", "GET", function() end))
+    assert.same({}, built.global_plan)
+  end)
+
+  it("links routes to services", function()
+    local built = snapshot.build({ format = 1, version = 1, services = { service() }, routes = { route() } })
+    local found = built.router:match("h", "/orders/1", "GET", function() end)
+    assert.equal("orders.local:8080", found.service.host_header)
+    assert.equal(1, found.service.connect_timeout)
+    assert.equal(3.5, found.service.read_timeout)
+    assert.is_false(found.service.tls)
+    assert.equal("orders.local", found.service.targets[1].host)
+  end)
+
+  it("omits default ports from the host header", function()
+    for _, case in ipairs({ { "http", 80, "orders.local" }, { "https", 443, "orders.local" }, { "https", 80, "orders.local:80" } }) do
+      local built = snapshot.build({
+        format = 1, version = 1, services = { service({ protocol = case[1], port = case[2] }) }, routes = { route() },
+      })
+      assert.equal(case[3], built.routes[1].service.host_header)
+    end
+  end)
+
+  it("uses the targets of an upstream", function()
+    local document = {
+      format = 1, version = 1, services = { service({ upstream = "u1" }) }, routes = { route() },
+      upstreams = { u1 = { targets = { { host = "10.0.0.1", port = 80, weight = 1 }, { host = "10.0.0.2", port = 80, weight = 1 } } } },
+    }
+    assert.equal(2, #snapshot.build(document).routes[1].service.targets)
+    document.upstreams = nil
+    assert.same({ nil, "service 'orders' uses an unknown upstream" }, { snapshot.build(document) })
+  end)
+
+  it("reports dangling references and plugins", function()
+    plugins.load({})
+    local none = { { plugin = "none" } }
+    local cases = {
+      { { routes = { route({ service = "x" }) } }, "route 'orders' uses an unknown service" },
+      { { services = { service() }, routes = { route({ plugins = none }) } },
+        "route 'orders': plugin 'none' is not allowed on this node" },
+      { { global_plugins = none }, "plugin 'none' is not allowed on this node" },
+    }
+    for _, case in ipairs(cases) do
+      case[1].format = 1
+      local built, err = snapshot.build(case[1])
+      assert.is_nil(built)
+      assert.equal(case[2], err)
+    end
+  end)
+end)
