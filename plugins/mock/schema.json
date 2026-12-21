@@ -28,7 +28,8 @@
     },
     "body": {
       "description": "Text of the response, sent as it is and ended by a line break.",
-      "type": "string"
+      "type": "string",
+      "contentMediaType": "text/plain"
     },
     "delay": {
       "description": "Milliseconds to wait before the answer, to imitate a slow service.",
