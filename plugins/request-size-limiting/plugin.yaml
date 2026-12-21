@@ -1,0 +1,8 @@
+name: request-size-limiting
+version: 0.1.0
+summary: Refuses requests whose body is too large.
+category: traffic
+priority: 940
+phases: [access]
+scopes: [global, service, route, consumer]
+soaig: ">=0.1.0 <1.0.0"

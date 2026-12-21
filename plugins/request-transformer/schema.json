@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/request-transformer.json",
+  "title": "request-transformer",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "headers": {
+      "description": "Header names ignore case.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "remove": {
+          "description": "Headers to remove.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]+$",
+            "not": {
+              "pattern": "^(?i:host|connection|content-length|transfer-encoding|upgrade|x-real-ip|x-forwarded-.*|x-consumer-.*)$"
+            }
+          },
+          "default": []
+        },
+        "set": {
+          "description": "Headers to add or replace. The gateway writes some of them itself, such as Host and X-Forwarded-For: those are refused.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9-]+$",
+            "not": {
+              "pattern": "^(?i:host|connection|content-length|transfer-encoding|upgrade|x-real-ip|x-forwarded-.*|x-consumer-.*)$"
+            }
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+          },
+          "default": {}
+        }
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "remove": {
+          "description": "Parameters to remove.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        },
+        "set": {
+          "description": "Parameters to add or replace.",
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      }
+    }
+  }
+}

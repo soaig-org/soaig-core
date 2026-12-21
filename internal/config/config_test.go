@@ -231,6 +231,8 @@ func TestNormalize(t *testing.T) {
 		{"service", `{"name":"s","host":"a.b"}`, `{"connect_timeout":5000,"host":"a.b","name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
 		{"upstream", `{"name":"u","targets":[{"host":"a","port":1}]}`, `{"name":"u","targets":[{"host":"a","port":1,"weight":1}]}`},
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
+		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},
+		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 	} {
 		name, got, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
 		if err != nil || string(got) != test.want {
@@ -254,6 +256,12 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"limits":[{"window":"week","limit":1}]}}`, "config.limits.0.window"},
 		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"by":"header","limits":[{"window":"day","limit":1}]}}`, "header_name"},
 		{"plugin", `{"name":"p","plugin":"cors","config":{"origins":["*"],"credentials":true}}`, "config"},
+		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/33"]}}`, "config.allow.0"},
+		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":["fe80::1%eth0"]}}`, "config.deny.0"},
+		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":[1]}}`, "config.deny.0"},
+		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"hOst":"a"}}}}`, `config: the name "hOst" is not allowed here`},
+		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"A":"b\r\nC: d"}}}}`, "config.headers.set.A"},
+		{"plugin", `{"name":"p","plugin":"response-transformer","config":{"headers":{"remove":["Content-Length"]}}}`, "config.headers.remove.0: this value is not allowed here"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
 		if got := problems(t, err); !strings.Contains(got, test.want) {
@@ -362,7 +370,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 6 || infos[0].Name != "acl" {
+	if len(infos) != 10 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

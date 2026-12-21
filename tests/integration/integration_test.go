@@ -396,6 +396,59 @@ func TestReloadWithoutLoss(t *testing.T) {
 	t.Logf("%d requests during 10 reloads", requests.Load())
 }
 
+func TestTrafficPlugins(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes:
+  - {name: closed, service: echo, hosts: [HOST], paths: [/closed]}
+  - {name: small, service: echo, hosts: [HOST], paths: [/small]}
+  - {name: changed, service: echo, hosts: [HOST], paths: [/changed]}
+plugins:
+  - {name: closed, plugin: ip-restriction, route: closed, config: {allow: [192.0.2.0/24]}}
+  - {name: small, plugin: request-size-limiting, route: small, config: {max_bytes: 100000}}
+  - name: request
+    plugin: request-transformer
+    route: changed
+    config:
+      headers: {remove: [X-Old], set: {X-New: "2"}}
+      query: {remove: [old], set: {new: "a b"}}
+  - {name: response, plugin: response-transformer, route: changed, config: {headers: {remove: [Content-Type], set: {X-Frame-Options: DENY}}}}
+`)
+	if response, body := send(t, host, "GET", "/closed", "", nil); response.StatusCode != 403 {
+		t.Errorf("got %d, %s", response.StatusCode, body)
+	}
+
+	for size, want := range map[int]int{100000: 200, 100001: 413} {
+		if response, _ := send(t, host, "POST", "/small", strings.Repeat("x", size), nil); response.StatusCode != want {
+			t.Errorf("%d bytes: got %d, want %d", size, response.StatusCode, want)
+		}
+		// Without length, the body is sent in chunks.
+		body := io.MultiReader(strings.NewReader(strings.Repeat("x", size)))
+		request, err := http.NewRequestWithContext(t.Context(), "POST", gateway+"/small", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("%d bytes in chunks: got %d, want %d", size, response.StatusCode, want)
+		}
+	}
+
+	response, body := send(t, host, "GET", "/changed?old=1&keep=1", "", map[string]string{"X-Old": "1", "X-New": "1"})
+	got := decode(t, body)
+	if got.Headers["x-old"] != "" || got.Headers["x-new"] != "2" || strings.Contains(got.URI, "old") || !strings.Contains(got.URI, "keep=1") || !strings.Contains(got.URI, "new=a%20b") {
+		t.Errorf("%+v", got)
+	}
+	if response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Content-Type") != "" {
+		t.Errorf("%v", response.Header)
+	}
+}
+
 func TestCorsAndMetrics(t *testing.T) {
 	host := workspace(t, plain+`
 plugins:

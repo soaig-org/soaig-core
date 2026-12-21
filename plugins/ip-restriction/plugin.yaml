@@ -1,0 +1,8 @@
+name: ip-restriction
+version: 0.1.0
+summary: Allows or denies clients according to their address.
+category: security
+priority: 1900
+phases: [access]
+scopes: [global, service, route]
+soaig: ">=0.1.0 <1.0.0"

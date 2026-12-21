@@ -1,0 +1,8 @@
+name: request-transformer
+version: 0.1.0
+summary: Changes the headers and the query of requests.
+category: transformation
+priority: 800
+phases: [access]
+scopes: [global, service, route, consumer]
+soaig: ">=0.1.0 <1.0.0"

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/request-size-limiting.json",
+  "title": "request-size-limiting",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "max_bytes"
+  ],
+  "properties": {
+    "max_bytes": {
+      "description": "Largest request body, in bytes. The gateway refuses anything above SOAIG_MAX_BODY_SIZE in any case.",
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

@@ -82,14 +82,54 @@ function soaig.request.clear_header(name)
   ngx.req.clear_header(name)
 end
 
-function soaig.request.clear_query(name)
+--- Removes query parameters, then adds or replaces others.
+function soaig.request.change_query(remove, set)
   local args = ngx.req.get_uri_args(UNLIMITED)
-  args[name] = nil
+  for _, name in ipairs(remove) do
+    args[name] = nil
+  end
+  for name, value in pairs(set or {}) do
+    args[name] = value
+  end
   ngx.req.set_uri_args(args)
+end
+
+function soaig.request.clear_query(name)
+  soaig.request.change_query({ name })
+end
+
+--- Size of the request body, in bytes. A body sent without its length is read
+-- first, up to SOAIG_MAX_BODY_SIZE. Returns nil when it cannot be known.
+function soaig.request.body_size()
+  local declared = tonumber(ngx.var.http_content_length)
+  if declared then
+    return declared
+  end
+  -- HTTP/2 and HTTP/3 bodies may come without any header that announces them.
+  if not ngx.var.http_transfer_encoding and ngx.req.http_version() < 2 then
+    return 0
+  end
+  -- nginx cannot read an HTTP/2 body of unknown length from here.
+  if not pcall(ngx.req.read_body) then
+    return nil
+  end
+  local body = ngx.req.get_body_data()
+  if body then
+    return #body
+  end
+  local name = ngx.req.get_body_file()
+  local file = name and io.open(name, "rb")
+  if not file then
+    return 0
+  end
+  local size = file:seek("end")
+  file:close()
+  return size
 end
 
 -- response ------------------------------------------------------------------
 
+--- Sets a header of the response, or removes it when the value is nil.
 function soaig.response.set_header(name, value)
   ngx.header[name] = value
 end

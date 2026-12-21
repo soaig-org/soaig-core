@@ -43,6 +43,10 @@ function _M.request(options)
     end,
     get_uri_args = function() return args end,
     set_uri_args = function(value) args = value end,
+    http_version = function() return options.http_version or 1.1 end,
+    read_body = options.read_body or function() end,
+    get_body_data = function() return options.body end,
+    get_body_file = function() return options.body_file end,
   }
   fake.say = function(text) fake.output[#fake.output + 1] = text .. "\n" end
   fake.print = function(text) fake.output[#fake.output + 1] = text end

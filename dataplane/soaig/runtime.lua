@@ -15,7 +15,10 @@ local traceback = debug.traceback
 
 local _M = {}
 
-local BUNDLED = { "acl", "correlation-id", "cors", "key-auth", "prometheus", "rate-limiting" }
+local BUNDLED = {
+  "acl", "correlation-id", "cors", "ip-restriction", "key-auth", "prometheus", "rate-limiting",
+  "request-size-limiting", "request-transformer", "response-transformer",
+}
 
 local ERRORS = {
   [400] = { "bad_request", "The request is malformed." },

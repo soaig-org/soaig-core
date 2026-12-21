@@ -36,6 +36,22 @@ describe("soaig SDK", function()
     assert.same({ other = "o" }, ngx.req.get_uri_args())
   end)
 
+  it("measures the body", function()
+    local function size(options)
+      helpers.context(options)
+      return soaig.request.body_size()
+    end
+    local chunked = { http_transfer_encoding = "chunked" }
+    local file = helpers.write("123456")
+    assert.equal(7, size({ var = { http_content_length = "7" } }))
+    assert.equal(0, size({}))
+    assert.equal(3, size({ var = chunked, body = "abc" }))
+    assert.equal(6, size({ var = chunked, body_file = file }))
+    assert.equal(0, size({ http_version = 2 }))
+    assert.is_nil(size({ http_version = 2, read_body = function() error("unknown length") end }))
+    os.remove(file)
+  end)
+
   it("adds response headers", function()
     local request = helpers.context({ status = 201 })
     soaig.response.set_header("A", "1")

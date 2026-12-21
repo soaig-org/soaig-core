@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -115,6 +117,7 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	}
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
+	compiler.RegisterFormat(&jsonschema.Format{Name: "cidr", Validate: validateCIDR})
 	location := "soaig:///" + name
 	if err := compiler.AddResource(location, document); err != nil {
 		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
@@ -124,6 +127,23 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return schema{compiled: compiled, document: object}, content, nil
+}
+
+// validateCIDR accepts an address or a range of addresses.
+func validateCIDR(value any) error {
+	text, ok := value.(string)
+	if !ok {
+		return nil
+	}
+	if strings.Contains(text, "/") {
+		_, err := netip.ParsePrefix(text)
+		return err
+	}
+	address, err := netip.ParseAddr(text)
+	if err == nil && address.Zone() != "" {
+		err = errors.New("zones are not supported")
+	}
+	return err
 }
 
 // Plugins lists the available plugins by name.
@@ -243,20 +263,30 @@ func (s schema) validate(entity, prefix string, value any) []Problem {
 	var problems []Problem
 	var walk func(*jsonschema.ValidationError)
 	walk = func(e *jsonschema.ValidationError) {
-		if len(e.Causes) > 0 {
+		location := slices.Clone(e.InstanceLocation)
+		text := e.ErrorKind.LocalizedString(printer)
+		switch reason := e.ErrorKind.(type) {
+		case *kind.PropertyNames:
+			// The library reports another location.
+			location = nil
+			text = fmt.Sprintf("the name %q is not allowed here", reason.Property)
+		case *kind.Not:
+			text = "this value is not allowed here"
+		default:
 			for _, cause := range e.Causes {
 				walk(cause)
 			}
-			return
+			if len(e.Causes) > 0 {
+				return
+			}
 		}
-		location := slices.Clone(e.InstanceLocation)
 		if prefix != "" {
 			location = append([]string{prefix}, location...)
 		}
 		problems = append(problems, Problem{
 			Entity:  entity,
 			Path:    strings.Join(location, "."),
-			Message: e.ErrorKind.LocalizedString(printer),
+			Message: text,
 		})
 	}
 	walk(invalid)
