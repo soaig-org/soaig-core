@@ -45,7 +45,7 @@ Every option is in [`schema.json`](schema.json).
 - The request is the one that the other plugins have left: a key that `key-auth` removed is not there.
 - A body longer than `max_body_bytes` is cut, and `body_truncated` is true.
 - A body that is not UTF-8 text, for instance a compressed one, is in base64, and `body_encoding` says so.
-- Some bodies are missing: the one of a request that the gateway refuses, for instance without a valid key, the one of an HTTP/2 or HTTP/3 request that does not announce its length, and the one of an error that nginx answers itself, such as a 502.
+- Some bodies are missing: the one of a request that the gateway answers itself, for instance to refuse a wrong key, the one of an HTTP/2 or HTTP/3 request that does not announce its length, and the one of an error that nginx answers itself, such as a 502.
 
 ## Personal data
 
