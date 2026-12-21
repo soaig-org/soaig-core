@@ -2,6 +2,7 @@ package adminapi_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -157,4 +158,60 @@ func exists(h http.Handler, method, path string) (found bool) {
 	h.ServeHTTP(response, request)
 	plain := !strings.Contains(response.Header().Get("Content-Type"), "text/plain")
 	return plain && response.Code != http.StatusMethodNotAllowed
+}
+
+// Generated clients need one name for each operation.
+func TestOperationNamesAreUnique(t *testing.T) {
+	var document struct {
+		Paths map[string]map[string]yaml.Node
+	}
+	if err := yaml.Unmarshal(api.OpenAPI, &document); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for path, operations := range document.Paths {
+		for method, node := range operations {
+			if method == "parameters" {
+				continue
+			}
+			var operation struct {
+				ID string `yaml:"operationId"`
+			}
+			if err := node.Decode(&operation); err != nil {
+				t.Fatal(err)
+			}
+			if previous, found := seen[operation.ID]; found || operation.ID == "" {
+				t.Errorf("%s %s: the name %q is missing or used by %s", method, path, operation.ID, previous)
+			}
+			seen[operation.ID] = method + " " + path
+		}
+	}
+}
+
+// Clients read the same fields as they write.
+func TestEntitiesHaveEveryField(t *testing.T) {
+	type schema struct {
+		Properties map[string]any
+	}
+	var document struct {
+		Components struct{ Schemas map[string]schema }
+	}
+	if err := yaml.Unmarshal(api.OpenAPI, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, entity := range []string{"Consumer", "Key", "Plugin", "Route", "Service", "Upstream"} {
+		content, err := api.Schemas.ReadFile("schemas/" + strings.ToLower(entity) + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var written schema
+		if err := json.Unmarshal(content, &written); err != nil {
+			t.Fatal(err)
+		}
+		for field := range written.Properties {
+			if _, found := document.Components.Schemas[entity].Properties[field]; !found {
+				t.Errorf("%s: %s is missing in api/openapi.yaml", entity, field)
+			}
+		}
+	}
 }

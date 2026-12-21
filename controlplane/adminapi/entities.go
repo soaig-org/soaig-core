@@ -20,7 +20,7 @@ const (
 func collection(r *http.Request) (config.Kind, error) {
 	kind, ok := config.KindFromPlural(r.PathValue("collection"))
 	if !ok {
-		return "", &apiError{http.StatusNotFound, "not_found", "This collection does not exist."}
+		return "", notFound("This collection does not exist.")
 	}
 	return kind, nil
 }

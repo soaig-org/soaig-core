@@ -87,7 +87,7 @@ func New(options Options) http.Handler {
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
 	root.Handle("/v1/", s.authenticate(api))
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		replyError(w, &apiError{http.StatusNotFound, "not_found", "There is nothing here."})
+		replyError(w, notFound("There is nothing here."))
 	})
 	return s.log(root)
 }

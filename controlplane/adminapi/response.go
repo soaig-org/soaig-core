@@ -18,6 +18,10 @@ type apiError struct {
 
 func (e *apiError) Error() string { return e.message }
 
+func notFound(message string) *apiError {
+	return &apiError{http.StatusNotFound, "not_found", message}
+}
+
 // handlerFunc answers a request, or returns the error to answer with.
 type handlerFunc func(http.ResponseWriter, *http.Request) error
 
@@ -50,7 +54,7 @@ func toAPIError(err error) *apiError {
 	case errors.As(err, &tooLarge):
 		return &apiError{http.StatusRequestEntityTooLarge, "too_large", "The request body is too large."}
 	case errors.Is(err, store.ErrNotFound):
-		return &apiError{http.StatusNotFound, "not_found", "This object does not exist."}
+		return notFound("This object does not exist.")
 	case errors.Is(err, store.ErrConflict):
 		return &apiError{http.StatusConflict, "already_exists", "An object with this name already exists."}
 	case errors.Is(err, store.ErrNotEmpty):

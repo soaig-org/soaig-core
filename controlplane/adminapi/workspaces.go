@@ -17,7 +17,7 @@ import (
 func (s *server) requireWorkspace(ctx context.Context, name string) error {
 	_, err := s.Store.Workspace(ctx, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return &apiError{http.StatusNotFound, "not_found", fmt.Sprintf("The workspace %q does not exist.", name)}
+		return notFound(fmt.Sprintf("The workspace %q does not exist.", name))
 	}
 	return err
 }
