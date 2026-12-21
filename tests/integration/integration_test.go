@@ -475,6 +475,51 @@ func serve(t *testing.T, handler http.HandlerFunc) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
+func TestHealthChecks(t *testing.T) {
+	var healthy atomic.Bool
+	var served atomic.Int64
+	server := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			served.Add(1)
+		} else if !healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	target, port, _ := strings.Cut(strings.TrimPrefix(server, "http://"), ":")
+	host := workspace(t, `
+upstreams:
+  - name: pair
+    targets: [{host: echo, port: 8080}, {host: `+target+`, port: `+port+`}]
+    health_check: {path: /health, interval: 1, timeout: 1, healthy_after: 1, unhealthy_after: 1}
+services: [{name: pair, host: echo, upstream: pair}]
+routes: [{name: all, service: pair, hosts: [HOST]}]
+`)
+	// eventually sends rounds of requests until the server gets some, or none.
+	eventually := func(want bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+			before := served.Load()
+			for range 8 {
+				if response, body := send(t, host, "GET", "/", "", nil); response.StatusCode != 200 {
+					t.Fatalf("got %d, %s", response.StatusCode, body)
+				}
+			}
+			if (served.Load() > before) == want {
+				return
+			}
+		}
+		t.Fatalf("traffic to the target should be %v", want)
+	}
+	eventually(false)
+	// The other worker follows within a second.
+	time.Sleep(1500 * time.Millisecond)
+	if _, metrics := call(t, "GET", status+"/metrics", "", nil); !strings.Contains(metrics, `soaig_target_healthy{upstream="pair",target="`+target+":"+port+`"} 0`) {
+		t.Error("the unhealthy target is not in the metrics")
+	}
+	healthy.Store(true)
+	eventually(true)
+}
+
 func TestTokens(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

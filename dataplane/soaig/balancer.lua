@@ -9,15 +9,27 @@ local KEEPALIVE_REQUESTS = 10000
 
 local counters = setmetatable({}, { __mode = "k" })
 
+--- Next target in the rotation, without those that fail their health checks.
+-- When all of them do, the checks are more likely to be wrong than the whole
+-- service: every target is used.
 local function next_target(service)
   local sequence = service.targets
   local size = #sequence
   if size <= 1 then
     return sequence[1]
   end
-  local index = (counters[service] or math.random(size)) % size + 1
-  counters[service] = index
-  return sequence[index]
+  local index = counters[service] or math.random(size)
+  local chosen
+  for _ = 1, size do
+    index = index % size + 1
+    if not sequence[index].down then
+      chosen = index
+      break
+    end
+  end
+  chosen = chosen or index % size + 1
+  counters[service] = chosen
+  return sequence[chosen]
 end
 
 --- Chooses the first target in the access phase, where DNS queries can yield.

@@ -1,6 +1,7 @@
 --- Local endpoints: health, node status, metrics and the reload command.
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local soaig = require "soaig"
@@ -45,7 +46,7 @@ end
 
 local function dictionary_usage()
   local usage = {}
-  for _, name in ipairs({ "soaig_control", "soaig_counters", "soaig_metrics" }) do
+  for _, name in ipairs({ "soaig_control", "soaig_counters", "soaig_health", "soaig_metrics" }) do
     local dict = ngx.shared[name]
     usage[name] = 1 - dict:free_space() / dict:capacity()
   end
@@ -63,6 +64,7 @@ function _M.collect()
     requests = requests_by_class(),
     shared_memory = dictionary_usage(),
     plugins = plugins.versions(),
+    targets = setmetatable(health.report(snapshot), cjson.array_mt),
   }
 end
 
@@ -72,10 +74,18 @@ end
 
 function _M.metrics()
   local status = _M.collect()
+  local targets = {}
+  for i, target in ipairs(status.targets) do
+    targets[i] = {
+      labels = metrics.labels({ { "upstream", target.upstream }, { "target", target.target } }),
+      value = target.healthy and 1 or 0,
+    }
+  end
   ngx.header["Content-Type"] = "text/plain; version=0.0.4; charset=utf-8"
   ngx.print(metrics.render({
     { name = "soaig_node_connections_active", help = "Open client connections.", value = status.connections_active },
     { name = "soaig_node_snapshot_version", help = "Version of the applied snapshot.", value = status.snapshot.version },
+    { name = "soaig_target_healthy", help = "Result of the health checks: 1 healthy, 0 unhealthy.", samples = targets },
   }))
 end
 

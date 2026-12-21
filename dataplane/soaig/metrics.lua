@@ -145,7 +145,10 @@ function _M.render(gauges)
   for _, gauge in ipairs(gauges or {}) do
     out[#out + 1] = "# HELP " .. gauge.name .. " " .. gauge.help
     out[#out + 1] = "# TYPE " .. gauge.name .. " gauge"
-    out[#out + 1] = gauge.name .. " " .. format_number(gauge.value)
+    for _, sample in ipairs(gauge.samples or { { labels = "", value = gauge.value } }) do
+      local labels = sample.labels == "" and "" or "{" .. sample.labels .. "}"
+      out[#out + 1] = gauge.name .. labels .. " " .. format_number(sample.value)
+    end
   end
   return concat(out, "\n") .. "\n"
 end

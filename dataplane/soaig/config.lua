@@ -5,6 +5,7 @@
 -- validates the file, then bumps a generation in shared memory and every worker
 -- swaps its own copy. A request keeps the snapshot it started with.
 local cjson = require "cjson.safe"
+local health = require "soaig.health"
 local snapshot = require "soaig.snapshot"
 
 local _M = {}
@@ -63,6 +64,7 @@ function _M.load()
   if not built then
     return nil, err
   end
+  health.sync(built)
   current = built
   return built
 end

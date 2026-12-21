@@ -137,9 +137,19 @@ function _M.build(document)
     end
   end
 
+  local checked_upstreams = {}
+  for id, upstream in pairs(document.upstreams or {}) do
+    if upstream.health_check then
+      upstream.id = id
+      checked_upstreams[#checked_upstreams + 1] = upstream
+    end
+  end
+  table.sort(checked_upstreams, function(a, b) return a.id < b.id end)
+
   return {
     version = document.version,
     routes = routes,
+    checked_upstreams = checked_upstreams,
     router = router.new(routes),
     consumers = document.consumers or {},
     custom_ids = custom_ids,

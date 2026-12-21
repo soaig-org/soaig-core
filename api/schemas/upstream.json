@@ -45,6 +45,60 @@
           }
         }
       }
+    },
+    "health_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Requests sent by each gateway to its targets. A target that fails them gets no traffic. When all of them fail, they all get traffic again.",
+      "properties": {
+        "protocol": {
+          "enum": [
+            "http",
+            "https"
+          ],
+          "default": "http"
+        },
+        "host": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$|^[0-9a-f:.]+$",
+          "description": "Name for the Host header and the certificate. By default, the host of the target."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[^\\s#]*$",
+          "default": "/",
+          "description": "Any status below 400 is a success."
+        },
+        "interval": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "default": 5,
+          "description": "Seconds between two checks."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 2,
+          "description": "Seconds to connect, then to wait for the answer."
+        },
+        "healthy_after": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 2,
+          "description": "Successes in a row before a target gets traffic again."
+        },
+        "unhealthy_after": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 3,
+          "description": "Failures in a row before a target loses its traffic."
+        }
+      }
     }
   }
 }

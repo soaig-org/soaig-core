@@ -52,6 +52,23 @@ describe("balancer", function()
     assert.same({ 60, 10000 }, calls.keepalive)
   end)
 
+  it("leaves out unhealthy targets, unless they all are", function()
+    local a, b = target("a"), target("b")
+    local ctx = { service = service({ a, b, a }) }
+    b.down = true
+    for _ = 1, 4 do
+      balancer.prepare(ctx)
+      assert.equal(a, ctx.target)
+    end
+    a.down = true
+    local seen = {}
+    for _ = 1, 3 do
+      balancer.prepare(ctx)
+      seen[ctx.target.host] = true
+    end
+    assert.same({ a = true, b = true }, seen)
+  end)
+
   it("separates the connections of TLS services", function()
     local request = helpers.request()
     local ctx = { service = service({ target("a") }, { tls = true, retries = 0 }) }

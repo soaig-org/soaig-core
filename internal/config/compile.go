@@ -22,7 +22,7 @@ type Snapshot struct {
 	Format        int                                    `json:"format"`
 	Version       uint64                                 `json:"version"`
 	Services      []SnapshotService                      `json:"services"`
-	Upstreams     map[string]SnapshotUpstream            `json:"upstreams"`
+	Upstreams     map[string]UpstreamSpec                `json:"upstreams"`
 	Routes        []SnapshotRoute                        `json:"routes"`
 	Consumers     map[string]SnapshotConsumer            `json:"consumers"`
 	Credentials   map[string]map[string]SnapshotIdentity `json:"credentials"`
@@ -34,11 +34,6 @@ type SnapshotService struct {
 	ID        string `json:"id"`
 	Workspace string `json:"workspace"`
 	ServiceSpec
-}
-
-// SnapshotUpstream is a set of addresses.
-type SnapshotUpstream struct {
-	Targets []Target `json:"targets"`
 }
 
 // SnapshotRoute is a route with its plugins resolved. Service is an identifier.
@@ -118,7 +113,7 @@ func Compile(entities []Entity, version uint64) (*Snapshot, error) {
 		Format:        SnapshotFormat,
 		Version:       version,
 		Services:      []SnapshotService{},
-		Upstreams:     map[string]SnapshotUpstream{},
+		Upstreams:     map[string]UpstreamSpec{},
 		Routes:        []SnapshotRoute{},
 		Consumers:     map[string]SnapshotConsumer{},
 		Credentials:   map[string]map[string]SnapshotIdentity{"key-auth": {}},
@@ -169,7 +164,7 @@ func decode[T any](c *compiler, e Entity) T {
 func (c *compiler) add(s *Snapshot, e Entity) {
 	switch e.Kind {
 	case KindUpstream:
-		s.Upstreams[e.ID] = SnapshotUpstream{Targets: decode[UpstreamSpec](c, e).Targets}
+		s.Upstreams[e.ID] = decode[UpstreamSpec](c, e)
 	case KindService:
 		spec := decode[ServiceSpec](c, e)
 		spec.Upstream = c.lookup(e, KindUpstream, spec.Upstream)

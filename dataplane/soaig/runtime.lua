@@ -3,6 +3,7 @@ local balancer = require "soaig.balancer"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local dns = require "soaig.dns"
+local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local soaig = require "soaig"
@@ -64,6 +65,7 @@ function _M.init_worker()
   math.randomseed(ngx.now() * 1000 + ngx.worker.pid())
   config.init_worker()
   metrics.init_worker()
+  health.init_worker(config.current)
 end
 
 --- Runs the plugins of a phase, in order.

@@ -99,6 +99,15 @@ describe("snapshot.build", function()
     assert.same({ nil, "service 'orders' uses an unknown upstream" }, { snapshot.build(document) })
   end)
 
+  it("lists the upstreams to check", function()
+    local function upstream(check)
+      return { name = "u", targets = {}, health_check = check }
+    end
+    local built = snapshot.build({ format = 1, upstreams = { b = upstream({}), a = upstream({}), c = upstream() } })
+    assert.equal(2, #built.checked_upstreams)
+    assert.equal("a", built.checked_upstreams[1].id)
+  end)
+
   it("reports dangling references and plugins", function()
     plugins.load({})
     local none = { { plugin = "none" } }

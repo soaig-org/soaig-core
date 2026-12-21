@@ -62,7 +62,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Area | Available | Not yet |
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
-| Upstreams | Weights, retries, DNS, connection reuse, HTTPS, streams, WebSocket | Health checks, circuit breaker |
+| Upstreams | Weights, retries, health checks, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer) | OpenTelemetry, log shipping |
 | Quotas | Per consumer, address, header or route, on each gateway | Shared between gateways |
 | HTTPS | One certificate for the gateway | Certificates by host, ACME |

@@ -110,10 +110,22 @@ type Target struct {
 	Weight int    `json:"weight"`
 }
 
+// HealthCheck describes the requests that tell which targets work.
+type HealthCheck struct {
+	Protocol       string `json:"protocol"`
+	Host           string `json:"host,omitempty"`
+	Path           string `json:"path"`
+	Interval       int    `json:"interval"`
+	Timeout        int    `json:"timeout"`
+	HealthyAfter   int    `json:"healthy_after"`
+	UnhealthyAfter int    `json:"unhealthy_after"`
+}
+
 // UpstreamSpec is the document of an upstream.
 type UpstreamSpec struct {
-	Name    string   `json:"name"`
-	Targets []Target `json:"targets"`
+	Name        string       `json:"name"`
+	Targets     []Target     `json:"targets"`
+	HealthCheck *HealthCheck `json:"health_check,omitempty"`
 }
 
 // ConsumerSpec is the document of a consumer.
