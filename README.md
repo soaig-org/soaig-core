@@ -7,6 +7,12 @@
 
 # soaig-core
 
+[![Product: Soaig](https://img.shields.io/badge/product-Soaig-1B1F3B)](https://soaig.org)
+[![Version](https://img.shields.io/github/v/release/soaig-org/soaig-core?label=version&color=1B1F3B)](https://github.com/soaig-org/soaig-core/releases/latest)
+[![CI](https://github.com/soaig-org/soaig-core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soaig-org/soaig-core/actions/workflows/ci.yml?query=branch%3Amain)
+[![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
+[![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
+
 The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimalist and open source AI gateway. First, a solid API gateway. The AI features come next. OpenResty and Lua are on the path of the requests, a control plane in Go and PostgreSQL behind.
 
 [Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
