@@ -73,6 +73,13 @@ describe("snapshot.build", function()
     assert.equal("orders.local", found.service.targets[1].host)
   end)
 
+  it("indexes consumers by their own identifier, in each workspace", function()
+    local a = { id = "1", name = "a", custom_id = "x", workspace = "one" }
+    local b = { id = "2", name = "b", custom_id = "x", workspace = "two" }
+    local built = snapshot.build({ format = 1, consumers = { ["1"] = a, ["2"] = b, ["3"] = { id = "3", workspace = "two" } } })
+    assert.same({ one = { x = a }, two = { x = b } }, built.custom_ids)
+  end)
+
   it("omits default ports from the host header", function()
     for _, case in ipairs({ { "http", 80, "orders.local" }, { "https", 443, "orders.local" }, { "https", 80, "orders.local:80" } }) do
       local built = snapshot.build({

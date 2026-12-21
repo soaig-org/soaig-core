@@ -12,12 +12,17 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
 
+# HTTP client of the gateway, v0.18.0.
+FROM scratch AS http-client
+ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa099cd6de38fbef /
+
 FROM openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637 AS gateway
 # Security fixes published since the base image was built.
 RUN apk upgrade --no-cache
 RUN addgroup -g 65532 soaig \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
+COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=build /out/ /usr/local/bin/
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
 COPY dataplane /opt/soaig/dataplane

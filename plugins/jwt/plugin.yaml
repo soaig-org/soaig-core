@@ -1,0 +1,8 @@
+name: jwt
+version: 0.1.0
+summary: Identifies the consumer from a signed token, such as those of an OpenID Connect provider.
+category: authentication
+priority: 1010
+phases: [access]
+scopes: [global, service, route]
+soaig: ">=0.1.0 <1.0.0"

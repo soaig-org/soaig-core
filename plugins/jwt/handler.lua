@@ -1,0 +1,263 @@
+--- Authenticates a consumer with a JSON Web Token.
+-- Only public key signatures are accepted: a gateway then holds nothing that
+-- could be used to forge a token.
+local cjson = require "cjson.safe"
+local decode_base64url = require("ngx.base64").decode_base64url
+local pkey = require "resty.openssl.pkey"
+local semaphore = require "ngx.semaphore"
+local soaig = require "soaig"
+
+local _M = { name = "jwt", version = "0.1.0", priority = 1010 }
+
+local KEYS_TTL = 600
+-- An unknown key identifier may be a new key, or an attempt to flood the issuer.
+local MIN_REFRESH_SECONDS = 30
+local FAILURE_TTL = 5
+local TIMEOUT_MS = 5000
+
+local RSA, EC, ED25519 = "rsaEncryption", "id-ecPublicKey", "ED25519"
+local ALGORITHMS = {
+  RS256 = { type = RSA, digest = "sha256" },
+  RS384 = { type = RSA, digest = "sha384" },
+  RS512 = { type = RSA, digest = "sha512" },
+  PS256 = { type = RSA, digest = "sha256", padding = pkey.PADDINGS.RSA_PKCS1_PSS_PADDING },
+  ES256 = { type = EC, digest = "sha256", size = 64, options = { ecdsa_use_raw = true } },
+  ES384 = { type = EC, digest = "sha384", size = 96, options = { ecdsa_use_raw = true } },
+  EdDSA = { type = ED25519 },
+}
+
+local function open_key(text, format)
+  local key, err = pkey.new(text, { format = format })
+  if not key then
+    return nil, err
+  end
+  return { key = key, type = key:get_key_type().sn }
+end
+
+-- key sets ------------------------------------------------------------------
+
+-- By address: { keys, expires, fetched, waiting }.
+local key_sets = {}
+
+local function parse_key_set(body)
+  local document = cjson.decode(body)
+  if type(document) ~= "table" or type(document.keys) ~= "table" then
+    return nil, "not a JSON Web Key Set"
+  end
+  local keys = {}
+  for _, jwk in ipairs(document.keys) do
+    -- Sets may hold encryption keys, or types that this version does not know.
+    if type(jwk) == "table" and jwk.kty ~= "oct" and (jwk.use == nil or jwk.use == "sig") then
+      local key = open_key(cjson.encode(jwk), "JWK")
+      if key then
+        key.id, key.algorithm = jwk.kid, jwk.alg
+        keys[#keys + 1] = key
+      end
+    end
+  end
+  return keys
+end
+
+local function fetch(set, uri)
+  local response, err = soaig.http.request(uri, { timeout = TIMEOUT_MS })
+  local keys
+  if response and response.status == 200 then
+    keys, err = parse_key_set(response.body)
+  elseif response then
+    err = "status " .. response.status
+  end
+  local now = ngx.now()
+  set.fetched = now
+  if keys then
+    set.keys, set.expires = keys, now + KEYS_TTL
+  else
+    -- Known keys stay in use while the issuer cannot be reached.
+    set.expires = now + FAILURE_TTL
+    soaig.log.error("jwt: cannot read ", uri, ": ", err)
+  end
+end
+
+--- Reads the key set again. Concurrent requests wait for the same answer.
+local function refresh(set, uri)
+  local waiting = set.waiting
+  if waiting then
+    waiting.count = waiting.count + 1
+    waiting.semaphore:wait(TIMEOUT_MS / 1000 * 2)
+    return
+  end
+  waiting = { count = 0, semaphore = semaphore.new() }
+  set.waiting = waiting
+  local ok, err = pcall(fetch, set, uri)
+  set.waiting = nil
+  if waiting.count > 0 then
+    waiting.semaphore:post(waiting.count)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local function key_set(uri)
+  local set = key_sets[uri]
+  if not set then
+    set = { expires = 0, fetched = 0 }
+    key_sets[uri] = set
+  end
+  if ngx.now() >= set.expires then
+    refresh(set, uri)
+  end
+  return set
+end
+
+local function find(keys, header, algorithm)
+  for _, key in ipairs(keys or {}) do
+    if key.type == algorithm.type
+      and (header.kid == nil or key.id == nil or key.id == header.kid)
+      and (key.algorithm == nil or key.algorithm == header.alg) then
+      return key
+    end
+  end
+end
+
+--- Returns the key of a token, or nil and whether the issuer is unreachable.
+local function key_of(conf, header, algorithm)
+  if conf.key then
+    return conf.key.type == algorithm.type and conf.key or nil
+  end
+  local set = key_set(conf.jwks_uri)
+  local key = find(set.keys, header, algorithm)
+  if not key and ngx.now() - set.fetched >= MIN_REFRESH_SECONDS then
+    refresh(set, conf.jwks_uri)
+    key = find(set.keys, header, algorithm)
+  end
+  return key, set.keys == nil
+end
+
+-- tokens --------------------------------------------------------------------
+
+local function decode(part)
+  local text = decode_base64url(part)
+  local value = text and cjson.decode(text)
+  return type(value) == "table" and value or nil
+end
+
+local function has_audience(claim, audiences)
+  for _, value in ipairs(type(claim) == "table" and claim or { claim }) do
+    if audiences[value] then
+      return true
+    end
+  end
+  return false
+end
+
+--- Returns why the claims are refused, or nil.
+local function check_claims(conf, claims)
+  local now = ngx.time()
+  if type(claims.exp) ~= "number" or now >= claims.exp + conf.leeway then
+    return "The token has expired."
+  end
+  if claims.nbf ~= nil and (type(claims.nbf) ~= "number" or now < claims.nbf - conf.leeway) then
+    return "The token is not valid yet."
+  end
+  if claims.iss ~= conf.issuer then
+    return "The issuer of the token is not accepted."
+  end
+  if conf.audiences and not has_audience(claims.aud, conf.audiences) then
+    return "The token is meant for another audience."
+  end
+end
+
+--- Returns the claims of a token, or nil, a message and a status.
+local function verify(conf, token)
+  local signed, encoded_signature = token:match("^([%w_-]+%.[%w_-]+)%.([%w_-]+)$")
+  if not signed then
+    return nil, "The token is malformed."
+  end
+  local encoded_header, encoded_claims = signed:match("^(.*)%.(.*)$")
+  local header, claims = decode(encoded_header), decode(encoded_claims)
+  local signature = decode_base64url(encoded_signature)
+  if not header or not claims or not signature then
+    return nil, "The token is malformed."
+  end
+
+  local algorithm = conf.algorithms[header.alg]
+  -- "crit" lists extensions that must be understood, and none is.
+  if not algorithm or header.crit ~= nil then
+    return nil, "The signature algorithm is not accepted."
+  end
+  local key, unreachable = key_of(conf, header, algorithm)
+  if unreachable then
+    return nil, "The keys of the issuer cannot be read.", 503
+  end
+  if not key or (algorithm.size and #signature ~= algorithm.size)
+    or not key.key:verify(signature, signed, algorithm.digest, algorithm.padding, algorithm.options) then
+    return nil, "The signature is not valid."
+  end
+
+  local refusal = check_claims(conf, claims)
+  if refusal then
+    return nil, refusal
+  end
+  return claims
+end
+
+-- phases --------------------------------------------------------------------
+
+function _M.prepare(config)
+  local prepared = {
+    issuer = config.issuer,
+    jwks_uri = config.jwks_uri,
+    algorithms = {},
+    consumer_claim = config.consumer_claim,
+    consumer_required = config.consumer_required,
+    leeway = config.leeway,
+    hide_credentials = config.hide_credentials,
+  }
+  for _, name in ipairs(config.algorithms) do
+    prepared.algorithms[name] = ALGORITHMS[name]
+  end
+  if config.audiences then
+    prepared.audiences = {}
+    for _, audience in ipairs(config.audiences) do
+      prepared.audiences[audience] = true
+    end
+  end
+  if config.public_key then
+    local key, err = open_key(config.public_key, "PEM")
+    if not key then
+      return nil, "invalid public_key: " .. err
+    end
+    prepared.key = key
+  end
+  return prepared
+end
+
+local function reject(message, details)
+  return soaig.response.error(401, "unauthorized", message, { ["WWW-Authenticate"] = 'Bearer realm="soaig"' .. (details or "") })
+end
+
+function _M.access(conf)
+  local token = (soaig.request.header("authorization") or ""):match("^[Bb]earer +(%S+)$")
+  if not token then
+    return reject("A token is required.")
+  end
+  local claims, message, status = verify(conf, token)
+  if status then
+    return soaig.response.error(status, "unavailable", message)
+  end
+  if not claims then
+    return reject(message, ', error="invalid_token"')
+  end
+
+  local consumer = soaig.consumer.find(claims[conf.consumer_claim])
+  if consumer then
+    soaig.consumer.authenticate(consumer.id, { name = "jwt" })
+  elseif conf.consumer_required then
+    return soaig.response.error(403, "forbidden", "This token does not belong to a known consumer.")
+  end
+  if conf.hide_credentials then
+    soaig.request.clear_header("authorization")
+  end
+end
+
+return _M

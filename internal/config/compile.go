@@ -189,7 +189,15 @@ func (c *compiler) add(s *Snapshot, e Entity) {
 		}
 		s.Routes = append(s.Routes, SnapshotRoute{ID: e.ID, Workspace: e.Workspace, RouteSpec: spec})
 	case KindConsumer:
-		s.Consumers[e.ID] = SnapshotConsumer{ID: e.ID, Workspace: e.Workspace, ConsumerSpec: decode[ConsumerSpec](c, e)}
+		spec := decode[ConsumerSpec](c, e)
+		if spec.CustomID != "" {
+			scope := e.Workspace + "/custom_id/" + spec.CustomID
+			if other, exists := c.seen[scope]; exists {
+				c.fail(e, "custom_id", "%s already has this identifier", other.ref())
+			}
+			c.seen[scope] = e
+		}
+		s.Consumers[e.ID] = SnapshotConsumer{ID: e.ID, Workspace: e.Workspace, ConsumerSpec: spec}
 	case KindKey:
 		c.addKey(s, e)
 	case KindPlugin:

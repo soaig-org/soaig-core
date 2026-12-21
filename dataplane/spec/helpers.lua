@@ -77,15 +77,22 @@ end
 --- A request with the context that the access phase prepares.
 function _M.context(options)
   local request = _M.request(options)
-  local consumers = {}
+  local consumers, custom_ids = {}, {}
   for _, consumer in ipairs(options and options.consumers or {}) do
     consumers[consumer.id] = consumer
+    if consumer.custom_id then
+      custom_ids[consumer.custom_id] = consumer
+    end
   end
   request.ctx.soaig = {
     path = options and options.path or "/",
     route = { id = "r1", name = "orders", workspace = "default" },
     service = { id = "s1", name = "orders", workspace = "default" },
-    snapshot = { consumers = consumers, credentials = options and options.credentials or {} },
+    snapshot = {
+      consumers = consumers,
+      custom_ids = { default = custom_ids },
+      credentials = options and options.credentials or {},
+    },
     consumer = options and options.consumer,
   }
   return request

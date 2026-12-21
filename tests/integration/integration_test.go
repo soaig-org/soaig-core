@@ -7,6 +7,11 @@ package integration
 import (
 	"bufio"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -446,6 +451,73 @@ plugins:
 	}
 	if response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Content-Type") != "" {
 		t.Errorf("%v", response.Header)
+	}
+}
+
+// serve starts a server that the gateway can call, and returns its address.
+func serve(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "http://" + net.JoinHostPort(host, port)
+}
+
+func TestTokens(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := base64.RawURLEncoding.EncodeToString
+	issuer := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"keys":[{"kty":"RSA","kid":"k1","use":"sig","n":%q,"e":"AQAB"}]}`, encode(key.N.Bytes()))
+	})
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes: [{name: all, service: echo, hosts: [HOST]}]
+consumers: [{name: app, custom_id: user-1, groups: [partners]}]
+plugins:
+  - {name: jwt, plugin: jwt, config: {issuer: test, audiences: [api], jwks_uri: "`+issuer+`/keys"}}
+  - {name: acl, plugin: acl, config: {allow: [partners]}}
+`)
+	bearer := func(subject string, expires time.Time) string {
+		signed := encode([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." +
+			encode(fmt.Appendf(nil, `{"iss":"test","aud":"api","sub":%q,"exp":%d}`, subject, expires.Unix()))
+		digest := sha256.Sum256([]byte(signed))
+		signature, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "Bearer " + signed + "." + encode(signature)
+	}
+	later := time.Now().Add(time.Hour)
+	for token, want := range map[string]int{
+		"":                             401,
+		"Bearer a.b.c":                 401,
+		bearer("user-1", later):        200,
+		bearer("user-1", later) + "AA": 401,
+		bearer("user-2", later):        403,
+		bearer("user-1", time.Now().Add(-time.Hour)): 401,
+	} {
+		response, body := send(t, host, "GET", "/", "", map[string]string{"Authorization": token})
+		if response.StatusCode != want {
+			t.Errorf("%.20s: got %d, want %d: %s", token, response.StatusCode, want, body)
+		}
+		if want == 200 && decode(t, body).Headers["x-consumer-name"] != "app" {
+			t.Errorf("%s", body)
+		}
 	}
 }
 

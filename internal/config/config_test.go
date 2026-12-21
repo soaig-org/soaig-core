@@ -134,7 +134,7 @@ func TestCompileReportsEveryProblem(t *testing.T) {
 	d := parse(t, `
 services: [{name: s, host: a.b, upstream: none, path: /a//b}]
 routes: [{name: r, service: none, paths: [/a/../b]}]
-consumers: [{name: c}]
+consumers: [{name: c}, {name: d, custom_id: x}, {name: e, custom_id: x}]
 keys:
   - {name: k1, consumer: none, sha256: "`+hash1+`"}
   - {name: k2, consumer: c, sha256: "`+hash1+`"}
@@ -152,6 +152,7 @@ plugins:
 		`key/k1: consumer: consumer "none" does not exist`,
 		"key/k2: sha256: this key is already in use",
 		"plugin/b: plugin/a already runs plugin prometheus in the same scope",
+		"consumer/e: custom_id: consumer/d already has this identifier",
 		"consumer/c: this name is already used",
 	} {
 		if !strings.Contains(got, want) {
@@ -370,7 +371,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 10 || infos[0].Name != "acl" {
+	if len(infos) != 11 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

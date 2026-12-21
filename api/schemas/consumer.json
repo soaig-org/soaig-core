@@ -17,7 +17,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
-      "description": "Identifier of the consumer in your own systems."
+      "description": "Identifier of the consumer in your own systems, unique in the workspace. The jwt plugin finds consumers by it."
     },
     "groups": {
       "type": "array",

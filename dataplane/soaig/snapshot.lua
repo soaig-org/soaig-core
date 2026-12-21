@@ -129,11 +129,20 @@ function _M.build(document)
     return nil, err
   end
 
+  local custom_ids = {}
+  for _, consumer in pairs(document.consumers or {}) do
+    if consumer.custom_id then
+      custom_ids[consumer.workspace] = custom_ids[consumer.workspace] or {}
+      custom_ids[consumer.workspace][consumer.custom_id] = consumer
+    end
+  end
+
   return {
     version = document.version,
     routes = routes,
     router = router.new(routes),
     consumers = document.consumers or {},
+    custom_ids = custom_ids,
     credentials = document.credentials or {},
     global_plan = global_plan,
   }

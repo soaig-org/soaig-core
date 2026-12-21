@@ -2,6 +2,7 @@
 -- Its functions follow semantic versioning: a breaking change bumps the major
 -- number of `soaig.version`.
 local cjson = require "cjson.safe"
+local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
 local resty_sha256 = require "resty.sha256"
@@ -18,6 +19,8 @@ local soaig = {
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
   log = {},
   crypto = {},
+  -- Calls to other services, see soaig.http.
+  http = { request = http.request },
 }
 
 local function context()
@@ -203,6 +206,13 @@ function soaig.consumer.in_group(name)
     end
   end
   return false
+end
+
+--- Finds a consumer of the workspace by its custom_id.
+function soaig.consumer.find(custom_id)
+  local ctx = context()
+  local consumers = ctx.snapshot.custom_ids[ctx.route.workspace]
+  return consumers and custom_id ~= nil and public(consumers[custom_id]) or nil
 end
 
 --- Attaches a consumer to the request. Later plugins and the upstream see it.
