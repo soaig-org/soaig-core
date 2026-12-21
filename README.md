@@ -112,7 +112,7 @@ Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl ce
 | `api/` | OpenAPI, JSON Schemas, protobuf |
 | `bench/` | Throughput compared with Kong |
 
-To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
+To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). For questions and ideas, join [Discord](https://discord.gg/WNWESv4jex). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
 
 ## License
 
