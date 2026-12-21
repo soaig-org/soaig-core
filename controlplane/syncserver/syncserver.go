@@ -13,19 +13,18 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
-	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
 const (
 	defaultRetryListen = 2 * time.Second
 	// Catches a publication whose notification was lost.
-	refreshPeriod = 30 * time.Second
+	defaultRefreshPeriod = 30 * time.Second
+	// How long the name of a pod that left stays in the list of data planes.
+	ephemeralRetention = time.Hour
 )
 
 type stream = grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage]
@@ -35,31 +34,40 @@ type Store interface {
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	Listen(ctx context.Context, notify func()) error
 	SaveDataPlane(context.Context, store.DataPlane) error
+	ForgetEphemeral(ctx context.Context, silence time.Duration) error
 }
 
 // Server implements the ConfigSync service.
 type Server struct {
 	syncpb.UnimplementedConfigSyncServer
 	store  Store
+	pods   PodVerifier
 	logger *slog.Logger
 	// retryListen is the shortest delay before listening to the database again.
 	retryListen time.Duration
+	// refreshPeriod is the delay between two readings of the latest snapshot.
+	refreshPeriod time.Duration
 
 	mu      sync.Mutex
 	latest  *syncpb.Snapshot
 	changed chan struct{} // closed when latest is replaced
 }
 
-// New returns a server. Run must be started for it to follow publications.
-func New(s Store, logger *slog.Logger) *Server {
-	return &Server{store: s, logger: logger, retryListen: defaultRetryListen, changed: make(chan struct{})}
+// New returns a server. Run must be started for it to follow publications. Without
+// pods, every data plane needs a certificate.
+func New(s Store, pods PodVerifier, logger *slog.Logger) *Server {
+	return &Server{
+		store: s, pods: pods, logger: logger,
+		retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
+		changed: make(chan struct{}),
+	}
 }
 
 // Run follows publications until ctx ends.
 func (s *Server) Run(ctx context.Context) {
 	wake := make(chan struct{}, 1)
 	go s.listen(ctx, wake)
-	ticker := time.NewTicker(refreshPeriod)
+	ticker := time.NewTicker(s.refreshPeriod)
 	defer ticker.Stop()
 	for {
 		if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
@@ -70,7 +78,15 @@ func (s *Server) Run(ctx context.Context) {
 			return
 		case <-wake:
 		case <-ticker.C:
+			s.forget(ctx)
 		}
+	}
+}
+
+// forget removes the pods that left. Every instance does it, which is harmless.
+func (s *Server) forget(ctx context.Context) {
+	if err := s.store.ForgetEphemeral(ctx, ephemeralRetention); err != nil && ctx.Err() == nil {
+		s.logger.Error("cannot forget the data planes that left", "error", err)
 	}
 }
 
@@ -123,27 +139,9 @@ func (s *Server) current() (*syncpb.Snapshot, <-chan struct{}) {
 	return s.latest, s.changed
 }
 
-// identity is the common name of the verified client certificate.
-func identity(ctx context.Context) (string, error) {
-	refused := status.Error(codes.Unauthenticated, "a client certificate with a valid name is required")
-	p, ok := peer.FromContext(ctx)
-	if !ok {
-		return "", refused
-	}
-	info, ok := p.AuthInfo.(credentials.TLSInfo)
-	if !ok || len(info.State.VerifiedChains) == 0 {
-		return "", refused
-	}
-	name := info.State.VerifiedChains[0][0].Subject.CommonName
-	if !config.ValidName(name) {
-		return "", refused
-	}
-	return name, nil
-}
-
 // Connect serves one data plane.
 func (s *Server) Connect(stream stream) error {
-	name, err := identity(stream.Context())
+	node, err := s.identify(stream.Context())
 	if err != nil {
 		return err
 	}
@@ -155,7 +153,7 @@ func (s *Server) Connect(stream stream) error {
 	if hello == nil {
 		return status.Error(codes.InvalidArgument, "the first message must be hello")
 	}
-	logger := s.logger.With("data_plane", name)
+	logger := s.logger.With("data_plane", node.Name)
 	logger.Info("data plane connected", "agent_version", hello.GetAgentVersion(), "snapshot", hello.GetSnapshotVersion())
 	defer logger.Info("data plane disconnected")
 	// The agent waits for this answer. Without it, one that already has the last
@@ -165,7 +163,7 @@ func (s *Server) Connect(stream stream) error {
 	}
 
 	received := make(chan error, 1)
-	node := store.DataPlane{Name: name, AgentVersion: hello.GetAgentVersion(), SnapshotVersion: hello.GetSnapshotVersion()}
+	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, hello.GetSnapshotVersion(), received)
 }

@@ -3,23 +3,30 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"github.com/soaig-org/soaig-core/controlplane/app"
+	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 	"github.com/soaig-org/soaig-core/internal/testdb"
+	"github.com/soaig-org/soaig-core/internal/testkube"
 )
 
 const token = "test-token-test-token-test-token"
@@ -31,14 +38,17 @@ func environment(values map[string]string) func(string) string {
 }
 
 func TestConfigFromEnv(t *testing.T) {
-	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls"}
-	if err != nil || c != want {
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
+		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls",
+		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir}
+	if err != nil || !reflect.DeepEqual(c, want) {
 		t.Errorf("%+v, %v", c, err)
 	}
 	for _, values := range []map[string]string{
 		{"SOAIG_ADMIN_TOKEN": token},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": "short"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
 	} {
 		if _, err := app.ConfigFromEnv(environment(values)); err == nil {
 			t.Errorf("%v is accepted", values)
@@ -124,6 +134,71 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// The agent of a pod and the control plane, with a cluster that is not a real one.
+func TestPodsNeedNoCertificate(t *testing.T) {
+	dir := certificates(t)
+	cluster := testkube.New(t)
+	cluster.Review("pod", `{"authenticated":true,"audiences":["soaig-control-plane"],"user":{
+		"username":"system:serviceaccount:soaig:gateway","extra":{"authentication.kubernetes.io/pod-name":["gateway-x"]}}}`)
+	config := app.Config{
+		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(dir, "control-plane"),
+		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0",
+		ServiceAccounts: []string{"soaig:gateway"}, KubernetesAPI: cluster.Server, AccountDir: cluster.AccountDir,
+	}
+	addresses := make(chan net.Addr, 2)
+	go func() {
+		_ = app.Run(t.Context(), config, logger, func(admin, sync net.Addr) { addresses <- admin; addresses <- sync })
+	}()
+	<-addresses
+	sync := (<-addresses).String()
+
+	anonymous, err := pki.AnonymousTLS(filepath.Join(dir, "node"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := pki.ClientTLS(filepath.Join(dir, "node"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		tls   *tls.Config
+		token string
+		want  codes.Code
+	}{
+		"a pod":                       {anonymous, "pod", codes.OK},
+		"a gateway outside":           {node, "", codes.OK},
+		"a token nobody knows":        {anonymous, "stranger", codes.Unauthenticated},
+		"no certificate and no token": {anonymous, "", codes.Unauthenticated},
+	} {
+		if err := firstSnapshot(t, sync, test.tls, test.token); status.Code(err) != test.want {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+// firstSnapshot connects like an agent and waits for the configuration.
+func firstSnapshot(t *testing.T, address string, tlsConfig *tls.Config, podToken string) error {
+	t.Helper()
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if podToken != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+podToken)
+	}
+	stream, err := syncpb.NewConfigSyncClient(conn).Connect(ctx)
+	if err != nil {
+		return err
+	}
+	// The answer to a refused connection comes with Recv.
+	_ = stream.Send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Hello{Hello: &syncpb.Hello{}}})
+	_, err = stream.Recv()
+	return err
+}
+
 func TestRunRefusesBadSettings(t *testing.T) {
 	dir := filepath.Join(certificates(t), "control-plane")
 	valid := app.Config{DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: dir, AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0"}
@@ -147,6 +222,7 @@ func TestRunRefusesBadSettings(t *testing.T) {
 		"database":     func(c *app.Config) { c.DatabaseURL = "postgres://a:b@127.0.0.1:1/c" },
 		"admin listen": func(c *app.Config) { c.AdminListen = "nowhere:x" },
 		"sync listen":  func(c *app.Config) { c.SyncListen = "nowhere:x" },
+		"pod account":  func(c *app.Config) { c.ServiceAccounts = []string{"a:b"}; c.AccountDir = broken },
 		"plugins":      func(c *app.Config) { c.PluginsDir = broken },
 	} {
 		config := valid
