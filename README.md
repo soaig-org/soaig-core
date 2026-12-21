@@ -66,6 +66,15 @@ curl -X POST http://localhost:8001/v1/workspaces/default/services \
 
 Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigctl apply soaig.yaml`.
 
+Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what:
+
+```bash
+curl -X POST http://localhost:8001/v1/users \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"name": "ada", "password": "change me at once", "roles": {"default": "editor"}}'
+curl "http://localhost:8001/v1/audit?workspace=default" -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN"
+```
+
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
 ## How it works
@@ -92,7 +101,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | REST API, workspaces, declarative files, state of the gateways | Users and roles, audit log, portal |
+| Administration | REST API, workspaces, declarative files, state of the gateways, users with a role by workspace, audit log | Portal, single sign-on |
 
 ## Settings
 
@@ -118,7 +127,7 @@ Control plane:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
-| `SOAIG_ADMIN_TOKEN` | required | Administrator token, 32 characters or more |
+| `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 

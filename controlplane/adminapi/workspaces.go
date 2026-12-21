@@ -7,17 +7,22 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
+
+func noWorkspace(name string) *apiError {
+	return notFound(fmt.Sprintf("The workspace %q does not exist.", name))
+}
 
 // requireWorkspace names the missing workspace, which is not the object that the
 // URL designates.
 func (s *server) requireWorkspace(ctx context.Context, name string) error {
 	_, err := s.Store.Workspace(ctx, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return notFound(fmt.Sprintf("The workspace %q does not exist.", name))
+		return noWorkspace(name)
 	}
 	return err
 }
@@ -27,7 +32,9 @@ func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	reply(w, http.StatusOK, map[string]any{"items": workspaces})
+	c := callerOf(r)
+	readable := slices.DeleteFunc(workspaces, func(workspace store.Workspace) bool { return c.In(workspace.Name) == "" })
+	reply(w, http.StatusOK, map[string]any{"items": readable})
 	return nil
 }
 
