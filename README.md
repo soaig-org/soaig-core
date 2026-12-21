@@ -53,6 +53,12 @@ curl http://localhost:8000/httpbin/get # in another terminal
 
 `soaigctl`, for Linux, macOS and Windows, is attached to each [release](https://github.com/soaig-org/soaig-core/releases).
 
+## Update
+
+Start the images of the new version, the control plane first. It updates the schema of the database by itself when it starts, in one transaction: if that fails, nothing changes and it does not start. Several instances can start together, and the gateways keep serving meanwhile.
+
+Save the database before, for example with `pg_dump`: going back to an older version is not supported once the schema has changed.
+
 ## Change the configuration
 
 Through the [Admin API](api/openapi.yaml):
