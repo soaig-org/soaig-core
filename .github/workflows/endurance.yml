@@ -1,0 +1,31 @@
+# Loads the stack for an hour every night, while its configuration changes.
+name: Endurance
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Duration of the load
+        default: "3600"
+
+permissions: {}
+
+jobs:
+  endurance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load
+        run: ./start.sh test endurance "$SECONDS_OF_LOAD"
+        env:
+          SECONDS_OF_LOAD: ${{ inputs.seconds || '3600' }}
+      - name: Logs of the stack
+        if: failure()
+        run: docker compose --env-file deploy/dev/.env -f deploy/docker-compose.dev.yml logs --tail 200

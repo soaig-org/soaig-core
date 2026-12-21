@@ -100,7 +100,7 @@ Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl ce
 
 ## Work on Soaig
 
-`./start.sh` mounts the sources: a change to a Lua or Go file is applied within seconds. `./start.sh test` runs the linter, the unit tests with their 95% coverage, the integration tests, and the tests that break parts of the stack.
+`./start.sh` mounts the sources: a change to a Lua or Go file is applied within seconds. `./start.sh test` runs the linter, the unit tests with their 95% coverage, the integration tests, and the tests that break parts of the stack. `./start.sh test endurance` loads it while its configuration changes, as CI does for an hour every night.
 
 | Folder | Content |
 | --- | --- |

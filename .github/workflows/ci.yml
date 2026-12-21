@@ -103,6 +103,14 @@ jobs:
           docker build -f docker/control-plane.Dockerfile -t "$SOAIG_CONTROL_PLANE_IMAGE" .
       - name: Integration tests on the production images
         run: ./start.sh test images
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build for arm64
+        run: |
+          docker buildx build --platform linux/arm64 -f docker/gateway.Dockerfile .
+          docker buildx build --platform linux/arm64 -f docker/control-plane.Dockerfile .
       - name: Known vulnerabilities, gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

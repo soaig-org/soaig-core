@@ -18,6 +18,7 @@ services:
       - "127.0.0.1:${SOAIG_HTTPS_PORT:-8443}:8443"
       - "127.0.0.1:${SOAIG_STATUS_PORT:-8100}:8100"
     environment:
+      SOAIG_ACCESS_LOG: "${SOAIG_ACCESS_LOG:-on}"
       SOAIG_CONTROL_PLANE: control-plane:8005
       SOAIG_TLS_CERTIFICATE: /etc/soaig/tls/tls.crt
       SOAIG_TLS_KEY: /etc/soaig/tls/tls.key

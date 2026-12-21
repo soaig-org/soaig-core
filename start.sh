@@ -12,6 +12,7 @@ Usage: ./start.sh [command]
   --standalone         start the gateway alone, on examples/orders.yaml
   logs [container]     follow the logs
   test [part]          run every test, or a part: lua, go, stack or images
+  test endurance [s]   load the stack for that many seconds, 120 by default
   stop                 stop everything and keep the data
   reset                stop everything and delete the data
 EOF
@@ -143,6 +144,16 @@ test_stack() {
   . tests/resilience.sh
 }
 
+test_endurance() {
+  say "== Endurance"
+  ENDURANCE_SECONDS=${1:-120}
+  # One line for each request would fill the disk.
+  export SOAIG_ACCESS_LOG=off
+  start gateway control-plane postgres valkey echo
+  # shellcheck source=tests/endurance.sh
+  . tests/endurance.sh
+}
+
 # Tests the images named by SOAIG_GATEWAY_IMAGE and SOAIG_CONTROL_PLANE_IMAGE.
 test_images() {
   say "== Production images"
@@ -187,6 +198,7 @@ case ${1:-} in
       go) test_go ;;
       stack) test_stack ;;
       images) test_images ;;
+      endurance) test_endurance "${3:-}" ;;
       *) usage >&2; exit 2 ;;
     esac
     say "Tests passed."
