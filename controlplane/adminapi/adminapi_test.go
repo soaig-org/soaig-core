@@ -1,6 +1,7 @@
 package adminapi_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,13 @@ const token = "test-token-test-token-test-token"
 type client struct {
 	t       *testing.T
 	handler http.Handler
+	// bearer is the token to send, the one of the administrator when empty.
+	bearer string
+}
+
+func (c client) as(bearer string) client {
+	c.bearer = bearer
+	return c
 }
 
 func handler(t *testing.T, s adminapi.Store, now func() time.Time) http.Handler {
@@ -48,14 +56,14 @@ func newClient(t *testing.T) (client, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	return client{t, handler(t, s, nil)}, s
+	return client{t: t, handler: handler(t, s, nil)}, s
 }
 
 // do checks the status and returns the decoded answer.
 func (c client) do(method, path, body string, status int) map[string]any {
 	c.t.Helper()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
-	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Authorization", "Bearer "+cmp.Or(c.bearer, token))
 	response := httptest.NewRecorder()
 	c.handler.ServeHTTP(response, request)
 	if response.Code != status {
@@ -85,7 +93,7 @@ func names(document map[string]any) []string {
 }
 
 func TestAuthentication(t *testing.T) {
-	h := handler(t, nil, nil)
+	h := handler(t, fakeStore{}, nil)
 	for _, header := range []string{"", "Bearer", "Bearer wrong", "Basic " + token, token} {
 		request := httptest.NewRequest("GET", "/v1/plugins", nil)
 		request.Header.Set("Authorization", header)
@@ -243,7 +251,7 @@ func TestLargeBodies(t *testing.T) {
 }
 
 func TestPlugins(t *testing.T) {
-	c := client{t, handler(t, nil, nil)}
+	c := client{t: t, handler: handler(t, nil, nil)}
 	if got := names(c.do("GET", "/v1/plugins", "", http.StatusOK)); !slices.Contains(got, "key-auth") {
 		t.Errorf("got %v", got)
 	}
@@ -270,6 +278,10 @@ func (f fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	return store.Snapshot{Version: 5}, f.snapshotError
 }
 
+func (f fakeStore) Authenticate(context.Context, string) (store.Caller, error) {
+	return store.Caller{}, store.ErrNotFound
+}
+
 func (f fakeStore) Ping(context.Context) error { return nil }
 
 func (f fakeStore) Workspace(context.Context, string) (store.Workspace, error) {
@@ -282,7 +294,7 @@ func (f fakeStore) List(context.Context, string, config.Kind, string, int) ([]co
 
 func TestDataPlanes(t *testing.T) {
 	clock := func() time.Time { return now }
-	c := client{t, handler(t, fakeStore{}, clock)}
+	c := client{t: t, handler: handler(t, fakeStore{}, clock)}
 	states := map[string]any{}
 	for _, item := range c.do("GET", "/v1/data-planes", "", http.StatusOK)["items"].([]any) {
 		node := item.(map[string]any)
@@ -295,9 +307,9 @@ func TestDataPlanes(t *testing.T) {
 	}
 	broken := errors.New("broken")
 	for _, s := range []fakeStore{{nodesError: broken}, {snapshotError: broken}} {
-		client{t, handler(t, s, clock)}.do("GET", "/v1/data-planes", "", http.StatusInternalServerError)
+		client{t: t, handler: handler(t, s, clock)}.do("GET", "/v1/data-planes", "", http.StatusInternalServerError)
 	}
-	c = client{t, handler(t, fakeStore{snapshotError: broken, listError: broken}, clock)}
+	c = client{t: t, handler: handler(t, fakeStore{snapshotError: broken, listError: broken}, clock)}
 	c.do("GET", "/v1/snapshot", "", http.StatusInternalServerError)
 	c.do("GET", "/v1/workspaces/default/keys", "", http.StatusInternalServerError)
 }

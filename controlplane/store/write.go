@@ -26,6 +26,9 @@ func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entit
 		if err := saveChanges(ctx, tx, changes); err != nil {
 			return err
 		}
+		if err := recordChanges(ctx, tx, entities, changes); err != nil {
+			return err
+		}
 		snapshot, err := compile(ctx, tx, config.ApplyChanges(entities, changes))
 		if err != nil {
 			return err

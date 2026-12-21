@@ -366,6 +366,20 @@ func TestLostDatabase(t *testing.T) {
 		"Listen":          func() error { return s.Listen(ctx, func() {}) },
 		"SaveDataPlane":   func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
 		"DataPlanes":      func() error { _, err := s.DataPlanes(ctx); return err },
+		"Users":           func() error { _, err := s.Users(ctx, "", 1); return err },
+		"User":            func() error { _, err := s.User(ctx, "x"); return err },
+		"PasswordHash":    func() error { _, err := s.PasswordHash(ctx, "x"); return err },
+		"CreateUser":      func() error { _, err := s.CreateUser(ctx, "x", store.Rights{}, ""); return err },
+		"UpdateUser":      func() error { _, err := s.UpdateUser(ctx, "x", store.Rights{}, ""); return err },
+		"ChangePassword":  func() error { return s.ChangePassword(ctx, "x", "", "") },
+		"DeleteUser":      func() error { return s.DeleteUser(ctx, "x") },
+		"Authenticate":    func() error { _, err := s.Authenticate(ctx, "x"); return err },
+		"OpenSession":     func() error { return s.OpenSession(ctx, "x", "h", time.Now()) },
+		"CloseSession":    func() error { return s.CloseSession(ctx, "h") },
+		"Tokens":          func() error { _, err := s.Tokens(ctx, "x"); return err },
+		"CreateToken":     func() error { _, err := s.CreateToken(ctx, "x", "t", "h", time.Now()); return err },
+		"DeleteToken":     func() error { return s.DeleteToken(ctx, "x", "t") },
+		"Audit":           func() error { _, err := s.Audit(ctx, store.AuditFilter{Limit: 1}); return err },
 	}
 	for name, call := range calls {
 		if err := call(); err == nil || errors.Is(err, store.ErrNotFound) {
@@ -405,6 +419,7 @@ func TestWritesAreAtomic(t *testing.T) {
 		"reading the entities": "ALTER TABLE entities RENAME COLUMN spec TO other",
 		"saving an entity":     "ALTER TABLE entities ADD CHECK (name <> 's')",
 		"taking a version":     "DROP SEQUENCE snapshot_version CASCADE",
+		"recording the change": "DROP TABLE audit_log",
 		"publishing":           "ALTER TABLE snapshots ADD CHECK (version < 2)",
 	} {
 		url := testdb.New(t)

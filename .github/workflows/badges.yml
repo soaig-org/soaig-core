@@ -1,0 +1,52 @@
+name: Badges
+
+# Apart from the CI, which must not be able to write in the repository.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Without it, a failure before a pipe is ignored.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: badges
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # only for the "badges" branch, "main" is protected
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Measure Go
+        run: sh tests/go.sh | tee "$RUNNER_TEMP/go.txt"
+        env:
+          SOAIG_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
+      - name: Measure Lua
+        run: ./start.sh test lua | tee "$RUNNER_TEMP/lua.txt"
+      - name: Publish
+        run: |
+          tools/publish-coverage.sh Go "$(sed -n 's/^coverage: \(.*\)%$/\1/p' "$RUNNER_TEMP/go.txt")"
+          tools/publish-coverage.sh Lua "$(sed -n 's/^Total .* \([0-9.]*\)%$/\1/p' "$RUNNER_TEMP/lua.txt")"
+        env:
+          GH_TOKEN: ${{ github.token }}

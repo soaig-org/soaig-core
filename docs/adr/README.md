@@ -11,3 +11,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0005](0005-plugin-contract.md) | Give plugins a small, versioned SDK |
 | [0006](0006-certificates-in-files.md) | Read public certificates from files, not from the control plane |
 | [0007](0007-pods-identified-by-kubernetes.md) | Let Kubernetes identify the gateways that run in it |
+| [0008](0008-users-and-roles.md) | Give people an account, a role by workspace, and keep a trace |

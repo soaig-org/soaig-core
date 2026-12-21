@@ -1,0 +1,81 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Token opens the Admin API to a script, with the rights of its user.
+type Token struct {
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Caller is the user behind a session or a token.
+type Caller struct {
+	Name string
+	Rights
+	ExpiresAt time.Time
+	// Session tells a session from a named token.
+	Session bool
+}
+
+// Authenticate finds the user of a session or a token that has not expired.
+func (s *Store) Authenticate(ctx context.Context, hash string) (Caller, error) {
+	var c Caller
+	err := s.pool.QueryRow(ctx, `SELECT users.name, administrator, roles, expires_at, tokens.name IS NULL
+		FROM tokens JOIN users ON users.name = user_name WHERE hash = $1 AND expires_at > now()`, hash).
+		Scan(&c.Name, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session)
+	return one(c, err)
+}
+
+// OpenSession starts a session, and forgets what has expired.
+func (s *Store) OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error {
+	batch := &pgx.Batch{}
+	batch.Queue("DELETE FROM tokens WHERE expires_at <= now()")
+	batch.Queue("UPDATE users SET last_seen_at = now() WHERE name = $1", user)
+	batch.Queue("INSERT INTO tokens (hash, user_name, expires_at) VALUES ($1, $2, $3)", hash, user, expiresAt)
+	return s.pool.SendBatch(ctx, batch).Close()
+}
+
+// CloseSession ends a session.
+func (s *Store) CloseSession(ctx context.Context, hash string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM tokens WHERE hash = $1", hash)
+	return err
+}
+
+// Tokens lists the tokens of a user by name, without the sessions.
+func (s *Store) Tokens(ctx context.Context, user string) ([]Token, error) {
+	rows, err := s.pool.Query(ctx, `SELECT name, created_at, expires_at FROM tokens
+		WHERE user_name = $1 AND name IS NOT NULL ORDER BY name COLLATE "C"`, user)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Token])
+}
+
+// CreateToken adds a token to a user.
+func (s *Store) CreateToken(ctx context.Context, user, name, hash string, expiresAt time.Time) (Token, error) {
+	rows, err := s.pool.Query(ctx, `INSERT INTO tokens (hash, user_name, name, expires_at) VALUES ($1, $2, $3, $4)
+		RETURNING name, created_at, expires_at`, hash, user, name, expiresAt)
+	if err != nil {
+		return Token{}, err
+	}
+	token, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Token])
+	if sqlState(err) == uniqueViolation {
+		return Token{}, ErrConflict
+	}
+	return token, err
+}
+
+// DeleteToken revokes a token of a user.
+func (s *Store) DeleteToken(ctx context.Context, user, name string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM tokens WHERE user_name = $1 AND name = $2", user, name)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
