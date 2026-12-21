@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/fluent-bit.json",
+  "title": "fluent-bit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "url"
+  ],
+  "properties": {
+    "url": {
+      "description": "Address of the HTTP input of Fluent Bit, such as http://fluent-bit:9880/soaig. The path becomes the tag.",
+      "type": "string",
+      "pattern": "^https?://[^/\\s]+(/\\S*)?$"
+    },
+    "headers": {
+      "description": "Headers to send, such as Authorization.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+      },
+      "default": {}
+    },
+    "max_body_bytes": {
+      "description": "Longest part of each body to send, in bytes. The rest is cut. 0 sends no body.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 262144,
+      "default": 65536
+    },
+    "hide": {
+      "description": "Headers and query parameters whose value is hidden, in addition to the usual ones: Authorization, Proxy-Authorization, Cookie, Set-Cookie, X-API-Key, access_token, api_key, apikey and token.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": []
+    },
+    "batch_size": {
+      "description": "Largest number of entries sent together.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 200
+    },
+    "flush_interval": {
+      "description": "Seconds to wait for more entries before sending.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 1
+    }
+  }
+}
