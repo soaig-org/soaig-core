@@ -38,7 +38,7 @@ prepare() {
   docker compose version > /dev/null 2>&1 || die "Docker Compose v2 is required."
 
   # Local secrets, never committed.
-  mkdir -p deploy/dev/state deploy/dev/tls/control-plane deploy/dev/tls/gateway-1
+  mkdir -p deploy/dev/certificates deploy/dev/state deploy/dev/tls/control-plane deploy/dev/tls/gateway-1
   uid=$(id -u)
   gid=$(id -g)
   if [ "$uid" = 0 ]; then
@@ -202,7 +202,7 @@ case ${1:-} in
     case $answer in
       y | Y | yes)
         compose --profile '*' down --volumes
-        rm -rf deploy/dev/.env deploy/dev/state deploy/dev/tls
+        rm -rf deploy/dev/.env deploy/dev/certificates deploy/dev/state deploy/dev/tls
         ;;
       *) say "Nothing was deleted." ;;
     esac

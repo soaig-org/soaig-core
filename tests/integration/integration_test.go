@@ -8,16 +8,23 @@ import (
 	"bufio"
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -558,6 +565,67 @@ plugins:
 		case <-time.After(10 * time.Second):
 			t.Fatalf("nothing received on %v", missing)
 		}
+	}
+}
+
+func TestCertificatesByHost(t *testing.T) {
+	folder := filepath.Join(os.Getenv("SOAIG_CERTIFICATES_DIR"), "test")
+	t.Cleanup(func() { _ = os.RemoveAll(folder) })
+	// write replaces the certificate.
+	write := func(serial int64) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		template := &x509.Certificate{
+			SerialNumber: big.NewInt(serial), DNSNames: []string{"api.test", "*.api.test"},
+			NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+		}
+		certificate, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		private, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, block := range map[string]*pem.Block{
+			"tls.crt": {Type: "CERTIFICATE", Bytes: certificate}, "tls.key": {Type: "PRIVATE KEY", Bytes: private},
+		} {
+			// The gateway runs as another user.
+			if err := os.WriteFile(filepath.Join(folder, name), pem.EncodeToMemory(block), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	serialOf := func(host string) int64 {
+		dialer := &tls.Dialer{Config: &tls.Config{ServerName: host, InsecureSkipVerify: true}}
+		conn, err := dialer.DialContext(t.Context(), "tcp", os.Getenv("SOAIG_HTTPS_ADDRESS"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		serial := conn.(*tls.Conn).ConnectionState().PeerCertificates[0].SerialNumber
+		if !serial.IsInt64() {
+			return 0
+		}
+		return serial.Int64()
+	}
+	for _, serial := range []int64{1, 2} {
+		write(serial)
+		deadline := time.Now().Add(20 * time.Second)
+		for serialOf("api.test") != serial || serialOf("www.api.test") != serial {
+			if time.Now().After(deadline) {
+				t.Fatalf("certificate %d is not used", serial)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	if got := serialOf("other.test"); got == 1 || got == 2 {
+		t.Errorf("another host got certificate %d", got)
 	}
 }
 

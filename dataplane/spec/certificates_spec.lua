@@ -1,0 +1,125 @@
+local pkey = require "resty.openssl.pkey"
+local x509 = require "resty.openssl.x509"
+local altname = require "resty.openssl.x509.altname"
+
+local function certificate(names)
+  local key = pkey.new({ type = "EC", curve = "prime256v1" })
+  local cert = x509.new()
+  cert:set_pubkey(key)
+  cert:set_not_before(ngx.time())
+  cert:set_not_after(ngx.time() + 3600)
+  local alt = altname.new()
+  for _, name in ipairs(names) do
+    alt:add("DNS", name)
+  end
+  cert:set_subject_alt_name(alt)
+  cert:sign(key)
+  return cert:to_PEM(), key:to_PEM("private")
+end
+
+describe("certificates", function()
+  local certificates, root, request, name, failure, calls
+
+  local function put(folder, cert, key)
+    os.execute("mkdir -p " .. root .. "/" .. folder)
+    for file, content in pairs({ ["tls.crt"] = cert, ["tls.key"] = key }) do
+      local handle = assert(io.open(root .. "/" .. folder .. "/" .. file, "w"))
+      handle:write(content)
+      handle:close()
+    end
+  end
+
+  local function chosen(host)
+    name, calls = host, {}
+    certificates.choose()
+    return calls.cert
+  end
+
+  setup(function()
+    local real = require "ngx.ssl"
+    package.loaded["ngx.ssl"] = {
+      parse_pem_cert = real.parse_pem_cert,
+      parse_pem_priv_key = real.parse_pem_priv_key,
+      server_name = function() return name end,
+      clear_certs = function() return not failure, failure end,
+      set_cert = function(value) calls.cert = value return true end,
+      set_priv_key = function(value) calls.key = value return true end,
+    }
+    certificates = helpers.fresh("soaig.certificates")
+    package.loaded["ngx.ssl"] = real
+  end)
+
+  before_each(function()
+    root = os.tmpname()
+    os.remove(root)
+    failure = nil
+    request = helpers.request()
+  end)
+  after_each(function()
+    os.execute("rm -r " .. root .. " 2>/dev/null")
+    certificates.scan(root)
+    helpers.reset()
+  end)
+
+  it("chooses by name, then by wildcard", function()
+    put("a", certificate({ "api.test", "*.api.test" }))
+    put("b", certificate({ "Other.test", "x.api.test" }))
+    certificates.init(root)
+    local a, b = chosen("api.test"), chosen("other.test")
+    assert.is_not_nil(a)
+    assert.is_not_nil(calls.key)
+    assert.is_not_nil(b)
+    assert.not_equal(a, b)
+    assert.equal(a, chosen("Y.api.test"))
+    assert.equal(b, chosen("x.api.test"))
+    for _, host in ipairs({ "a.b.api.test", "test", "unknown.test" }) do
+      assert.is_nil(chosen(host))
+    end
+    assert.is_nil(chosen(nil))
+  end)
+
+  it("follows changes, and keeps a good certificate", function()
+    certificates.init(nil)
+    certificates.init_worker(nil)
+    assert.is_nil(request.timer.callback)
+    put("a", certificate({ "api.test" }))
+    certificates.init_worker(root)
+    local tick = request.timer.callback
+    tick(true)
+    assert.is_nil(chosen("api.test"))
+    tick(false)
+    local first = chosen("api.test")
+    assert.is_not_nil(first)
+    tick(false)
+    assert.equal(first, chosen("api.test"))
+
+    local cert, key = certificate({ "api.test" })
+    put("a", cert, "broken")
+    tick(false)
+    assert.equal(first, chosen("api.test"))
+    put("a", "broken", key)
+    tick(false)
+    put("a", cert, (select(2, certificate({ "api.test" }))))
+    tick(false)
+    assert.matches("does not match", request.logs[#request.logs].message)
+    os.remove(root .. "/a/tls.key")
+    tick(false)
+    assert.matches("not read", request.logs[#request.logs].message)
+    assert.equal(first, chosen("api.test"))
+
+    put("a", cert, key)
+    tick(false)
+    assert.not_equal(first, chosen("api.test"))
+    os.execute("rm -r " .. root .. "/a")
+    tick(false)
+    assert.is_nil(chosen("api.test"))
+  end)
+
+  it("ends the handshake when the certificate cannot be used", function()
+    put("a", certificate({ "api.test" }))
+    certificates.init(root)
+    failure = "no memory"
+    chosen("api.test")
+    assert.equal(ngx.ERROR, request.exited)
+  end)
+end)

@@ -1,5 +1,6 @@
 --- Entry points called by nginx.conf, one per phase.
 local balancer = require "soaig.balancer"
+local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local dns = require "soaig.dns"
@@ -58,6 +59,7 @@ function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   dns.init()
   config.init()
+  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   node_status.init()
 end
 
@@ -66,6 +68,7 @@ function _M.init_worker()
   config.init_worker()
   metrics.init_worker()
   health.init_worker(config.current)
+  certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
 end
 
 --- Runs the plugins of a phase, in order.
@@ -209,5 +212,6 @@ function _M.log()
 end
 
 _M.balancer = balancer.run
+_M.certificate = certificates.choose
 
 return _M

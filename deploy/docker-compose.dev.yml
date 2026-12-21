@@ -15,14 +15,19 @@ services:
     image: soaig-gateway:dev
     ports:
       - "127.0.0.1:${SOAIG_GATEWAY_PORT:-8000}:8000"
+      - "127.0.0.1:${SOAIG_HTTPS_PORT:-8443}:8443"
       - "127.0.0.1:${SOAIG_STATUS_PORT:-8100}:8100"
     environment:
       SOAIG_CONTROL_PLANE: control-plane:8005
+      SOAIG_TLS_CERTIFICATE: /etc/soaig/tls/tls.crt
+      SOAIG_TLS_KEY: /etc/soaig/tls/tls.key
+      SOAIG_CERTIFICATES_DIR: /etc/soaig/certificates
       SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
     volumes:
       - ../dataplane:/opt/soaig/dataplane:ro
       - ../plugins:/opt/soaig/plugins:ro
       - ./dev/tls/gateway-1:/etc/soaig/tls:ro
+      - ./dev/certificates:/etc/soaig/certificates:ro
       - ./dev/state:/var/lib/soaig
     tmpfs: [/tmp]
 
@@ -131,8 +136,10 @@ services:
       SOAIG_ADMIN_TOKEN: "${SOAIG_ADMIN_TOKEN:?run ./start.sh}"
       SOAIG_GATEWAY_URL: http://gateway:8000
       SOAIG_STATUS_URL: http://gateway:8100
+      SOAIG_HTTPS_ADDRESS: gateway:8443
+      SOAIG_CERTIFICATES_DIR: /certificates
       GOFLAGS: -buildvcs=false
-    volumes: ["..:/src:ro", "go-cache:/root/.cache/go-build"]
+    volumes: ["..:/src:ro", "./dev/certificates:/certificates", "go-cache:/root/.cache/go-build"]
 
 volumes:
   postgres:

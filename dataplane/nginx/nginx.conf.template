@@ -7,6 +7,7 @@ pcre_jit on;
 
 env SOAIG_SNAPSHOT;
 env SOAIG_PLUGINS;
+env SOAIG_CERTIFICATES_DIR;
 
 events {
     worker_connections @SOAIG_WORKER_CONNECTIONS@;

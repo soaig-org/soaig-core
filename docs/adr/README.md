@@ -9,3 +9,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0003](0003-compile-before-commit.md) | Compile the whole configuration before each commit |
 | [0004](0004-compiled-router.md) | Write a router with segment prefixes and no regular expression |
 | [0005](0005-plugin-contract.md) | Give plugins a small, versioned SDK |
+| [0006](0006-certificates-in-files.md) | Read public certificates from files, not from the control plane |

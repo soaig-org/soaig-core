@@ -49,7 +49,7 @@ setting() {
 } > "$run/settings.sed"
 sed -f "$run/settings.sed" "$root/dataplane/nginx/nginx.conf.template" > "$run/nginx.conf"
 
-# HTTPS, when a certificate is given.
+# HTTPS, when a certificate is given. SOAIG_CERTIFICATES_DIR adds others, by host.
 : > "$run/tls.conf"
 if [ -n "${SOAIG_TLS_CERTIFICATE:-}" ]; then
   [ -r "$SOAIG_TLS_CERTIFICATE" ] || die "cannot read SOAIG_TLS_CERTIFICATE"
@@ -64,7 +64,10 @@ ssl_protocols TLSv1.2 TLSv1.3;
 ssl_session_cache shared:soaig_tls:10m;
 ssl_session_timeout 1d;
 ssl_session_tickets off;
+ssl_certificate_by_lua_block { require("soaig.runtime").certificate() }
 EOF
+elif [ -n "${SOAIG_CERTIFICATES_DIR:-}" ]; then
+  die "SOAIG_CERTIFICATES_DIR needs a default certificate in SOAIG_TLS_CERTIFICATE"
 fi
 
 # Addresses of the load balancers whose X-Forwarded-For can be believed.
