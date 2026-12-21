@@ -46,6 +46,7 @@ paths:
       - Workspaces
       operationId: listWorkspaces
       summary: List the workspaces
+      description: Only those that the caller may read.
       responses:
         '200':
           description: The workspaces, by name.
@@ -62,8 +63,6 @@ paths:
                       $ref: '#/components/schemas/Workspace'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
     post:
       tags:
       - Workspaces
@@ -1030,8 +1029,6 @@ paths:
                     description: Version that every gateway should run.
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /v1/snapshot:
     get:
       tags:
@@ -1055,8 +1052,6 @@ paths:
                     $ref: '#/components/schemas/Time'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /v1/plugins:
     get:
       tags:
@@ -1079,8 +1074,6 @@ paths:
                       $ref: '#/components/schemas/PluginManifest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /v1/session:
     post:
       tags:
@@ -1142,7 +1135,7 @@ paths:
       - Session
       operationId: changePassword
       summary: Change your password
-      description: The other sessions of the user are closed.
+      description: The other sessions of the user are closed. A wrong current password answers 422, with `current` in the problems.
       requestBody:
         required: true
         content:
@@ -1338,8 +1331,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -1359,18 +1350,17 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
   /v1/audit:
     get:
       tags:
       - Audit
       operationId: listChanges
       summary: List what changed, the latest first
+      description: Only what the caller may read. Changes of users are for administrators.
       parameters:
       - name: workspace
         in: query
-        description: Only this workspace. Required from users who are not administrators.
+        description: Only this workspace. Required from users who may not read all of them.
         schema:
           type: string
       - name: kind
