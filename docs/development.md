@@ -31,8 +31,11 @@ Docker is enough to run and test everything with `./start.sh`. To check a change
 
 ```bash
 go install github.com/evilmartians/lefthook/v2@v2.3.3
+go install github.com/zricethezav/gitleaks/v8@v8.30.1
 lefthook install
 ```
+
+A commit is checked for secrets, format and message, a push for everything that needs no Docker.
 
 ## Test
 
