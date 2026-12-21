@@ -70,12 +70,23 @@ function soaig.request.header(name)
   return value
 end
 
+--- Every header, by lowercase name. A repeated one holds the list of its values.
+function soaig.request.headers()
+  return ngx.req.get_headers(UNLIMITED)
+end
+
 function soaig.request.query(name)
   local value = ngx.req.get_uri_args(UNLIMITED)[name]
   if type(value) == "table" then
     value = value[1]
   end
   return type(value) == "string" and value or nil
+end
+
+--- Every query parameter. A repeated one holds the list of its values, and one
+-- without a value holds true.
+function soaig.request.queries()
+  return ngx.req.get_uri_args(UNLIMITED)
 end
 
 --- Address of the client connected to the gateway.
@@ -108,6 +119,12 @@ function soaig.request.clear_query(name)
   soaig.request.change_query({ name })
 end
 
+--- Returns false for an HTTP/2 body of unknown length: nginx cannot read it from
+-- here.
+local function read_body()
+  return (pcall(ngx.req.read_body))
+end
+
 --- Size of the request body, in bytes. A body sent without its length is read
 -- first, up to SOAIG_MAX_BODY_SIZE. Returns nil when it cannot be known.
 function soaig.request.body_size()
@@ -119,8 +136,7 @@ function soaig.request.body_size()
   if not ngx.var.http_transfer_encoding and ngx.req.http_version() < 2 then
     return 0
   end
-  -- nginx cannot read an HTTP/2 body of unknown length from here.
-  if not pcall(ngx.req.read_body) then
+  if not read_body() then
     return nil
   end
   local body = ngx.req.get_body_data()
@@ -135,6 +151,26 @@ function soaig.request.body_size()
   local size = file:seek("end")
   file:close()
   return size
+end
+
+--- First bytes of the body, and whether there are more. For the access phase: it
+-- waits for the whole body, as nginx does before it calls the upstream. Returns
+-- nil when there is no body, or when nginx cannot read it from here.
+function soaig.request.body(limit)
+  if not read_body() then
+    return nil
+  end
+  local body = ngx.req.get_body_data()
+  if not body then
+    local name = ngx.req.get_body_file()
+    local file = name and io.open(name, "rb")
+    if not file then
+      return nil
+    end
+    body = file:read(limit + 1) or ""
+    file:close()
+  end
+  return body:sub(1, limit), #body > limit
 end
 
 --- What happened to the request, for the log phase. It holds no header and no
@@ -181,6 +217,16 @@ function soaig.response.add_header(name, value)
   else
     ngx.header[name] = { current, value }
   end
+end
+
+--- Every header, by lowercase name. A repeated one holds the list of its values.
+function soaig.response.headers()
+  return ngx.resp.get_headers(UNLIMITED)
+end
+
+--- Part of the body that goes to the client, for the body_filter phase.
+function soaig.response.chunk()
+  return ngx.arg[1]
 end
 
 function soaig.response.status()

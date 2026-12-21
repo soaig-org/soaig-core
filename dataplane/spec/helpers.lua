@@ -12,13 +12,21 @@ local function first(headers, name)
   end
 end
 
+local function lowercase(headers)
+  local result = {}
+  for name, value in pairs(headers) do
+    result[name:lower()] = value
+  end
+  return result
+end
+
 --- Stands in for ngx.req.
 local function fake_req(options, headers)
   local args = options.args or {}
   return {
     get_method = function() return options.method or "GET" end,
     get_headers = function()
-      return setmetatable({}, { __index = function(_, name) return (first(headers, name)) end })
+      return setmetatable(lowercase(headers), { __index = function(_, name) return (first(headers, name)) end })
     end,
     set_header = function(name, value) headers[select(2, first(headers, name)) or name] = value end,
     clear_header = function(name)
@@ -65,6 +73,7 @@ function _M.request(options)
     logs = {},
     now = options.now or real.now,
     req = fake_req(options, headers),
+    resp = { get_headers = function() return lowercase(options.response_headers or {}) end },
     timer = fake_timer(not options.no_timer),
     sleep = options.sleep or function() end,
     request_headers = headers,
