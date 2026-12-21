@@ -22,6 +22,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Commit messages
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for commit in $(git rev-list --no-merges "origin/$BASE_REF..$HEAD_SHA"); do
+            git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
+            tools/check-commit-message.sh "$RUNNER_TEMP/message"
+          done
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -30,7 +41,7 @@ jobs:
           version: v2.16.0
           args: --build-tags=integration
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh
+        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh
       - name: go.mod is tidy
         run: go mod tidy -diff
 
