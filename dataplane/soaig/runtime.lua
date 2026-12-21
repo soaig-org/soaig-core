@@ -1,5 +1,6 @@
 --- Entry points called by nginx.conf, one per phase.
 local balancer = require "soaig.balancer"
+local body = require "soaig.body"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
@@ -58,6 +59,7 @@ end
 
 function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
+  body.init(os.getenv("SOAIG_MAX_BODY_SIZE") or "10m", os.getenv("SOAIG_BODY_SIZE_CEILING") or "100m")
   dns.init()
   counters.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
@@ -150,6 +152,11 @@ function _M.access()
   run(route.plan, "access", ctx, true)
   if ctx.exited then
     return
+  end
+
+  -- After the plugins: only an accepted client can make the gateway store a body.
+  if not body.accepted(ctx.service) then
+    return fail(413)
   end
 
   local ok, err = balancer.prepare(ctx)

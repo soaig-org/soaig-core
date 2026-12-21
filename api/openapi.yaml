@@ -1874,6 +1874,8 @@ components:
           $ref: schemas/service.json#/properties/upstream
         retries:
           $ref: schemas/service.json#/properties/retries
+        max_body_size:
+          $ref: schemas/service.json#/properties/max_body_size
         connect_timeout:
           $ref: schemas/service.json#/properties/connect_timeout
         write_timeout:

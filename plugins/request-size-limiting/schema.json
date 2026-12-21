@@ -9,7 +9,7 @@
   ],
   "properties": {
     "max_bytes": {
-      "description": "Largest request body, in bytes. The gateway refuses anything above SOAIG_MAX_BODY_SIZE in any case.",
+      "description": "Largest request body, in bytes. The limit of the service, max_body_size, applies in any case.",
       "type": "integer",
       "minimum": 0
     }
