@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -315,8 +316,10 @@ func TestPodToken(t *testing.T) {
 		}
 	}
 	f.config.TokenFile = filepath.Join(t.TempDir(), "token")
+	// Like Kubernetes, replaces the file at once: the agent never reads half of it.
 	write := func(token string) {
-		if err := os.WriteFile(f.config.TokenFile, []byte(token+"\n"), 0o600); err != nil {
+		next := f.config.TokenFile + ".next"
+		if err := errors.Join(os.WriteFile(next, []byte(token+"\n"), 0o600), os.Rename(next, f.config.TokenFile)); err != nil {
 			t.Fatal(err)
 		}
 	}
