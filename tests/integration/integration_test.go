@@ -629,6 +629,68 @@ func TestCertificatesByHost(t *testing.T) {
 	}
 }
 
+// redis sends a command and returns the integer of the answer.
+func redis(t *testing.T, command string) int {
+	t.Helper()
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(t.Context(), "tcp", os.Getenv("SOAIG_REDIS_ADDRESS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := fmt.Fprintf(conn, "%s\r\n", command); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(strings.TrimLeft(line, ":")))
+	if err != nil {
+		t.Fatalf("%s: %q", command, line)
+	}
+	return number
+}
+
+func TestSharedQuotas(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes: [{name: all, service: echo, hosts: [HOST]}]
+plugins: [{name: quota, plugin: rate-limiting, config: {by: route, shared: true, limits: [{window: day, limit: 1000}]}}]
+`)
+	binding := manage(t, "GET", "/v1/workspaces/"+strings.TrimSuffix(host, ".test")+"/plugins/quota", "", 200)["id"]
+	for range 5 {
+		if response, _ := send(t, host, "GET", "/", "", nil); response.StatusCode != 200 {
+			t.Fatalf("got %d", response.StatusCode)
+		}
+	}
+	key := fmt.Sprintf("soaig:%s:route:1::%d", binding, time.Now().Unix()/86400)
+	deadline := time.Now().Add(5 * time.Second)
+	for redis(t, "INCRBY "+key+" 0") != 5 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s holds %d instead of 5", key, redis(t, "INCRBY "+key+" 0"))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Another gateway uses up the quota.
+	redis(t, "INCRBY "+key+" 995")
+	for {
+		response, _ := send(t, host, "GET", "/", "", nil)
+		if response.StatusCode == 429 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the requests of the other gateway are ignored")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// Refused requests are not counted.
+	time.Sleep(time.Second)
+	if total := redis(t, "INCRBY "+key+" 0"); total < 1000 || total > 1020 {
+		t.Errorf("the total is %d", total)
+	}
+}
+
 func TestTokens(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

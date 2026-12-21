@@ -58,7 +58,7 @@ function _M.collect()
   return {
     version = soaig.version,
     started_at = started_at,
-    snapshot = { version = snapshot and snapshot.version or 0, last_error = config.last_error() },
+    snapshot = { version = config.applied_version(), last_error = config.last_error() },
     workers = ngx.worker.count(),
     connections_active = tonumber(ngx.var.connections_active) or 0,
     requests = requests_by_class(),

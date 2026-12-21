@@ -23,7 +23,7 @@ cd soaig-core
 curl -H 'X-API-Key: demo-key-do-not-use-in-production' http://localhost:8000/orders/42
 ```
 
-This starts a gateway, the control plane, PostgreSQL and a test API, with the configuration of [`examples/orders.yaml`](examples/orders.yaml): one route, an API key, a quota and metrics.
+This starts a gateway, the control plane, PostgreSQL, Valkey and a test API, with the configuration of [`examples/orders.yaml`](examples/orders.yaml): one route, an API key, a quota and metrics.
 
 `./start.sh --standalone` starts the gateway alone, on the same file and without database. `./start.sh help` lists the other commands.
 
@@ -64,7 +64,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
 | Upstreams | Weights, retries, health checks, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry) | Shared secrets for JWT |
-| Quotas | Per consumer, address, header or route, on each gateway | Shared between gateways |
+| Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
 | Administration | REST API, workspaces, declarative files, state of the gateways | Users and roles, audit log, portal |
 
@@ -80,6 +80,7 @@ Gateway:
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` is believed |
+| `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body |

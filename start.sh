@@ -7,7 +7,7 @@ usage() {
   cat <<'EOF'
 Usage: ./start.sh [command]
 
-  (none)               start the gateway, the control plane, PostgreSQL and a test API
+  (none)               start the gateway, the control plane, PostgreSQL, Valkey and a test API
   --obs                also start Prometheus and Grafana
   --standalone         start the gateway alone, on examples/orders.yaml
   logs [container]     follow the logs
@@ -136,7 +136,7 @@ test_go() {
 test_stack() {
   say "== Complete stack"
   compose build --quiet test-go
-  start gateway control-plane postgres echo
+  start gateway control-plane postgres valkey echo
   example
   compose run --rm test-integration
   # shellcheck source=tests/resilience.sh
@@ -149,20 +149,20 @@ test_images() {
   compose build --quiet test-go gateway echo
   certificates
   override=tests/compose.release.yml
-  compose up --detach --wait gateway control-plane postgres echo
+  compose up --detach --wait gateway control-plane postgres valkey echo
   compose run --rm test-integration
 }
 
 case ${1:-} in
   "")
     prepare
-    start gateway control-plane postgres echo
+    start gateway control-plane postgres valkey echo
     example
     welcome full
     ;;
   --obs)
     prepare
-    start gateway control-plane postgres echo prometheus grafana
+    start gateway control-plane postgres valkey echo prometheus grafana
     example
     welcome obs
     ;;

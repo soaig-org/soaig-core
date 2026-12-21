@@ -53,6 +53,7 @@ describe("config", function()
     write('{"format":1,"version":5}')
     assert.equal(5, config.reload().version)
     assert.equal(5, config.current().version)
+    assert.equal(5, config.applied_version())
     assert.is_nil(config.last_error())
   end)
 
@@ -77,6 +78,8 @@ describe("config", function()
     local built, err = config.reload()
     assert.is_nil(built)
     assert.matches("did not apply", err)
+    -- One worker may be ahead: the node still runs the previous version.
+    assert.equal(4, config.applied_version())
   end)
 
   it("ignores a file that became invalid after its validation", function()

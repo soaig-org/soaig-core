@@ -46,8 +46,9 @@ describe("status", function()
   end)
 
   it("exposes metrics", function()
+    ngx.shared.soaig_control:set("applied_version", 7)
     local targets = { { host = "a", port = 80 }, { host = "b", port = 80, down = true } }
-    config.current = function() return { version = 7, checked_upstreams = { { id = "1", name = "u", targets = targets } } } end
+    config.current = function() return { version = 8, checked_upstreams = { { id = "1", name = "u", targets = targets } } } end
     local _, text = answer("metrics")
     assert.matches("soaig_node_snapshot_version 7\n", text)
     assert.matches('soaig_target_healthy{upstream="u",target="a:80"} 1\n', text)

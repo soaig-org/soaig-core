@@ -22,6 +22,7 @@ services:
       SOAIG_TLS_CERTIFICATE: /etc/soaig/tls/tls.crt
       SOAIG_TLS_KEY: /etc/soaig/tls/tls.key
       SOAIG_CERTIFICATES_DIR: /etc/soaig/certificates
+      SOAIG_REDIS_URL: redis://valkey:6379
       SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
     volumes:
       - ../dataplane:/opt/soaig/dataplane:ro
@@ -64,6 +65,11 @@ services:
       test: [CMD-SHELL, "pg_isready -U soaig -h 127.0.0.1"]
       interval: 2s
       retries: 30
+
+  valkey:
+    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    command: [valkey-server, --save, "", --appendonly, "no"]
+    restart: unless-stopped
 
   echo:
     <<: *hardening
@@ -137,6 +143,7 @@ services:
       SOAIG_GATEWAY_URL: http://gateway:8000
       SOAIG_STATUS_URL: http://gateway:8100
       SOAIG_HTTPS_ADDRESS: gateway:8443
+      SOAIG_REDIS_ADDRESS: valkey:6379
       SOAIG_CERTIFICATES_DIR: /certificates
       GOFLAGS: -buildvcs=false
     volumes: ["..:/src:ro", "./dev/certificates:/certificates", "go-cache:/root/.cache/go-build"]

@@ -1,7 +1,7 @@
 --- Limits the number of requests over sliding windows.
 -- The estimate weighs the previous fixed window by the part of it that still
 -- falls in the sliding one, which needs two counters per limit. Counters are
--- shared by the workers of a node, not between nodes.
+-- shared by the workers of a gateway and, with "shared", between gateways.
 local soaig = require "soaig"
 
 local ceil = math.ceil
@@ -16,7 +16,13 @@ function _M.prepare(config)
   for i, limit in ipairs(config.limits) do
     limits[i] = { window = SECONDS[limit.window], limit = limit.limit, prefix = i .. ":" }
   end
-  return { limits = limits, by = config.by, header_name = config.header_name, hide_headers = config.hide_headers }
+  return {
+    limits = limits,
+    by = config.by,
+    header_name = config.header_name,
+    hide_headers = config.hide_headers,
+    shared = config.shared,
+  }
 end
 
 local function identity(conf)
@@ -40,13 +46,13 @@ local function identity(conf)
 end
 
 --- Counts the request in one window. Returns whether it fits.
-local function hit(counters, key, limit, now)
+local function hit(key, limit, now, shared)
   local window = limit.window
   local index = floor(now / window)
   local elapsed = now / window - index
   local current_key = key .. ":" .. index
-  local previous = counters:get(key .. ":" .. (index - 1)) or 0
-  local current, err = counters:incr(current_key, 1, 0, window * 2)
+  local previous = soaig.counters.get(key .. ":" .. (index - 1))
+  local current, err = soaig.counters.add(current_key, 1, window * 2, shared)
   if not current then
     -- Never block traffic because memory is full.
     soaig.log.error("rate-limiting: counter not updated: ", err)
@@ -55,14 +61,13 @@ local function hit(counters, key, limit, now)
   local used = previous * (1 - elapsed) + current
   local reset = ceil(window * (1 - elapsed))
   if used > limit.limit then
-    counters:incr(current_key, -1)
-    return false, 0, reset, current_key
+    soaig.counters.add(current_key, -1, window * 2, shared)
+    return false, 0, reset
   end
   return true, floor(limit.limit - used), reset, current_key
 end
 
 function _M.access(conf)
-  local counters = ngx.shared.soaig_counters
   local now = ngx.now()
   -- Counters belong to the binding: a limit set on a service is shared by all of
   -- its routes.
@@ -71,11 +76,11 @@ function _M.access(conf)
   local counted = {}
 
   for i, limit in ipairs(conf.limits) do
-    local fits, remaining, reset, counter = hit(counters, base .. limit.prefix, limit, now)
+    local fits, remaining, reset, counter = hit(base .. limit.prefix, limit, now, conf.shared)
     if not fits then
       -- A refused request does not consume the other quotas.
-      for _, key in ipairs(counted) do
-        counters:incr(key, -1)
+      for j, key in ipairs(counted) do
+        soaig.counters.add(key, -1, conf.limits[j].window * 2, conf.shared)
       end
       local headers = { ["Retry-After"] = reset }
       if not conf.hide_headers then

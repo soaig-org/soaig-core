@@ -12,6 +12,7 @@ local _M = {}
 
 local GENERATION = "generation"
 local LAST_ERROR = "last_error"
+local APPLIED_VERSION = "applied_version"
 local POLL_SECONDS = 0.25
 local APPLY_TIMEOUT_SECONDS = 15
 
@@ -96,7 +97,9 @@ function _M.init()
   local built, err = _M.load()
   if not built then
     ngx.log(ngx.WARN, "starting without configuration: ", err)
+    return
   end
+  ngx.shared.soaig_control:set(APPLIED_VERSION, built.version)
 end
 
 --- Starts watching for new generations in a worker.
@@ -139,8 +142,15 @@ function _M.reload()
     ngx.sleep(0.05)
     ngx.update_time()
   end
+  dict:set(APPLIED_VERSION, built.version)
   dict:delete(LAST_ERROR)
   return built
+end
+
+--- Version of the last snapshot that every worker runs. During a reload, the
+-- worker that answers may be ahead of the others.
+function _M.applied_version()
+  return ngx.shared.soaig_control:get(APPLIED_VERSION) or 0
 end
 
 function _M.last_error()

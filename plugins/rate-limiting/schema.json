@@ -31,6 +31,11 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$"
     },
+    "shared": {
+      "description": "Count the requests of all gateways together, through the Redis of SOAIG_REDIS_URL. Without it, or while it is down, each gateway counts alone. The limit can be passed by the requests of a quarter of a second.",
+      "type": "boolean",
+      "default": false
+    },
     "hide_headers": {
       "description": "Do not send the RateLimit headers.",
       "type": "boolean",

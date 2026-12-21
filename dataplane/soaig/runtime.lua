@@ -3,6 +3,7 @@ local balancer = require "soaig.balancer"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local counters = require "soaig.counters"
 local dns = require "soaig.dns"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
@@ -58,6 +59,7 @@ end
 function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   dns.init()
+  counters.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   node_status.init()
@@ -67,6 +69,7 @@ function _M.init_worker()
   math.randomseed(ngx.now() * 1000 + ngx.worker.pid())
   config.init_worker()
   metrics.init_worker()
+  counters.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
 end

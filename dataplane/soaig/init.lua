@@ -2,6 +2,7 @@
 -- Its functions follow semantic versioning: a breaking change bumps the major
 -- number of `soaig.version`.
 local cjson = require "cjson.safe"
+local counters = require "soaig.counters"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
@@ -19,6 +20,8 @@ local soaig = {
   consumer = {},
   credentials = {},
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
+  -- Counters in memory, see soaig.counters.
+  counters = { get = counters.get, add = counters.add },
   log = {},
   crypto = {},
   -- Calls to other services, see soaig.http.
