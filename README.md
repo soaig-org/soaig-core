@@ -97,7 +97,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Area | Available | Not yet |
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
-| Upstreams | Weights, retries, health checks, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
+| Upstreams | Weights, retries, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
@@ -118,7 +118,8 @@ Gateway:
 | `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
-| `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body |
+| `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
+| `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output |
 | `SOAIG_HTTP_PORT`, `SOAIG_HTTPS_PORT`, `SOAIG_STATUS_PORT` | `8000`, `8443`, `8100` | Ports. The status port serves `/health`, `/ready`, `/status` and `/metrics`: keep it private |
 
