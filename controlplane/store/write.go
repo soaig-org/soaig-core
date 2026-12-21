@@ -33,17 +33,23 @@ func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entit
 		if dryRun {
 			return errDryRun
 		}
-		if len(changes) == 0 {
-			if published, err := hasSnapshot(ctx, tx); err != nil || published {
-				return err
-			}
-		}
-		return s.publish(ctx, tx, snapshot)
+		return s.publishIfNeeded(ctx, tx, snapshot, len(changes) > 0)
 	})
 	if errors.Is(err, errDryRun) {
 		err = nil
 	}
 	return changes, err
+}
+
+// publishIfNeeded publishes the snapshot, unless nothing changed since the last
+// one.
+func (s *Store) publishIfNeeded(ctx context.Context, tx pgx.Tx, snapshot *config.Snapshot, changed bool) error {
+	if !changed {
+		if published, err := hasSnapshot(ctx, tx); err != nil || published {
+			return err
+		}
+	}
+	return s.publish(ctx, tx, snapshot)
 }
 
 // lockEntities returns every entity, once no other write is running.
