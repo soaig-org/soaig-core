@@ -1,5 +1,5 @@
 # Publishes a version when a tag such as v0.1.0 is pushed. The "release"
-# environment holds DOCKERHUB_TOKEN and asks for an approval.
+# environment holds DOCKERHUB_TOKEN.
 name: Release
 
 on:

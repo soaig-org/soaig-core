@@ -186,6 +186,10 @@ routes:
 	if got.Method != "POST" || len(got.Body) != 1<<20 || got.Host != "echo:8080" || got.Headers["x-forwarded-host"] != host || got.Headers["x-forwarded-proto"] != "http" {
 		t.Errorf("%s %s, %d bytes, %v", got.Method, got.Host, len(got.Body), got.Headers)
 	}
+	_, body = send(t, host, "GET", "/api", "", map[string]string{"X-Forwarded-For": "203.0.113.9"})
+	if got := decode(t, body); got.Headers["x-forwarded-for"] != "203.0.113.9, "+got.Headers["x-real-ip"] {
+		t.Errorf("%v", got.Headers)
+	}
 	if _, body := send(t, host, "GET", "/keep", "", nil); decode(t, body).Host != host {
 		t.Errorf("%s", body)
 	}
