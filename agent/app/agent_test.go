@@ -30,11 +30,16 @@ type gateway struct {
 	mu       sync.Mutex
 	snapshot string
 	version  uint64
+	broken   func(http.ResponseWriter) // answers instead of the gateway
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.broken != nil {
+		g.broken(w)
+		return
+	}
 	if r.URL.Path == "/reload" {
 		content, _ := os.ReadFile(g.snapshot)
 		var document struct{ Version uint64 }
@@ -242,6 +247,41 @@ func TestGatewayStartsAfterTheAgent(t *testing.T) {
 	time.AfterFunc(300*time.Millisecond, func() { f.startGateway(t) })
 	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() != "" {
 		t.Error(ack)
+	}
+}
+
+func TestUnreadableStatus(t *testing.T) {
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"not JSON": func(w http.ResponseWriter) { _, _ = io.WriteString(w, "<html>") },
+		"cut short": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, "{")
+		},
+	} {
+		f := setup(t)
+		f.gateway.version, f.gateway.broken = 9, answer
+		f.startGateway(t)
+		f.startAgent(t)
+		// Version 0 asks the control plane for a snapshot.
+		if got := f.accept(t).hello(t).GetSnapshotVersion(); got != 0 {
+			t.Errorf("%s: got %d", name, got)
+		}
+	}
+}
+
+// The cleanup of startAgent checks that the agent stops at once.
+func TestStopWhileTheGatewayIsDown(t *testing.T) {
+	f := setup(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	const body = `{"version":9}`
+	snapshot := &syncpb.Snapshot{Version: 9, Body: []byte(body), Signature: ed25519.Sign(f.key, []byte(body))}
+	if err := c.stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}); err != nil {
+		t.Fatal(err)
+	}
+	for f.file(t) == "" {
+		time.Sleep(time.Millisecond)
 	}
 }
 

@@ -373,3 +373,46 @@ func TestLostDatabase(t *testing.T) {
 		}
 	}
 }
+
+func execute(t *testing.T, url, statement string) {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	if _, err := conn.Exec(t.Context(), statement); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFailedMigrations(t *testing.T) {
+	for name, statement := range map[string]string{
+		"a script fails":             "CREATE TABLE workspaces (x int)",
+		"the scripts are not listed": "CREATE VIEW schema_migrations AS SELECT 1 AS x",
+	} {
+		url := testdb.New(t)
+		execute(t, url, statement)
+		if _, err := store.Open(t.Context(), url, private); err == nil || !strings.Contains(err.Error(), "migrating the database") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+// Whatever step of a write fails, nothing is kept.
+func TestWritesAreAtomic(t *testing.T) {
+	for name, statement := range map[string]string{
+		"reading the entities": "ALTER TABLE entities RENAME COLUMN spec TO other",
+		"saving an entity":     "ALTER TABLE entities ADD CHECK (name <> 's')",
+		"taking a version":     "DROP SEQUENCE snapshot_version CASCADE",
+		"publishing":           "ALTER TABLE snapshots ADD CHECK (version < 2)",
+	} {
+		url := testdb.New(t)
+		s := open(t, url)
+		execute(t, url, statement)
+		if _, err := s.Create(t.Context(), service(t, "s", "x")); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		execute(t, url, "DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM entities); END $$")
+	}
+}

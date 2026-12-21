@@ -2,9 +2,9 @@ package config
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
-	"strings"
 )
 
 // Action is what happens to an entity in a change.
@@ -40,23 +40,27 @@ func (d *Declaration) Diff(current []Entity) []Change {
 				existing[e.Name] = e
 			}
 		}
-		for _, e := range wanted {
-			old, exists := existing[e.Name]
-			delete(existing, e.Name)
-			switch {
-			case !exists:
-				changes = append(changes, Change{ActionCreate, kind, e.Name, e})
-			case !sameDocument(old.Spec, e.Spec):
-				old.Spec = e.Spec
-				changes = append(changes, Change{ActionUpdate, kind, e.Name, old})
-			}
+		changes = append(changes, diffKind(kind, wanted, existing)...)
+	}
+	return changes
+}
+
+// diffKind compares the entities of one kind. It empties existing.
+func diffKind(kind Kind, wanted []Entity, existing map[string]Entity) []Change {
+	var changes []Change
+	for _, e := range wanted {
+		old, exists := existing[e.Name]
+		delete(existing, e.Name)
+		switch {
+		case !exists:
+			changes = append(changes, Change{ActionCreate, kind, e.Name, e})
+		case !sameDocument(old.Spec, e.Spec):
+			old.Spec = e.Spec
+			changes = append(changes, Change{ActionUpdate, kind, e.Name, old})
 		}
-		removed := make([]Change, 0, len(existing))
-		for name, e := range existing {
-			removed = append(removed, Change{ActionDelete, kind, name, e})
-		}
-		slices.SortFunc(removed, func(a, b Change) int { return strings.Compare(a.Name, b.Name) })
-		changes = append(changes, removed...)
+	}
+	for _, name := range slices.Sorted(maps.Keys(existing)) {
+		changes = append(changes, Change{ActionDelete, kind, name, existing[name]})
 	}
 	return changes
 }
