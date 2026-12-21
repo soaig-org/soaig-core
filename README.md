@@ -5,12 +5,14 @@
   </picture>
 </p>
 
-# Soaig
+# soaig-core
 
-The minimalist, AI-native gateway, open source. OpenResty and Lua on the request path, a Go control plane, PostgreSQL behind it. The AI features come after the API gateway. The name stands for “So AI Gateway”.
+The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimalist and open source AI gateway. First, a solid API gateway. The AI features come next. OpenResty and Lua are on the path of the requests, a control plane in Go and PostgreSQL behind.
+
+[Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
 
 > [!WARNING]
-> Soaig is in early development. Do not use it in production yet.
+> Version 0.1 is there to try, not ready for production yet.
 
 ## Try it
 
@@ -122,7 +124,7 @@ Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl ce
 
 The [development guide](docs/development.md) has a tour of the code, the tests, the Git hooks and the conventions.
 
-To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). For questions and ideas, join [Discord](https://discord.gg/WNWESv4jex). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
+To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
 
 ## License
 
