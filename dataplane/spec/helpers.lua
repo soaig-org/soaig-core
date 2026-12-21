@@ -82,6 +82,7 @@ function _M.request(options)
   fake.var.request_uri = options.uri or "/"
   fake.say = function(text) fake.output[#fake.output + 1] = text .. "\n" end
   fake.print = function(text) fake.output[#fake.output + 1] = text end
+  fake.send_headers = function() fake.headers_sent = true end
   fake.body = function() return table.concat(fake.output) end
   fake.log = function(level, ...)
     fake.logs[#fake.logs + 1] = { level = level, message = table.concat({ ... }) }

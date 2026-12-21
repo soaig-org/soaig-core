@@ -250,6 +250,8 @@ function soaig.response.exit(status, body, headers)
     ngx.say(body)
   elseif status ~= 204 then
     ngx.header["Content-Length"] = 0
+    -- Otherwise nginx adds its own HTML page to an error or a redirect.
+    ngx.send_headers()
   end
   return ngx.exit(status)
 end

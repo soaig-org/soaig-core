@@ -1,9 +1,12 @@
 package adminapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -75,6 +78,20 @@ func problems(err error) []config.Problem {
 // invalidField reports one wrong field of a request.
 func invalidField(path, message string) error {
 	return &config.ValidationError{Problems: []config.Problem{{Path: path, Message: message}}}
+}
+
+// decode reads a document that has no JSON Schema.
+func decode(r *http.Request, document any) error {
+	content, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(document); err != nil {
+		return invalidField("", strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return nil
 }
 
 func reply(w http.ResponseWriter, status int, body any) {

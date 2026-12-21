@@ -29,13 +29,30 @@ type Store interface {
 	Apply(ctx context.Context, d *config.Declaration, dryRun bool) ([]config.Change, error)
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	DataPlanes(context.Context) ([]store.DataPlane, error)
+
+	Authenticate(ctx context.Context, hash string) (store.Caller, error)
+	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
+	CloseSession(ctx context.Context, hash string) error
+	Tokens(ctx context.Context, user string) ([]store.Token, error)
+	CreateToken(ctx context.Context, user, name, hash string, expiresAt time.Time) (store.Token, error)
+	DeleteToken(ctx context.Context, user, name string) error
+
+	Users(ctx context.Context, after string, limit int) ([]store.User, error)
+	User(ctx context.Context, name string) (store.User, error)
+	PasswordHash(ctx context.Context, name string) (string, error)
+	CreateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
+	UpdateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
+	ChangePassword(ctx context.Context, name, passwordHash, session string) error
+	DeleteUser(ctx context.Context, name string) error
+
+	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
 }
 
 // Options configures the API.
 type Options struct {
 	Store   Store
 	Catalog *config.Catalog
-	// Token is the bearer token of the administrator.
+	// Token opens everything, without a user. It creates the first one.
 	Token   string
 	OpenAPI []byte
 	// Schemas holds the files that OpenAPI refers to, in schemas/.
@@ -47,6 +64,49 @@ type Options struct {
 type server struct {
 	Options
 	tokenHash [32]byte
+	attempts  *attempts
+}
+
+type route struct {
+	pattern string
+	access  access
+	handle  handlerFunc
+}
+
+// routes lists the operations that need a caller, with who may use them.
+func (s *server) routes() []route {
+	return []route{
+		{"DELETE /v1/session", signedIn, s.closeSession},
+		{"GET /v1/me", signedIn, s.getMe},
+		{"PUT /v1/me/password", user, s.changePassword},
+		{"GET /v1/me/tokens", user, s.listTokens},
+		{"POST /v1/me/tokens", user, s.createToken},
+		{"DELETE /v1/me/tokens/{name}", user, s.deleteToken},
+
+		{"GET /v1/users", administrator, s.listUsers},
+		{"POST /v1/users", administrator, s.createUser},
+		{"GET /v1/users/{name}", administrator, s.getUser},
+		{"PUT /v1/users/{name}", administrator, s.updateUser},
+		{"DELETE /v1/users/{name}", administrator, s.deleteUser},
+
+		// These two only show what the caller may read.
+		{"GET /v1/audit", signedIn, s.listChanges},
+		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
+		{"POST /v1/workspaces", administrator, s.createWorkspace},
+		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
+		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
+
+		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
+		{"GET /v1/workspaces/{workspace}/{collection}", viewer, s.listEntities},
+		{"POST /v1/workspaces/{workspace}/{collection}", editor, s.createEntity},
+		{"GET /v1/workspaces/{workspace}/{collection}/{name}", viewer, s.getEntity},
+		{"PUT /v1/workspaces/{workspace}/{collection}/{name}", editor, s.putEntity},
+		{"DELETE /v1/workspaces/{workspace}/{collection}/{name}", editor, s.deleteEntity},
+
+		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
+		{"GET /v1/snapshot", signedIn, s.getSnapshot},
+		{"GET /v1/plugins", signedIn, s.listPlugins},
+	}
 }
 
 // New returns the HTTP handler of the API.
@@ -54,25 +114,11 @@ func New(options Options) http.Handler {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token))}
+	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts()}
 
 	api := http.NewServeMux()
-	for pattern, handle := range map[string]handlerFunc{
-		"GET /v1/workspaces":                                    s.listWorkspaces,
-		"POST /v1/workspaces":                                   s.createWorkspace,
-		"GET /v1/workspaces/{workspace}":                        s.getWorkspace,
-		"DELETE /v1/workspaces/{workspace}":                     s.deleteWorkspace,
-		"PUT /v1/workspaces/{workspace}/config":                 s.applyConfig,
-		"GET /v1/workspaces/{workspace}/{collection}":           s.listEntities,
-		"POST /v1/workspaces/{workspace}/{collection}":          s.createEntity,
-		"GET /v1/workspaces/{workspace}/{collection}/{name}":    s.getEntity,
-		"PUT /v1/workspaces/{workspace}/{collection}/{name}":    s.putEntity,
-		"DELETE /v1/workspaces/{workspace}/{collection}/{name}": s.deleteEntity,
-		"GET /v1/data-planes":                                   s.listDataPlanes,
-		"GET /v1/snapshot":                                      s.getSnapshot,
-		"GET /v1/plugins":                                       s.listPlugins,
-	} {
-		api.Handle(pattern, s.handler(handle))
+	for _, route := range s.routes() {
+		api.Handle(route.pattern, s.handler(allow(route.access, route.handle)))
 	}
 
 	root := http.NewServeMux()
@@ -85,6 +131,7 @@ func New(options Options) http.Handler {
 		_, _ = w.Write(options.OpenAPI)
 	})
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
+	root.Handle("POST /v1/session", s.handler(s.openSession))
 	root.Handle("/v1/", s.authenticate(api))
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		replyError(w, notFound("There is nothing here."))
