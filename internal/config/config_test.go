@@ -234,6 +234,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
+		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},
 	} {
 		name, got, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
 		if err != nil || string(got) != test.want {
@@ -263,6 +264,8 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"hOst":"a"}}}}`, `config: the name "hOst" is not allowed here`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"A":"b\r\nC: d"}}}}`, "config.headers.set.A"},
 		{"plugin", `{"name":"p","plugin":"response-transformer","config":{"headers":{"remove":["Content-Length"]}}}`, "config.headers.remove.0: this value is not allowed here"},
+		{"plugin", `{"name":"p","plugin":"mock","config":{"status":204,"body":"a"}}`, "config"},
+		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
 		if got := problems(t, err); !strings.Contains(got, test.want) {
@@ -371,7 +374,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 13 || infos[0].Name != "acl" {
+	if len(infos) != 14 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

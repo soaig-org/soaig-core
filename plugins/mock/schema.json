@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/mock.json",
+  "title": "mock",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "integer",
+      "minimum": 200,
+      "maximum": 599,
+      "default": 200
+    },
+    "headers": {
+      "description": "Response headers. With a body, Content-Type is application/json unless it is set here.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9-]+$",
+        "not": {
+          "pattern": "^(?i:connection|content-length|transfer-encoding|upgrade)$"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+      },
+      "default": {}
+    },
+    "body": {
+      "description": "Text of the response, sent as it is and ended by a line break.",
+      "type": "string"
+    },
+    "delay": {
+      "description": "Milliseconds to wait before the answer, to imitate a slow service.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60000,
+      "default": 0
+    }
+  },
+  "if": { "properties": { "status": { "enum": [204, 205, 304] } }, "required": ["status"] },
+  "then": { "not": { "required": ["body"] } }
+}

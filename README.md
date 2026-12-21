@@ -5,12 +5,20 @@
   </picture>
 </p>
 
-# Soaig
+# soaig-core
 
-The minimalist, AI-native gateway, open source. OpenResty and Lua on the request path, a Go control plane, PostgreSQL behind it. The AI features come after the API gateway. The name stands for “So AI Gateway”.
+[![Product: Soaig](https://img.shields.io/badge/product-Soaig-1B1F3B)](https://soaig.org)
+[![Version](https://img.shields.io/github/v/release/soaig-org/soaig-core?label=version&color=1B1F3B)](https://github.com/soaig-org/soaig-core/releases/latest)
+[![CI](https://github.com/soaig-org/soaig-core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soaig-org/soaig-core/actions/workflows/ci.yml?query=branch%3Amain)
+[![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
+[![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
+
+The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimalist and open source AI gateway. First, a solid API gateway. The AI features come next. OpenResty and Lua are on the path of the requests, a control plane in Go and PostgreSQL behind.
+
+[Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
 
 > [!WARNING]
-> Soaig is in early development. Do not use it in production yet.
+> Version 0.1 is there to try, not ready for production yet.
 
 ## Try it
 
@@ -83,7 +91,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
 | Upstreams | Weights, retries, health checks, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
-| Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry) | Shared secrets for JWT |
+| Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
 | Administration | Portal, REST API, workspaces, declarative files, state of the gateways | Users and roles, audit log |
@@ -125,7 +133,7 @@ Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl ce
 
 The [development guide](docs/development.md) has a tour of the code, the tests, the Git hooks and the conventions.
 
-To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). For questions and ideas, join [Discord](https://discord.gg/WNWESv4jex). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
+To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-org/soaig-plugin-template). To contribute, read the [guide](https://github.com/soaig-org/.github/blob/main/CONTRIBUTING.md). To report a vulnerability, follow the [security policy](https://github.com/soaig-org/.github/blob/main/SECURITY.md).
 
 ## License
 
