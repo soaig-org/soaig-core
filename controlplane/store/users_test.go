@@ -1,0 +1,259 @@
+package store_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/testdb"
+)
+
+func TestRights(t *testing.T) {
+	rights := store.Rights{Roles: map[string]store.Role{"payments": store.RoleEditor, "*": store.RoleViewer}}
+	for workspace, want := range map[string]store.Role{"payments": store.RoleEditor, "other": store.RoleViewer} {
+		if got := rights.In(workspace); got != want {
+			t.Errorf("%s: got %q, want %q", workspace, got, want)
+		}
+	}
+	if got := (store.Rights{}).In("payments"); got != "" {
+		t.Errorf("without role: got %q", got)
+	}
+	if got := (store.Rights{Administrator: true}).In("payments"); got != store.RoleEditor {
+		t.Errorf("administrator: got %q", got)
+	}
+}
+
+func roles(workspace string, role store.Role) store.Rights {
+	return store.Rights{Roles: map[string]store.Role{workspace: role}}
+}
+
+func TestUsers(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	created, err := s.CreateUser(ctx, "ada", roles("default", store.RoleEditor), "hash")
+	if err != nil || created.CreatedAt.IsZero() || created.In("default") != store.RoleEditor {
+		t.Fatalf("%+v, %v", created, err)
+	}
+	if _, err := s.CreateUser(ctx, "ada", store.Rights{}, "hash"); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := s.CreateUser(ctx, "bob", store.Rights{Administrator: true}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := s.Users(ctx, "ada", 10); err != nil || len(page) != 1 || page[0].Name != "bob" {
+		t.Errorf("%+v, %v", page, err)
+	}
+	if _, err := s.UpdateUser(ctx, "ada", roles("default", store.RoleViewer), ""); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := s.PasswordHash(ctx, "ada"); err != nil || hash != "hash" {
+		t.Errorf("the password changed: %q, %v", hash, err)
+	}
+	if got, err := s.User(ctx, "ada"); err != nil || got.In("default") != store.RoleViewer {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if err := s.DeleteUser(ctx, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func() error{
+		"User":           func() error { _, err := s.User(ctx, "ada"); return err },
+		"PasswordHash":   func() error { _, err := s.PasswordHash(ctx, "ada"); return err },
+		"UpdateUser":     func() error { _, err := s.UpdateUser(ctx, "ada", store.Rights{}, ""); return err },
+		"ChangePassword": func() error { return s.ChangePassword(ctx, "ada", "new", "") },
+		"DeleteUser":     func() error { return s.DeleteUser(ctx, "ada") },
+	} {
+		if err := call(); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestSessionsAndTokens(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	later := time.Now().Add(time.Hour)
+	if _, err := s.CreateUser(ctx, "ada", roles("*", store.RoleViewer), "hash"); err != nil {
+		t.Fatal(err)
+	}
+	works := func(hash string) bool {
+		t.Helper()
+		_, err := s.Authenticate(ctx, hash)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			t.Fatal(err)
+		}
+		return err == nil
+	}
+	start := func(hashes ...string) {
+		t.Helper()
+		for _, hash := range hashes {
+			if err := s.OpenSession(ctx, "ada", hash, later); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	start("one", "two")
+	c, err := s.Authenticate(ctx, "one")
+	if err != nil || c.Name != "ada" || !c.Session || c.In("default") != store.RoleViewer {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if u, _ := s.User(ctx, "ada"); u.LastSeenAt == nil {
+		t.Error("the sign in left no trace")
+	}
+	if _, err := s.CreateToken(ctx, "ada", "ci", "token", later); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateToken(ctx, "ada", "ci", "other", later); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("got %v", err)
+	}
+	if c, err := s.Authenticate(ctx, "token"); err != nil || c.Session {
+		t.Errorf("%+v, %v", c, err)
+	}
+
+	if err := s.ChangePassword(ctx, "ada", "new", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if !works("one") || works("two") || !works("token") {
+		t.Error("a new password must only close the other sessions")
+	}
+	if _, err := s.UpdateUser(ctx, "ada", roles("*", store.RoleViewer), "newer"); err != nil {
+		t.Fatal(err)
+	}
+	if works("one") {
+		t.Error("a password set by an administrator must close every session")
+	}
+
+	start("three")
+	if err := s.CloseSession(ctx, "three"); err != nil || works("three") {
+		t.Errorf("the session is still open, %v", err)
+	}
+	if list, err := s.Tokens(ctx, "ada"); err != nil || len(list) != 1 || list[0].Name != "ci" {
+		t.Errorf("%+v, %v", list, err)
+	}
+	if err := s.DeleteToken(ctx, "ada", "ci"); err != nil || works("token") {
+		t.Errorf("the token still works, %v", err)
+	}
+	if err := s.DeleteToken(ctx, "ada", "ci"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+
+	if err := s.OpenSession(ctx, "ada", "past", time.Now().Add(-time.Second)); err != nil || works("past") {
+		t.Errorf("an expired session works, %v", err)
+	}
+	start("last")
+	if err := s.DeleteUser(ctx, "ada"); err != nil || works("last") {
+		t.Errorf("the session of a deleted user works, %v", err)
+	}
+}
+
+// Someone who creates a workspace again must not share it with former members.
+func TestDeletedWorkspacesTakeTheirRoles(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	if _, err := s.CreateWorkspace(ctx, "team"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateUser(ctx, "ada", roles("team", store.RoleEditor), "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWorkspace(ctx, "team"); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := s.User(ctx, "ada"); err != nil || u.In("team") != "" {
+		t.Errorf("%+v, %v", u, err)
+	}
+}
+
+func TestAudit(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), store.WithAuthor(t.Context(), "ada")
+	steps := []func() error{
+		func() error { _, err := s.CreateWorkspace(ctx, "team"); return err },
+		func() error { _, err := s.Create(ctx, service(t, "s", "old.local")); return err },
+		func() error { _, err := s.Put(ctx, service(t, "s", "new.local")); return err },
+		func() error { return s.Delete(ctx, "default", config.KindService, "s") },
+		func() error { _, err := s.CreateUser(ctx, "bob", store.Rights{}, "secret-hash"); return err },
+		func() error { return s.ChangePassword(ctx, "bob", "other-hash", "") },
+		func() error { return s.DeleteWorkspace(t.Context(), "team") },
+	}
+	for i, step := range steps {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+	}
+	entries, err := s.Audit(ctx, store.AuditFilter{Limit: 100})
+	if err != nil || len(entries) != len(steps) {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	updated := entries[4]
+	if updated.Action != config.ActionUpdate || updated.Author != "ada" || *updated.Workspace != "default" ||
+		!strings.Contains(string(updated.Before), "old.local") || !strings.Contains(string(updated.After), "new.local") {
+		t.Errorf("%+v", updated)
+	}
+	if deleted := entries[3]; deleted.After != nil || !strings.Contains(string(deleted.Before), "new.local") {
+		t.Errorf("%+v", deleted)
+	}
+	if created := entries[5]; created.Before != nil {
+		t.Errorf("%+v", created)
+	}
+	if password := string(entries[1].After); !strings.Contains(password, "password_changed") || strings.Contains(password, "hash") {
+		t.Errorf("got %s", password)
+	}
+	if entries[0].Author != "control-plane" {
+		t.Errorf("without author: got %q", entries[0].Author)
+	}
+
+	for name, c := range map[string]struct {
+		filter store.AuditFilter
+		want   int
+	}{
+		"workspace":       {store.AuditFilter{Workspace: "default"}, 3},
+		"kind":            {store.AuditFilter{Kind: "user"}, 2},
+		"name":            {store.AuditFilter{Name: "bob"}, 2},
+		"author":          {store.AuditFilter{Author: "ada"}, 6},
+		"workspaces only": {store.AuditFilter{WorkspacesOnly: true}, 5},
+		"next page":       {store.AuditFilter{Before: entries[4].ID}, 2},
+	} {
+		c.filter.Limit = 100
+		if got, err := s.Audit(ctx, c.filter); err != nil || len(got) != c.want {
+			t.Errorf("%s: got %d entries, want %d, %v", name, len(got), c.want, err)
+		}
+	}
+	if page, _ := s.Audit(ctx, store.AuditFilter{Limit: 2}); len(page) != 2 {
+		t.Errorf("got %d entries", len(page))
+	}
+}
+
+func TestAccountWritesAreAtomic(t *testing.T) {
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	if _, err := s.CreateUser(ctx, "ada", store.Rights{}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	writes := map[string]func() error{
+		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "team"); return err },
+		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "default") },
+		"CreateUser":      func() error { _, err := s.CreateUser(ctx, "bob", store.Rights{}, "hash"); return err },
+		"UpdateUser":      func() error { _, err := s.UpdateUser(ctx, "ada", store.Rights{Administrator: true}, "new"); return err },
+		"ChangePassword":  func() error { return s.ChangePassword(ctx, "ada", "new", "") },
+		"DeleteUser":      func() error { return s.DeleteUser(ctx, "ada") },
+	}
+	refused := func(reason string, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := writes[name](); err == nil {
+				t.Errorf("%s: %s succeeded", reason, name)
+			}
+		}
+		execute(t, url, `DO $$ BEGIN
+			ASSERT (SELECT count(*) = 1 AND bool_and(password_hash = 'hash' AND NOT administrator) FROM users);
+			ASSERT (SELECT count(*) = 1 FROM workspaces); END $$`)
+	}
+	execute(t, url, "ALTER TABLE audit_log RENAME TO other")
+	refused("no audit log", "CreateWorkspace", "DeleteWorkspace", "CreateUser", "UpdateUser", "ChangePassword", "DeleteUser")
+	execute(t, url, "ALTER TABLE other RENAME TO audit_log; ALTER TABLE tokens RENAME TO other")
+	refused("no tokens", "UpdateUser", "ChangePassword")
+	execute(t, url, "ALTER TABLE users ADD CHECK (NOT administrator AND password_hash = 'hash')")
+	refused("refused values", "UpdateUser", "ChangePassword")
+	execute(t, url, "CREATE TABLE holders (name text REFERENCES users (name)); INSERT INTO holders VALUES ('ada')")
+	refused("the row is kept", "DeleteUser")
+}
