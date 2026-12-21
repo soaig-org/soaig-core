@@ -4,6 +4,10 @@
 pre-commit:
   parallel: true
   jobs:
+    - name: secrets
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+      skip:
+        - run: "! command -v gitleaks"
     - name: go format
       glob: "*.go"
       exclude: ["*.pb.go"]
