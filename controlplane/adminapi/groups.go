@@ -3,6 +3,8 @@ package adminapi
 import (
 	"context"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 )
@@ -36,8 +38,8 @@ func (s *server) putGroup(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if len(name) > maxGroupNameLength || body.Name != "" && body.Name != name {
-		return invalidField("name", "must be the one of the address, 256 bytes long at most")
+	if !validGroupName(name) || body.Name != "" && body.Name != name {
+		return invalidField("name", "must be the one of the address, a text of 256 bytes at most")
 	}
 	rights, err := s.checkRights(r.Context(), body.rightsDocument)
 	if err != nil {
@@ -49,6 +51,11 @@ func (s *server) putGroup(w http.ResponseWriter, r *http.Request) error {
 	}
 	reply(w, http.StatusOK, saved)
 	return nil
+}
+
+// validGroupName accepts what a provider may call a group, and PostgreSQL can hold.
+func validGroupName(name string) bool {
+	return len(name) <= maxGroupNameLength && utf8.ValidString(name) && !strings.ContainsRune(name, 0)
 }
 
 func (s *server) deleteGroup(w http.ResponseWriter, r *http.Request) error {
