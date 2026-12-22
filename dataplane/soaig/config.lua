@@ -17,6 +17,10 @@ local APPLIED_VERSION = "applied_version"
 local POLL_SECONDS = 0.25
 local APPLY_TIMEOUT_SECONDS = 15
 
+-- An empty list stays a list when a plugin encodes a part of its configuration.
+local json = cjson.new()
+json.decode_array_with_array_mt(true)
+
 local current
 local loaded_generation = -1
 
@@ -31,7 +35,7 @@ function _M.read()
     return nil, err
   end
   local document
-  document, err = cjson.decode(content)
+  document, err = json.decode(content)
   if not document then
     return nil, "invalid JSON: " .. err
   end

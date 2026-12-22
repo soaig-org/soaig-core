@@ -10,6 +10,7 @@ local queue = require "soaig.queue"
 local random_bytes = require("resty.random").bytes
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
+local uri = require "soaig.uri"
 
 local soaig = {
   version = "0.2.0",
@@ -55,6 +56,13 @@ end
 --- Normalized path, as used for routing.
 function soaig.request.path()
   return context().path
+end
+
+--- Path after the one of the route: "/42" for "/orders/42" on the route "/orders".
+function soaig.request.route_path()
+  local ctx = context()
+  local rest = ctx.path:sub(ctx.prefix_length + 1)
+  return rest == "" and "/" or rest
 end
 
 -- Read everything rather than the first 100, which a client could fill up. The
@@ -117,6 +125,27 @@ end
 
 function soaig.request.clear_query(name)
   soaig.request.change_query({ name })
+end
+
+--- Path that a client asks for to reach this path of the service.
+local function client_path(ctx, path)
+  return ctx.route.strip_path and ctx.path:sub(1, ctx.prefix_length) .. path or path
+end
+
+--- Sends another request to the service, in the access phase. Fields: method,
+-- path (the one of the service, already encoded), query and body. Returns nil
+-- when the route does not serve it, see soaig.route.serves.
+function soaig.request.rewrite(request)
+  if not soaig.route.serves(request.method, request.path) then
+    return nil, "the route does not serve this request"
+  end
+  local ctx = context()
+  ctx.path = client_path(ctx, request.path)
+  ngx.req.read_body()
+  ngx.req.set_method(ngx["HTTP_" .. request.method])
+  ngx.req.set_uri_args(request.query or {})
+  ngx.req.set_body_data(request.body or "")
+  return true
 end
 
 --- Size of the request body, in bytes. A body sent without its length is read
@@ -234,8 +263,23 @@ function soaig.response.chunk()
   return ngx.arg[1]
 end
 
+--- Replaces this part of the body. Remove Content-Length in header_filter first.
+function soaig.response.set_chunk(text)
+  ngx.arg[1] = text
+end
+
+--- True for the last part of the body, which may be empty.
+function soaig.response.last_chunk()
+  return ngx.arg[2]
+end
+
 function soaig.response.status()
   return ngx.status
+end
+
+--- Changes the status, for the header_filter phase.
+function soaig.response.set_status(status)
+  ngx.status = status
 end
 
 --- Ends the request with a response from the gateway.
@@ -274,6 +318,18 @@ end
 
 function soaig.route.get()
   return public(context().route)
+end
+
+--- Tells whether a client that sends this method and this path of the service
+-- goes through the current route, with the same plugins.
+function soaig.route.serves(method, path)
+  local ctx = context()
+  local target = client_path(ctx, path)
+  if uri.normalize(target) ~= target then
+    return false
+  end
+  local route, prefix_length = ctx.snapshot.router:match(ctx.host, target, method, soaig.request.header)
+  return route == ctx.route and (not route.strip_path or prefix_length == ctx.prefix_length)
 end
 
 function soaig.service.get()

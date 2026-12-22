@@ -117,6 +117,71 @@ describe("soaig SDK", function()
     assert.is_nil(request.header["Content-Length"])
   end)
 
+  describe("rewrite", function()
+    --- A request to /orders/mcp, on the route /orders.
+    local function on_route(options)
+      local request = helpers.context({ path = "/orders/mcp", method = "POST", body = "{}", args = { a = "b" } })
+      local ctx = request.ctx.soaig
+      ctx.route.strip_path, ctx.route.paths, ctx.prefix_length = true, { "/orders" }, 7
+      for name, value in pairs(options or {}) do
+        ctx.route[name] = value
+      end
+      local admin = { name = "admin", paths = { "/orders/admin" } }
+      ctx.snapshot.router = require("soaig.router").new({ ctx.route, admin })
+      return request
+    end
+
+    it("replaces the request that goes to the service", function()
+      local request = on_route()
+      assert.equal("/mcp", soaig.request.route_path())
+      assert.is_true(soaig.request.rewrite({ method = "PUT", path = "/42", query = { c = "d" }, body = "[]" }))
+      assert.equal("/42", soaig.request.route_path())
+      assert.equal("/orders/42", soaig.request.path())
+      assert.equal(ngx.HTTP_PUT, request.req.get_method())
+      assert.same({ c = "d" }, request.req.get_uri_args())
+      assert.equal("[]", request.req.get_body_data())
+    end)
+
+    it("removes the query and the body", function()
+      local request = on_route()
+      assert.is_true(soaig.request.rewrite({ method = "GET", path = "/" }))
+      assert.same({}, request.req.get_uri_args())
+      assert.equal("", request.req.get_body_data())
+    end)
+
+    it("never reaches what the route does not serve", function()
+      on_route()
+      assert.is_nil(soaig.request.rewrite({ method = "GET", path = "/admin/users" }))
+      assert.equal("/orders/mcp", soaig.request.path())
+      assert.is_false(soaig.route.serves("GET", "/../secret"))
+      on_route({ methods = { "POST" } })
+      assert.is_false(soaig.route.serves("GET", "/42"))
+      on_route({ paths = { "/orders", "/orders/old" } })
+      assert.is_false(soaig.route.serves("GET", "/old/42"))
+    end)
+
+    it("keeps the path of the service when the route does", function()
+      on_route({ strip_path = false })
+      assert.is_true(soaig.route.serves("GET", "/orders/42"))
+      assert.is_false(soaig.route.serves("GET", "/customers"))
+    end)
+
+    it("names the root of a route", function()
+      on_route().ctx.soaig.path = "/orders"
+      assert.equal("/", soaig.request.route_path())
+    end)
+  end)
+
+  it("changes the response as it goes", function()
+    local request = helpers.context()
+    request.arg = { "a", true }
+    soaig.response.set_chunk("b")
+    soaig.response.set_status(201)
+    assert.equal("b", soaig.response.chunk())
+    assert.is_true(soaig.response.last_chunk())
+    assert.equal(201, soaig.response.status())
+  end)
+
   it("describes the route and its service", function()
     local request = helpers.context()
     assert.same({ id = "r1", name = "orders", workspace = "default" }, soaig.route.get())

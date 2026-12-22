@@ -47,6 +47,12 @@ describe("config", function()
     assert.equal(4, config.current().version)
   end)
 
+  it("keeps empty lists as lists", function()
+    write('{"format":1,"version":4,"consumers":{"c1":{"groups":[]}}}')
+    start()
+    assert.equal('{"groups":[]}', require("cjson.safe").encode(config.current().consumers.c1))
+  end)
+
   it("swaps to a new version on reload", function()
     write('{"format":1,"version":4}')
     start()
