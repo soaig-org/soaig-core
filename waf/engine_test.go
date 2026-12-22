@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/soaig-org/soaig-core/waf"
 )
@@ -164,9 +165,34 @@ func TestRulesAddTheirScore(t *testing.T) {
 	if verdict := inspect(t, request("POST", "/?coupon=FREE&note=wire", "application/json", `{"a":`), settings); verdict.Status != 400 {
 		t.Errorf("got %+v", verdict)
 	}
-	for _, rule := range []waf.Rule{{Field: "NOTHING", Pattern: "a"}, {Field: "ARGS", Pattern: "("}} {
+	for _, rule := range []waf.Rule{{Field: "NOTHING", Pattern: "a"}, {Field: "ARGS", Pattern: "("}, {Field: "ARGS", Pattern: `\pL{0,999}`}} {
 		if _, err := engine.Inspect(request("GET", "/", "", ""), waf.Settings{Rules: []waf.Rule{rule}}); err == nil {
 			t.Errorf("%+v is not a rule", rule)
+		}
+	}
+}
+
+// The engine is shared: expensive rules must not keep it for themselves.
+func TestRulesStopWhenTheyTakeTooLong(t *testing.T) {
+	rules := make([]waf.Rule, 50)
+	for i := range rules {
+		rules[i] = waf.Rule{Name: "slow", Field: "ARGS", Pattern: fmt.Sprintf(`\pL{0,240}%d$`, i), Score: 1}
+	}
+	slow := request("POST", "/", "application/json", `{"a":"`+strings.Repeat("a", 100_000)+`"}`)
+	started := time.Now()
+	_, err := engine.Inspect(slow, waf.Settings{ParanoiaLevel: 1, Threshold: 5, Rules: rules})
+	if err == nil || !strings.Contains(err.Error(), "take more than") {
+		t.Errorf("got %v after %s", err, time.Since(started))
+	}
+}
+
+// More patterns than the engine keeps.
+func TestManyPatterns(t *testing.T) {
+	for i := range 600 {
+		rule := waf.Rule{Name: "mine", Field: "ARGS:a", Pattern: fmt.Sprintf("^%d$", i), Score: 5}
+		settings := waf.Settings{ParanoiaLevel: 1, Threshold: 5, Rules: []waf.Rule{rule}}
+		if verdict := inspect(t, request("GET", fmt.Sprintf("/?a=%d", i), "", ""), settings); verdict.Status != 403 {
+			t.Fatalf("pattern %d: got %+v", i, verdict)
 		}
 	}
 }

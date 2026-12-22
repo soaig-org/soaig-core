@@ -56,7 +56,7 @@ A rule adds its `score` when its `pattern` is in the `field`. The request is an 
 | `REQUEST_HEADERS`, `REQUEST_COOKIES` | Every header or cookie, or one of them with `:name` |
 | `XML` | The texts and the attributes of an XML body |
 
-The others are in the schema. `REQUEST_BODY` is empty for a JSON or XML body: use `ARGS` or `XML`. The pattern is a [regular expression of Go](https://pkg.go.dev/regexp/syntax): there is no `(?=…)`. A pattern that is not valid is refused when you save it. Start in the mode `detect`, as with the other rules.
+The others are in the schema. `REQUEST_BODY` is empty for a JSON or XML body: use `ARGS` or `XML`. The pattern is a [regular expression of Go](https://pkg.go.dev/regexp/syntax): there is no `(?=…)`. A pattern that is not valid, or too expensive because of long repetitions such as `{0,999}`, is refused when you save it. When the rules of a route take more than a second for a request, `on_failure` applies. Start in the mode `detect`, as with the other rules.
 
 ## What a client receives
 

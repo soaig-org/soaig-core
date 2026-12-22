@@ -71,9 +71,9 @@
             "pattern": "^(ARGS|ARGS_GET|ARGS_POST|ARGS_NAMES|FILES|FILES_NAMES|QUERY_STRING|REQUEST_BASENAME|REQUEST_BODY|REQUEST_COOKIES|REQUEST_COOKIES_NAMES|REQUEST_FILENAME|REQUEST_HEADERS|REQUEST_HEADERS_NAMES|REQUEST_LINE|REQUEST_URI|REQUEST_URI_RAW|XML)(:[^\\x00-\\x1f\\x7f]+)?$"
           },
           "pattern": {
-            "description": "Regular expression to find, in the syntax of Go. Start with (?i) to ignore the case.",
+            "description": "Regular expression to find, in the syntax of Go. Start with (?i) to ignore the case. Long repetitions such as {0,999} are refused.",
             "type": "string",
-            "format": "regex",
+            "format": "bounded-regex",
             "minLength": 1,
             "maxLength": 1000
           },

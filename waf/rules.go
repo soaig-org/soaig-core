@@ -5,10 +5,13 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/corazawaf/coraza/v3/collection"
 	"github.com/corazawaf/coraza/v3/types"
 	"github.com/corazawaf/coraza/v3/types/variables"
+
+	"github.com/soaig-org/soaig-core/internal/pattern"
 )
 
 // Rule is written by the administrator, beside the ones of OWASP. It matches when the
@@ -20,25 +23,45 @@ type Rule struct {
 	Score   int    `json:"score"`
 }
 
-// The patterns come with each request, and compiling one takes longer than using it.
-// They are only written by administrators, so there are few of them.
-var patterns sync.Map
+// How long the rules of a route may take for one request. The engine is shared by all
+// the workspaces, and many rules on a large body would keep it busy.
+const rulesBudget = time.Second
 
-func compiled(pattern string) (*regexp.Regexp, error) {
-	if known, ok := patterns.Load(pattern); ok {
-		return known.(*regexp.Regexp), nil
+// Enough for the rules of many routes, and a few tens of megabytes at worst.
+const maxPatterns = 500
+
+// The patterns come with each request, and compiling one takes longer than using it.
+var patterns = cache{known: map[string]*regexp.Regexp{}}
+
+type cache struct {
+	mutex sync.RWMutex
+	known map[string]*regexp.Regexp
+}
+
+func (c *cache) compile(text string) (*regexp.Regexp, error) {
+	c.mutex.RLock()
+	known, ok := c.known[text]
+	c.mutex.RUnlock()
+	if ok {
+		return known, nil
 	}
-	expression, err := regexp.Compile(pattern)
+	expression, err := pattern.Compile(text)
 	if err != nil {
 		return nil, err
 	}
-	patterns.Store(pattern, expression)
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	if len(c.known) >= maxPatterns {
+		// The ones in use come back with the next requests.
+		clear(c.known)
+	}
+	c.known[text] = expression
 	return expression, nil
 }
 
 // find returns the values of the request that match the rule.
 func (r Rule) find(tx transaction) ([]types.MatchData, error) {
-	pattern, err := compiled(r.Pattern)
+	expression, err := patterns.compile(r.Pattern)
 	if err != nil {
 		return nil, fmt.Errorf("rule %q: %w", r.Name, err)
 	}
@@ -48,7 +71,7 @@ func (r Rule) find(tx transaction) ([]types.MatchData, error) {
 	}
 	found := []types.MatchData{}
 	for _, value := range values {
-		if pattern.MatchString(value.Value()) {
+		if expression.MatchString(value.Value()) {
 			found = append(found, value)
 		}
 	}
@@ -90,6 +113,6 @@ func parseField(field string) (target, error) {
 	if !strings.Contains(key, "*") {
 		return target{variable: variable, key: key}, nil
 	}
-	keys, err := compiled("(?is)^" + strings.ReplaceAll(regexp.QuoteMeta(key), `\*`, ".*") + "$")
+	keys, err := regexp.Compile("(?is)^" + strings.ReplaceAll(regexp.QuoteMeta(key), `\*`, ".*") + "$")
 	return target{variable: variable, key: key, keys: keys}, err
 }

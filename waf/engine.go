@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"time"
 
 	coreruleset "github.com/corazawaf/coraza-coreruleset/v4"
 	"github.com/corazawaf/coraza/v3"
@@ -125,7 +126,11 @@ func (e *Engine) Inspect(request *Request, settings Settings) (Verdict, error) {
 // in the list, which the logs cut.
 func addRules(tx transaction, settings Settings, verdict *Verdict) error {
 	added := []Match{}
+	started := time.Now()
 	for _, rule := range settings.Rules {
+		if time.Since(started) > rulesBudget {
+			return fmt.Errorf("the rules of this route take more than %s", rulesBudget)
+		}
 		found, err := rule.find(tx)
 		if err != nil {
 			return err

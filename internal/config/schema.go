@@ -13,6 +13,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
+
+	"github.com/soaig-org/soaig-core/internal/pattern"
 )
 
 var printer = message.NewPrinter(language.English)
@@ -39,6 +41,7 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
 	compiler.RegisterFormat(&jsonschema.Format{Name: "cidr", Validate: validateCIDR})
+	compiler.RegisterFormat(&jsonschema.Format{Name: "bounded-regex", Validate: validateRegex})
 	location := "soaig:///" + name
 	if err := compiler.AddResource(location, document); err != nil {
 		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
@@ -48,6 +51,16 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return schema{compiled: compiled, document: object}, content, nil
+}
+
+// validateRegex accepts an expression that is cheap enough to run on any request.
+func validateRegex(value any) error {
+	text, ok := value.(string)
+	if !ok {
+		return nil
+	}
+	_, err := pattern.Compile(text)
+	return err
 }
 
 // validateCIDR accepts an address or a range of addresses.
