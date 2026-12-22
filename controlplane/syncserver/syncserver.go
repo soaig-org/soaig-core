@@ -186,7 +186,7 @@ func (s *Server) Connect(stream stream) error {
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
 	go func() { received <- s.receive(stream, node, logger) }()
-	return s.send(stream, node.Cluster, hello.GetSnapshotVersion(), received)
+	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
 }
 
 // register makes a cluster that nobody declared visible to the administrators.
@@ -203,11 +203,14 @@ func (s *Server) register(ctx context.Context, cluster string) error {
 
 // send pushes each new snapshot until the data plane leaves. known is the version
 // that the data plane already has.
-func (s *Server) send(stream stream, cluster string, known uint64, received <-chan error) error {
+func (s *Server) send(stream stream, identity identity, known uint64, received <-chan error) error {
 	for {
 		latest, changed := s.current()
+		if latest != nil && identity.moved(latest) {
+			return status.Error(codes.Aborted, "the cluster of this gateway changed")
+		}
 		if latest != nil && latest.version() != known {
-			message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: latest.of(cluster)}}
+			message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: latest.of(identity.cluster)}}
 			if err := stream.Send(message); err != nil {
 				return err
 			}

@@ -159,7 +159,9 @@ func TestGroups(t *testing.T) {
 	} {
 		c.do("PUT", path, body, http.StatusUnprocessableEntity)
 	}
-	c.do("PUT", "/v1/groups/"+strings.Repeat("a", 257), `{"administrator":true,"roles":{}}`, http.StatusUnprocessableEntity)
+	for _, name := range []string{strings.Repeat("a", 257), "a%00b", "a%FFb"} {
+		c.do("PUT", "/v1/groups/"+name, `{"administrator":true,"roles":{}}`, http.StatusUnprocessableEntity)
+	}
 	c.do("DELETE", path, "", http.StatusNoContent)
 	c.do("DELETE", path, "", http.StatusNotFound)
 	c.do("GET", path, "", http.StatusNotFound)
