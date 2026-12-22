@@ -48,8 +48,10 @@ func newHandler(t *testing.T, s adminapi.Store, now func() time.Time, addresses 
 	if err != nil {
 		t.Fatal(err)
 	}
+	portal := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 	return adminapi.New(adminapi.Options{
-		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas, Addresses: addresses,
+		Portal: portal,
+		Store:  s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas, Addresses: addresses,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now,
 	})
 }

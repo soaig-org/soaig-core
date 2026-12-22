@@ -107,6 +107,48 @@ describe("counters", function()
     assert.equal(5, counters.get("a"))
   end)
 
+  it("shares what is taken back after an exchange", function()
+    for _ = 1, 4 do
+      counters.add("a", 1000, 60, true)
+      counters.sync()
+      counters.add("a", -600, 60, true)
+      counters.sync()
+    end
+    assert.equal(1600, server["soaig:a"])
+    assert.equal(1600, counters.get("a"))
+  end)
+
+  it("shares what is taken back while the server is down", function()
+    counters.add("a", 1, 60, true)
+    counters.add("a", 1, 60, true)
+    failure = "pipeline"
+    during = function() counters.add("a", -1, 60, true) end
+    counters.sync()
+    failure, during, server = nil, nil, {}
+    counters.sync()
+    assert.equal(1, server["soaig:a"])
+    assert.equal(1, counters.get("a"))
+  end)
+
+  it("sends a counter once for each exchange", function()
+    for _ = 1, 10 do
+      counters.add("a", 1, 60, true)
+      counters.add("a", -1, 60, true)
+    end
+    assert.equal(1, counters.sync())
+  end)
+
+  it("puts a counter on the list again when memory was full", function()
+    local dict = ngx.shared.soaig_counters
+    local rpush = stub(getmetatable(dict).__index, "rpush", function() return nil, "no memory" end)
+    counters.add("a", 1, 60, true)
+    rpush:revert()
+    assert.equal(0, counters.sync())
+    counters.add("a", 1, 60, true)
+    counters.sync()
+    assert.equal(2, server["soaig:a"])
+  end)
+
   it("counts alone while the server is down, then catches up", function()
     for _, reason in ipairs({ "connect", "pipeline" }) do
       failure = reason

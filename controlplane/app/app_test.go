@@ -42,7 +42,7 @@ func environment(values map[string]string) func(string) string {
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls",
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal",
 		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir}
 	if err != nil || !reflect.DeepEqual(c, want) {
 		t.Errorf("%+v, %v", c, err)
@@ -50,6 +50,7 @@ func TestConfigFromEnv(t *testing.T) {
 	for _, values := range []map[string]string{
 		{"SOAIG_ADMIN_TOKEN": token},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": "short"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "yes"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/33"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_TRUSTED_PROXIES": "proxy.local"},
@@ -57,6 +58,13 @@ func TestConfigFromEnv(t *testing.T) {
 		if _, err := app.ConfigFromEnv(environment(values)); err == nil {
 			t.Errorf("%v is accepted", values)
 		}
+	}
+}
+
+func TestPortalCanBeTurnedOff(t *testing.T) {
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off"}))
+	if err != nil || c.PortalDir != "" {
+		t.Errorf("%+v, %v", c, err)
 	}
 }
 
@@ -85,9 +93,13 @@ func certificates(t *testing.T) string {
 
 func TestRun(t *testing.T) {
 	dir := certificates(t)
+	portalDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(portalDir, "index.html"), []byte("the portal"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	config := app.Config{
 		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(dir, "control-plane"),
-		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0",
+		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", PortalDir: portalDir,
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -113,6 +125,17 @@ func TestRun(t *testing.T) {
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
 		t.Errorf("got %s", response.Status)
+	}
+
+	request, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://"+admin.String()+"/", nil)
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if string(page) != "the portal" {
+		t.Errorf("got %s %s", response.Status, page)
 	}
 
 	tlsConfig, err := pki.ClientTLS(filepath.Join(dir, "node"))
@@ -149,6 +172,19 @@ func TestRun(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Error("an open stream prevents the shutdown")
+	}
+}
+
+func TestRunWithoutTheFilesOfThePortal(t *testing.T) {
+	for _, portalDir := range []string{"", t.TempDir()} {
+		config := app.Config{
+			DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(certificates(t), "control-plane"),
+			AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", PortalDir: portalDir,
+		}
+		ctx, stop := context.WithCancel(t.Context())
+		if err := app.Run(ctx, config, logger, func(_, _ net.Addr) { stop() }); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

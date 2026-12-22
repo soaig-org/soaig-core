@@ -107,7 +107,8 @@ Soaig is running.
   Metrics      http://localhost:${SOAIG_STATUS_PORT:-8100}/metrics
 EOF
   [ "$1" = standalone ] || cat <<EOF
-  Admin API    http://localhost:${SOAIG_ADMIN_PORT:-8001}  (token in deploy/dev/.env)
+  Portal       http://localhost:${SOAIG_ADMIN_PORT:-8001}/portal/  (token in deploy/dev/.env)
+  Admin API    http://localhost:${SOAIG_ADMIN_PORT:-8001}
 EOF
   [ "$1" != obs ] || cat <<EOF
   Prometheus   http://localhost:${SOAIG_PROMETHEUS_PORT:-9090}
