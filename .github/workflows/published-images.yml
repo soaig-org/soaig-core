@@ -1,0 +1,54 @@
+# Looks every day for vulnerabilities found since the last version was published.
+name: Published images
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    name: scan (${{ matrix.image }}, ${{ matrix.architecture }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [gateway, control-plane]
+        architecture: [amd64, arm64]
+    steps:
+      - name: Known vulnerabilities that have a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: docker.io/ltoinel/soaig-${{ matrix.image }}:latest
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+        env:
+          TRIVY_PLATFORM: linux/${{ matrix.architecture }}
+
+  # A failed schedule only warns the last author of this file, an issue warns
+  # everyone who watches the repository.
+  report:
+    needs: scan
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, once
+        run: |
+          opened=$(gh issue list --app github-actions --limit 100 --json title --jq 'any(.[]; .title == env.TITLE)')
+          "$opened" || gh issue create --title "$TITLE" --body "$BODY"
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TITLE: The daily scan of the published images failed
+          BODY: |
+            The scan found a high or critical vulnerability that has a fix, or it could not run. See [its log](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+            To fix a vulnerability, update what brings it and publish a new version. Close this issue once the scan passes.
