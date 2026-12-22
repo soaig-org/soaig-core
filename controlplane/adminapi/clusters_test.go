@@ -22,6 +22,9 @@ func TestClusters(t *testing.T) {
 		t.Errorf("%v", saved)
 	}
 	admin.do("PUT", "/v1/clusters/orders", `{"workspaces":["orders"]}`, http.StatusOK)
+	if got := admin.do("GET", "/v1/audit?kind=cluster", "", http.StatusOK)["items"].([]any); len(got) != 2 {
+		t.Errorf("audit: %v", got)
+	}
 	viewer.do("PUT", path, document, http.StatusForbidden)
 	viewer.do("DELETE", path, "", http.StatusForbidden)
 

@@ -1877,7 +1877,7 @@ components:
           - delete
         workspace:
           type: string
-          description: Absent when a user changed.
+          description: Absent when a user or a cluster changed.
         kind:
           enum:
           - upstream
@@ -1888,6 +1888,7 @@ components:
           - plugin
           - workspace
           - user
+          - cluster
         name:
           type: string
         before:
