@@ -169,6 +169,65 @@ describe("jwt", function()
     assert.is_nil(request.request_headers.Authorization)
   end)
 
+  describe("for the applications that sign people in", function()
+    local RESOURCE = "https://mcp.test/orders/mcp"
+    local METADATA = "/orders/mcp/.well-known/oauth-protected-resource"
+
+    local function ask(conf, path)
+      local request = helpers.context({ path = path })
+      plugin.access(conf)
+      return request
+    end
+
+    it("says who issues the tokens, without a token", function()
+      local request = ask(prepare({ resource = RESOURCE, scopes = { "orders", "openid" } }), METADATA)
+      assert.equal(200, request.exited)
+      assert.equal("application/json", request.header["Content-Type"])
+      assert.same({
+        resource = RESOURCE,
+        authorization_servers = { "https://id.test" },
+        scopes_supported = { "orders", "openid" },
+        bearer_methods_supported = { "header" },
+      }, cjson.decode(request.body()))
+    end)
+
+    it("protects every other path", function()
+      local conf = prepare({ resource = RESOURCE })
+      for _, path in ipairs({ "/orders/mcp", METADATA .. "/x", "/.well-known/oauth-protected-resource" }) do
+        assert.equal(401, ask(conf, path).exited, path)
+      end
+      assert.equal(401, ask(prepare(), METADATA).exited)
+    end)
+
+    it("leads there when it refuses a request", function()
+      local function challenge(options)
+        return ask(prepare(options), "/orders/mcp").header["WWW-Authenticate"]
+      end
+      local expected = 'Bearer realm="soaig", resource_metadata="https://mcp.test' .. METADATA .. '"'
+      assert.equal(expected, challenge({ resource = RESOURCE }))
+      assert.equal(expected .. ', scope="orders openid"', challenge({ resource = RESOURCE, scopes = { "orders", "openid" } }))
+      assert.equal('Bearer realm="soaig"', challenge())
+    end)
+
+    it("accepts an address without a path", function()
+      for _, resource in ipairs({ "https://mcp.test", "https://mcp.test/" }) do
+        local request = ask(prepare({ resource = resource }), "/.well-known/oauth-protected-resource")
+        assert.equal(200, request.exited)
+        assert.equal(resource, cjson.decode(request.body()).resource)
+      end
+    end)
+
+    it("only accepts the tokens issued for this address", function()
+      local conf = prepare({ resource = RESOURCE })
+      assert.equal(401, (call(conf, token())))
+      assert.is_nil((call(conf, token({ claims = { aud = RESOURCE } }))))
+      -- Some issuers cannot put an address in the token.
+      conf = prepare({ resource = RESOURCE, audiences = { "api" } })
+      assert.is_nil((call(conf, token())))
+      assert.equal(401, (call(conf, token({ claims = { aud = RESOURCE } }))))
+    end)
+  end)
+
   it("reads the keys again for a new one, but not too often", function()
     local conf = prepare()
     local rotated = pkey.new({ type = "RSA", bits = 2048 })

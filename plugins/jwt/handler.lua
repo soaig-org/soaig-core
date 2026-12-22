@@ -14,6 +14,9 @@ local KEYS_TTL = 600
 local MIN_REFRESH_SECONDS = 30
 local FAILURE_TTL = 5
 local TIMEOUT_MS = 5000
+-- Where an application learns who signs people in (RFC 9728), after the address
+-- of the resource: a route only receives what is under its own path.
+local METADATA_PATH = "/.well-known/oauth-protected-resource"
 
 local RSA, EC, ED25519 = "rsaEncryption", "id-ecPublicKey", "ED25519"
 local ALGORITHMS = {
@@ -215,9 +218,37 @@ local function verify(conf, token)
   return parsed.claims
 end
 
+-- resource ------------------------------------------------------------------
+
+local function set_of(values)
+  local set = {}
+  for _, value in ipairs(values) do
+    set[value] = true
+  end
+  return set
+end
+
+--- Prepares what tells an application how to obtain a token.
+local function describe_resource(prepared, config)
+  local base = config.resource:gsub("/$", "")
+  prepared.metadata_path = base:match("^https?://[^/]+(.*)$") .. METADATA_PATH
+  prepared.metadata = cjson.encode({
+    resource = config.resource,
+    authorization_servers = { config.issuer },
+    scopes_supported = config.scopes,
+    bearer_methods_supported = { "header" },
+  })
+  prepared.challenge = prepared.challenge .. ', resource_metadata="' .. base .. METADATA_PATH .. '"'
+  if config.scopes then
+    prepared.challenge = prepared.challenge .. ', scope="' .. table.concat(config.scopes, " ") .. '"'
+  end
+end
+
 -- phases --------------------------------------------------------------------
 
 function _M.prepare(config)
+  -- A token is only good for the resource that it was issued for.
+  local audiences = config.audiences or config.resource and { config.resource }
   local prepared = {
     issuer = config.issuer,
     jwks_uri = config.jwks_uri,
@@ -226,15 +257,14 @@ function _M.prepare(config)
     consumer_required = config.consumer_required,
     leeway = config.leeway,
     hide_credentials = config.hide_credentials,
+    audiences = audiences and set_of(audiences),
+    challenge = 'Bearer realm="soaig"',
   }
+  if config.resource then
+    describe_resource(prepared, config)
+  end
   for _, name in ipairs(config.algorithms) do
     prepared.algorithms[name] = ALGORITHMS[name]
-  end
-  if config.audiences then
-    prepared.audiences = {}
-    for _, audience in ipairs(config.audiences) do
-      prepared.audiences[audience] = true
-    end
   end
   if config.public_key then
     local key, err = open_key(config.public_key, "PEM")
@@ -246,21 +276,24 @@ function _M.prepare(config)
   return prepared
 end
 
-local function reject(message, details)
-  return soaig.response.error(401, "unauthorized", message, { ["WWW-Authenticate"] = 'Bearer realm="soaig"' .. (details or "") })
+local function reject(conf, message, details)
+  return soaig.response.error(401, "unauthorized", message, { ["WWW-Authenticate"] = conf.challenge .. (details or "") })
 end
 
 function _M.access(conf)
+  if conf.metadata and soaig.request.path() == conf.metadata_path then
+    return soaig.response.exit(200, conf.metadata, { ["Content-Type"] = "application/json" })
+  end
   local token = (soaig.request.header("authorization") or ""):match("^[Bb]earer +(%S+)$")
   if not token then
-    return reject("A token is required.")
+    return reject(conf, "A token is required.")
   end
   local claims, message, status = verify(conf, token)
   if status then
     return soaig.response.error(status, "unavailable", message)
   end
   if not claims then
-    return reject(message, ', error="invalid_token"')
+    return reject(conf, message, ', error="invalid_token"')
   end
 
   local consumer = soaig.consumer.find(claims[conf.consumer_claim])

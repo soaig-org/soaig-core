@@ -16,3 +16,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0010](0010-openid-connect.md) | Sign people in with an OpenID Connect provider |
 | [0013](0013-mcp.md) | Offer an API to agents as tools, on the route that it already has |
 | [0014](0014-mcp-apps.md) | Show the answers of the tools with one interface that Soaig provides |
+| [0015](0015-oauth-protected-resource.md) | Lead the applications to the provider that signs people in |
