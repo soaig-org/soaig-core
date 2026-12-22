@@ -255,6 +255,24 @@ func TestUpgrade(t *testing.T) {
 	}
 }
 
+// The request line and the Host header must name the same host.
+func TestHostMismatch(t *testing.T) {
+	open := workspace(t, strings.ReplaceAll(plain, "hosts: [HOST]", "hosts: [HOST], preserve_host: true"))
+	for host, want := range map[string]int{open: 200, "admin.test": 400} {
+		conn, err := net.Dial("tcp", strings.TrimPrefix(gateway, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		_, _ = fmt.Fprintf(conn, "GET http://%s/ HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", open, host)
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil || response.StatusCode != want {
+			t.Errorf("Host %s: got %v, %v, want %d", host, response, err, want)
+		}
+		_ = conn.Close()
+	}
+}
+
 // Under load, connections to an upstream are reused rather than reopened, which
 // would exhaust the local ports.
 func TestUpstreamConnectionsAreReused(t *testing.T) {
