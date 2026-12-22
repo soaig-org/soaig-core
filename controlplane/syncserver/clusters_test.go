@@ -136,3 +136,35 @@ func TestForgedSnapshotsAreNotServed(t *testing.T) {
 		t.Errorf("version %d was served", got)
 	}
 }
+
+// Before the first snapshot, nobody knows the cluster of a pod. The account is
+// also one that may receive everything, which must not happen.
+func TestPodsWaitForTheClusters(t *testing.T) {
+	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100), err: errors.New("connection reset")},
+		fakePods{"pod": {Name: "soaig.gateway-x", ServiceAccount: "soaig:gateway"}}, true)
+	if _, err := f.connectAs(t, "Bearer pod", "").Recv(); status.Code(err) != codes.Unavailable {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestPodsFollowTheirCluster(t *testing.T) {
+	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)},
+		fakePods{"pod": {Name: "soaig.gateway-x", ServiceAccount: "soaig:gateway"}}, true)
+	s := f.connectAs(t, "Bearer pod", "")
+	if got := workspaces(t, s); len(got) != 2 {
+		t.Fatalf("without cluster: got %v", got)
+	}
+	f.store.mu.Lock()
+	f.store.clusters = map[string]config.SnapshotCluster{"payments": {Workspaces: []string{"payments"}, ServiceAccounts: []string{"soaig:gateway"}}}
+	f.store.mu.Unlock()
+	f.store.publish(2)
+	if _, err := s.Recv(); status.Code(err) != codes.Aborted {
+		t.Errorf("got %v", err)
+	}
+	if _, err := f.connectAs(t, "Bearer pod", "").Recv(); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("a gateway that does not name its cluster: got %v", err)
+	}
+	if got := workspaces(t, f.join(t, "Bearer pod", "", "payments", "")); !slices.Equal(got, []string{"payments"}) {
+		t.Errorf("got %v", got)
+	}
+}

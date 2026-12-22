@@ -14,6 +14,8 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0008](0008-users-and-roles.md) | Give people an account, a role by workspace, and keep a trace |
 | [0009](0009-clusters.md) | Group gateways in clusters that serve some workspaces |
 | [0010](0010-openid-connect.md) | Sign people in with an OpenID Connect provider |
+| [0011](0011-activity.md) | Learn the state of the services from the traffic |
+| [0012](0012-secrets-in-files.md) | Read the keys of other services from files, not from the configuration |
 | [0013](0013-mcp.md) | Offer an API to agents as tools, on the route that it already has |
 | [0014](0014-mcp-apps.md) | Show the answers of the tools with one interface that Soaig provides |
 | [0015](0015-oauth-protected-resource.md) | Lead the applications to the provider that signs people in |

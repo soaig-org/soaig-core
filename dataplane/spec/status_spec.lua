@@ -45,6 +45,14 @@ describe("status", function()
     assert.is_number(document.started_at)
   end)
 
+  it("names the consumers to the agent only", function()
+    config.current = function() end
+    local _, public = answer("status")
+    assert.is_nil(public.activity)
+    local _, private = answer("report")
+    assert.same({ services = {}, consumers = {} }, private.activity)
+  end)
+
   it("exposes metrics", function()
     ngx.shared.soaig_control:set("applied_version", 7)
     local targets = { { host = "a", port = 80 }, { host = "b", port = 80, down = true } }

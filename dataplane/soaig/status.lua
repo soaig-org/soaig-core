@@ -1,4 +1,5 @@
 --- Local endpoints: health, node status, metrics and the reload command.
+local activity = require "soaig.activity"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local health = require "soaig.health"
@@ -70,6 +71,13 @@ end
 
 function _M.status()
   return reply(200, _M.collect())
+end
+
+--- The status for the agent. It names consumers, which the public port must not.
+function _M.report()
+  local status = _M.collect()
+  status.activity = activity.report(config.current())
+  return reply(200, status)
 end
 
 function _M.metrics()

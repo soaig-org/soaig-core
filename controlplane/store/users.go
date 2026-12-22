@@ -28,6 +28,8 @@ type Rights struct {
 	Roles         map[string]Role `json:"roles"`
 }
 
+func (r Rights) none() bool { return !r.Administrator && len(r.Roles) == 0 }
+
 // In returns the role in a workspace, empty when there is none.
 func (r Rights) In(workspace string) Role {
 	if r.Administrator {

@@ -9,6 +9,7 @@ describe("prometheus", function()
     if options.no_route then
       request.ctx.soaig.route = nil
     end
+    request.ctx.soaig.llm = options.llm
     plugin.log(conf)
     metrics.flush()
     return metrics.render()
@@ -30,5 +31,17 @@ describe("prometheus", function()
     local text = call({}, { status = 404, var = {}, no_route = true })
     assert.matches('soaig_http_requests_total{workspace="",service="",route="",status="404"} 1', text, 1, true)
     assert.not_matches("soaig_http_upstream_duration_seconds_count{workspace=\"\"", text, 1, true)
+  end)
+
+  it("counts the tokens of a model", function()
+    local usage = { input = 10, cached_input = 4, cache_write = 1, output = 3 }
+    local text = call({}, { var = {}, llm = { operation = "chat", model = "m", usage = usage, first_chunk = 0.5 } })
+    local labels = '{workspace="default",service="orders",route="orders",model="m"'
+    assert.matches("soaig_llm_tokens_total" .. labels .. ',type="input"} 10', text, 1, true)
+    assert.matches("soaig_llm_tokens_total" .. labels .. ',type="cached_input"} 4', text, 1, true)
+    assert.matches("soaig_llm_tokens_total" .. labels .. ',type="output"} 3', text, 1, true)
+    assert.matches("soaig_llm_first_chunk_seconds_sum" .. labels .. "} 0.500000", text, 1, true)
+    assert.not_matches("made%-up", call({}, { var = {}, llm = { operation = "chat", model = "made-up" } }))
+    call({}, { var = {}, llm = { operation = "chat", model = "m", usage = usage } })
   end)
 end)

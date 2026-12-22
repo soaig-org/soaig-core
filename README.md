@@ -13,7 +13,7 @@
 [![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 [![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 
-The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimalist and open source AI gateway. First, a solid API gateway. The AI features come next. OpenResty and Lua are on the path of the requests, a control plane in Go and PostgreSQL behind.
+The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimalist and open source AI gateway. First a solid API gateway, then the AI features, which have started with the calls to LLM providers. OpenResty and Lua are on the path of the requests, a control plane in Go and PostgreSQL behind.
 
 [Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
 
@@ -104,7 +104,7 @@ curl -X PUT http://localhost:8001/v1/clusters/payments \
 soaigctl certs --dir tls --cluster payments # beside the authority of the control plane
 ```
 
-The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
+The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with that certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
 
 ## Offer an API to AI agents
 
@@ -143,9 +143,10 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
+| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
 
 ## Settings
 
@@ -160,6 +161,7 @@ Gateway:
 | `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
+| `SOAIG_SECRETS_DIR` | | Keys that plugins present to other services: `<workspace>/<name>`. Changes are applied within 10 seconds |
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` is believed |
 | `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
@@ -185,7 +187,7 @@ Control plane:
 | `SOAIG_OIDC_GROUPS_CLAIM` | `groups` | Field of the identity token that lists the groups |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
-| `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway` |
+| `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 

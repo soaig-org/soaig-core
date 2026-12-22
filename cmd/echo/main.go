@@ -7,6 +7,7 @@
 //	/bytes/1024   sends that many bytes
 //	/connections  counts the connections accepted since the start
 //	/upgrade      switches to a protocol that echoes every byte
+//	/llm/v1/      answers like the models of OpenAI and Anthropic, see llm.go
 package main
 
 import (
@@ -75,6 +76,8 @@ func handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/connections", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, connections.Load()) })
 	mux.HandleFunc("/upgrade", upgrade)
+	mux.HandleFunc("POST /llm/v1/chat/completions", chat)
+	mux.HandleFunc("POST /llm/v1/messages", messages)
 	mux.HandleFunc("/status/{n}", func(w http.ResponseWriter, r *http.Request) {
 		status := number(r)
 		if status < 200 || status > 599 {
