@@ -185,6 +185,45 @@ describe("mcp", function()
     end)
   end)
 
+  describe("views", function()
+    local VIEWED = setmetatable({ name = "list_orders", view = "data" }, { __index = GET_ORDER })
+    local conf = prepare({ tools = { GET_ORDER, VIEWED } })
+    local UI = "io.modelcontextprotocol/ui"
+
+    it("are announced when a tool has one", function()
+      assert.same({ tools = {} }, answer(legacy("initialize")).result.capabilities)
+      for _, method in ipairs({ "initialize", "server/discover" }) do
+        assert.same({ tools = {}, resources = {}, extensions = { [UI] = {} } },
+          answer(legacy(method, nil, { conf = conf })).result.capabilities)
+      end
+    end)
+
+    it("are linked to their tools", function()
+      local listed = answer(legacy("tools/list", nil, { conf = conf })).result.tools
+      assert.is_nil(listed[1]._meta)
+      local uri = listed[2]._meta.ui.resourceUri
+      assert.equal(uri, answer(legacy("resources/list", nil, { conf = conf })).result.resources[1].uri)
+
+      local page = answer(legacy("resources/read", { uri = uri }, { conf = conf })).result.contents[1]
+      assert.equal(uri, page.uri)
+      assert.equal("text/html;profile=mcp-app", page.mimeType)
+      assert.matches("^<!doctype html>", page.text)
+      assert.same({ connectDomains = {}, resourceDomains = {} }, page._meta.ui.csp)
+    end)
+
+    it("are the only resources", function()
+      assert.matches('"resourceTemplates":[]', legacy("resources/templates/list", nil, { conf = conf }).body(), 1, true)
+      local missing = answer(legacy("resources/read", { uri = "ui://soaig/other" }, { conf = conf })).error
+      assert.equal(-32602, missing.code)
+      assert.equal("ui://soaig/other", missing.data.uri)
+    end)
+
+    it("are read with a header that names them", function()
+      local request = modern("resources/read", { uri = "ui://soaig/data" }, { ["Mcp-Name"] = "ui://soaig/other" })
+      assert.equal(-32020, answer(request).error.code)
+    end)
+  end)
+
   describe("tools", function()
     local function names(request)
       local list = {}

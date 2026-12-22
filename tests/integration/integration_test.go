@@ -173,7 +173,9 @@ paths:
   /admin:
     get: {operationId: getAdmin}
 `
-	tools, err := json.Marshal(manage(t, "POST", "/v1/mcp/tools", document, 200)["tools"])
+	proposed := manage(t, "POST", "/v1/mcp/tools", document, 200)["tools"].([]any)
+	proposed[0].(map[string]any)["view"] = "data"
+	tools, err := json.Marshal(proposed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +216,10 @@ plugins:
 	// Neither the tools that write, nor what belongs to another route.
 	got := ask("tools/list", "{}", nil)
 	if !strings.Contains(got, "getOrder") || strings.Contains(got, "deleteOrder") || strings.Contains(got, "getAdmin") {
+		t.Errorf("got %s", got)
+	}
+
+	if got := ask("resources/read", `{"uri":"ui://soaig/data"}`, nil); !strings.Contains(got, "<!doctype html>") {
 		t.Errorf("got %s", got)
 	}
 

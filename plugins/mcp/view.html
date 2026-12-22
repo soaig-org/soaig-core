@@ -1,0 +1,203 @@
+<!doctype html>
+<!--
+  Shows the JSON answer of a tool inside a chat application: a list as a table,
+  an object as its fields. It is an MCP App, so it talks to the application with
+  JSON-RPC messages: https://modelcontextprotocol.io/extensions/apps/overview
+  It loads nothing, and the answer of the API only becomes text, never HTML.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Data</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --color-background-primary: light-dark(#ffffff, #1c1c22);
+    --color-text-primary: light-dark(#1b1f3b, #f4f4f6);
+    --color-text-secondary: light-dark(#5b5f77, #b0b2c0);
+    --color-border-primary: light-dark(#dcdde4, #3a3b46);
+    --font-sans: system-ui, sans-serif;
+  }
+  body {
+    margin: 0;
+    padding: 12px;
+    background: var(--color-background-primary);
+    color: var(--color-text-primary);
+    font: 14px/1.5 var(--font-sans);
+    overflow-wrap: anywhere;
+  }
+  /* A row is cut at this height, which tells that there are more. */
+  .scroll { max-height: 24rem; overflow: auto; }
+  table { border-collapse: collapse; min-width: 100%; overflow-wrap: break-word; }
+  th, td {
+    padding: 6px 12px 6px 0;
+    border-bottom: 1px solid var(--color-border-primary);
+    text-align: start;
+    vertical-align: top;
+    min-width: 4rem;
+  }
+  thead th { position: sticky; top: 0; background: var(--color-background-primary); }
+  th button { all: unset; cursor: pointer; }
+  th button:focus-visible { outline: 2px solid; outline-offset: 2px; }
+  th, dt { color: var(--color-text-secondary); font-weight: 600; }
+  [aria-sort="ascending"] button::after { content: " ↑"; }
+  [aria-sort="descending"] button::after { content: " ↓"; }
+  dl { display: grid; grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+  dd { margin: 0; min-width: 0; }
+  /* A table needs the whole width. */
+  dt:has(+ dd > .scroll), dd:has(> .scroll) { grid-column: 1 / -1; }
+  summary { cursor: pointer; }
+  pre { margin: 0; white-space: pre-wrap; font: inherit; }
+</style>
+</head>
+<body>
+<main></main>
+<script>
+"use strict";
+
+// drawing ---------------------------------------------------------------------
+
+const isObject = (value) => typeof value === "object" && value !== null;
+
+function element(name, ...children) {
+  const created = document.createElement(name);
+  created.append(...children);
+  return created;
+}
+
+/** Keeps the digits of the numbers that JavaScript would round, such as long identifiers. */
+const exactNumber = (_, value, context) =>
+  Number.isInteger(value) && !Number.isSafeInteger(value) && context ? context.source : value;
+
+function draw(value) {
+  if (!isObject(value)) return element("span", String(value ?? "–"));
+  if (!Array.isArray(value)) return drawFields(value);
+  if (value.length === 0) return element("span", "No result");
+  if (value.some(isObject)) return drawTable(value);
+  return element("span", value.map((item) => item ?? "–").join(", "));
+}
+
+const isSimple = (value) => !isObject(value) || (Array.isArray(value) && !value.some(isObject));
+
+/** What a cell holds: an object inside it is folded, to keep the rows short. */
+function drawCell(value) {
+  if (isSimple(value)) return draw(value);
+  const { length } = Object.keys(value);
+  const unit = Array.isArray(value) ? "item" : "field";
+  const details = element("details", element("summary", `${length} ${unit}${length === 1 ? "" : "s"}`));
+  // Drawn when it opens: most of them never do.
+  details.addEventListener("toggle", () => details.append(draw(value)), { once: true });
+  return details;
+}
+
+function drawFields(object) {
+  return element("dl", ...Object.entries(object).flatMap(([name, value]) => [
+    element("dt", name),
+    element("dd", Array.isArray(value) ? draw(value) : drawCell(value)),
+  ]));
+}
+
+const cellOf = (row, column) => {
+  if (!isObject(row)) return column === "" ? row : undefined;
+  return Object.hasOwn(row, column) ? row[column] : undefined;
+};
+
+function drawTable(rows) {
+  const columns = [...new Set(rows.flatMap((row) => (isObject(row) ? Object.keys(row) : [""])))];
+  const body = element("tbody");
+  const fill = (sorted) =>
+    body.replaceChildren(...sorted.map((row) =>
+      element("tr", ...columns.map((column) => element("td", drawCell(cellOf(row, column)))))));
+  const headers = columns.map((column) => {
+    const button = element("button", column);
+    const header = element("th", button);
+    header.scope = "col";
+    button.addEventListener("click", () => {
+      const descending = header.ariaSort === "ascending";
+      for (const other of headers) other.ariaSort = null;
+      header.ariaSort = descending ? "descending" : "ascending";
+      fill(sortRows(rows, column, descending ? -1 : 1));
+    });
+    return header;
+  });
+  fill(rows);
+  const scroll = element("div", element("table", element("thead", element("tr", ...headers)), body));
+  scroll.className = "scroll";
+  scroll.tabIndex = 0;
+  return scroll;
+}
+
+/** The rows without a value stay last. */
+function sortRows(rows, column, direction) {
+  const rank = (value) => (value === undefined || value === null || isObject(value) ? 1 : 0);
+  return rows.toSorted((left, right) => {
+    const [a, b] = [cellOf(left, column), cellOf(right, column)];
+    if (rank(a) || rank(b)) return rank(a) - rank(b);
+    if (typeof a === "number" && typeof b === "number") return direction * (a - b);
+    return direction * String(a).localeCompare(String(b), undefined, { numeric: true });
+  });
+}
+
+function show({ content = [], isError }) {
+  const text = content.map((part) => part.text ?? "").join("\n");
+  let drawing = element("pre", text);
+  if (!isError) {
+    try {
+      drawing = draw(JSON.parse(text, exactNumber));
+    } catch {
+      // Not JSON: the text is what there is to show.
+    }
+  }
+  document.querySelector("main").replaceChildren(drawing);
+}
+
+// chat application ------------------------------------------------------------
+
+const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+
+function applyContext({ theme, styles } = {}) {
+  const { style } = document.documentElement;
+  if (theme) style.colorScheme = theme;
+  for (const [name, value] of Object.entries(styles?.variables ?? {})) {
+    if (value) style.setProperty(name, value);
+  }
+}
+
+function reportSize() {
+  const { width, height } = document.body.getBoundingClientRect();
+  send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(width), height: Math.ceil(height) } });
+}
+
+const INITIALIZE = 1;
+const requests = ["ping", "ui/resource-teardown"];
+const notifications = {
+  "ui/notifications/tool-result": show,
+  "ui/notifications/tool-cancelled": () => show({ content: [{ text: "Cancelled" }], isError: true }),
+  "ui/notifications/host-context-changed": applyContext,
+};
+
+window.addEventListener("message", ({ source, data }) => {
+  if (source !== window.parent || data?.jsonrpc !== "2.0") return;
+  if (data.id === INITIALIZE && data.result) {
+    applyContext(data.result.hostContext);
+    send({ method: "ui/notifications/initialized" });
+    new ResizeObserver(reportSize).observe(document.body);
+  } else if (requests.includes(data.method)) {
+    send({ id: data.id, result: {} });
+  } else if (Object.hasOwn(notifications, data.method ?? "")) {
+    notifications[data.method](data.params);
+  }
+});
+
+send({
+  id: INITIALIZE,
+  method: "ui/initialize",
+  params: {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "soaig-data", version: "0.1.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+  },
+});
+</script>
+</body>
+</html>

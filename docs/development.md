@@ -43,7 +43,7 @@ A commit is checked for secrets, format and message, a push for everything that 
 
 | Command | What it checks | Needs |
 | --- | --- | --- |
-| `go test ./...` | Go code. Tests that need PostgreSQL are skipped | Go |
+| `go test ./...` | Go code, and the interface of the plugin `mcp` in Chrome. Tests that need PostgreSQL, or Chrome when it is absent, are skipped | Go |
 | `./start.sh test go` | Go code, with PostgreSQL and the coverage | Docker |
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
