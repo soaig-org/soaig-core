@@ -6,9 +6,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
 
 	coreruleset "github.com/corazawaf/coraza-coreruleset/v4"
 	"github.com/corazawaf/coraza/v3"
@@ -38,6 +38,7 @@ type Settings struct {
 	ParanoiaLevel int         `json:"paranoia_level"`
 	Threshold     int         `json:"threshold"`
 	Exceptions    []Exception `json:"exceptions"`
+	Rules         []Rule      `json:"rules"`
 	// Timeout is how long the gateway waits for the verdict, in milliseconds.
 	Timeout int `json:"timeout"`
 }
@@ -62,9 +63,11 @@ type Verdict struct {
 // Match is a rule that found something. It never holds the text that it found, which
 // may be a secret.
 type Match struct {
-	ID      int      `json:"id"`
-	Message string   `json:"message"`
-	Fields  []string `json:"fields"`
+	ID      int    `json:"id,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Name of a rule of the administrator, which has no number.
+	Name   string   `json:"name,omitempty"`
+	Fields []string `json:"fields"`
 }
 
 // transaction adds what the public interface of Coraza leaves out: settings and
@@ -114,7 +117,29 @@ func (e *Engine) Inspect(request *Request, settings Settings) (Verdict, error) {
 	if interruption != nil {
 		verdict.Status = interruption.Status
 	}
-	return verdict, nil
+	err = addRules(tx, settings, &verdict)
+	return verdict, err
+}
+
+// addRules completes the verdict with the rules of the administrator. They come first
+// in the list, which the logs cut.
+func addRules(tx transaction, settings Settings, verdict *Verdict) error {
+	added := []Match{}
+	for _, rule := range settings.Rules {
+		found, err := rule.find(tx)
+		if err != nil {
+			return err
+		}
+		if len(found) > 0 {
+			verdict.Score += rule.Score
+			added = append(added, Match{Name: rule.Name, Fields: fields(found)})
+		}
+	}
+	verdict.Rules = append(added, verdict.Rules...)
+	if len(added) > 0 && verdict.Status == 0 && verdict.Score >= settings.Threshold {
+		verdict.Status = http.StatusForbidden
+	}
+	return nil
 }
 
 func configure(tx transaction, settings Settings) error {
@@ -125,26 +150,13 @@ func configure(tx transaction, settings Settings) error {
 			tx.RemoveRuleByID(exception.Rule)
 			continue
 		}
-		name, key, _ := strings.Cut(exception.Field, ":")
-		variable, err := variables.Parse(name)
+		target, err := parseField(exception.Field)
 		if err != nil {
-			return fmt.Errorf("exception for %q: %w", exception.Field, err)
+			return fmt.Errorf("exception for %d: %w", exception.Rule, err)
 		}
-		pattern, err := wildcard(key)
-		if err != nil {
-			return fmt.Errorf("exception for %q: %w", exception.Field, err)
-		}
-		tx.RemoveRuleTargetByID(exception.Rule, variable, key, pattern)
+		tx.RemoveRuleTargetByID(exception.Rule, target.variable, target.key, target.keys)
 	}
 	return nil
-}
-
-// wildcard returns nil for a key without "*": Coraza then compares it as it is.
-func wildcard(key string) (*regexp.Regexp, error) {
-	if !strings.Contains(key, "*") {
-		return nil, nil
-	}
-	return regexp.Compile("(?is)^" + strings.ReplaceAll(regexp.QuoteMeta(key), `\*`, ".*") + "$")
 }
 
 func evaluate(tx transaction, request *Request) (*types.Interruption, error) {

@@ -17,7 +17,7 @@ routes:
   - {name: except, service: api, hosts: [HOST], paths: [/except]}
 plugins:
   - {name: detect, plugin: waf, route: detect}
-  - {name: block, plugin: waf, route: block, config: {mode: block, max_body_size: 1000}}
+  - {name: block, plugin: waf, route: block, config: {mode: block, max_body_size: 1000, rules: [{name: no-legacy, field: REQUEST_FILENAME, pattern: "/legacy"}]}}
   - name: except
     plugin: waf
     route: except
@@ -41,6 +41,7 @@ func TestFirewall(t *testing.T) {
 		{"POST", "/block/orders", harmful, 403, "request_blocked"},
 		{"POST", "/block/orders", `{"a":`, 400, "bad_request"},
 		{"POST", "/block/orders", `"` + strings.Repeat("a", 1000) + `"`, 413, "request_too_large"},
+		{"GET", "/block/legacy", "", 403, "request_blocked"},
 		{"GET", "/detect/orders" + query, "", 200, ""},
 		{"POST", "/except/orders", harmful, 200, ""},
 		{"GET", "/except/orders" + query, "", 403, "request_blocked"},

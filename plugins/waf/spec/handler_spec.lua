@@ -26,7 +26,7 @@ describe("waf", function()
 
   local function access(options, incoming)
     local conf = {
-      mode = "block", paranoia_level = 1, threshold = 5, exceptions = {}, max_body_size = 10,
+      mode = "block", paranoia_level = 1, threshold = 5, exceptions = {}, rules = {}, max_body_size = 10,
       on_large_body = "refuse", on_failure = "refuse", timeout = 2000,
     }
     for name, value in pairs(options or {}) do
@@ -71,6 +71,10 @@ describe("waf", function()
     assert.same({ "none", "false" }, { result() })
     access()
     assert.is_nil(sent.headers["Soaig-Settings"]:find("exceptions"))
+    assert.is_nil(sent.headers["Soaig-Settings"]:find("rules"))
+    local rules = { { name = "coupon", field = "ARGS:coupon", pattern = "^FREE", score = 5 } }
+    access({ rules = rules })
+    assert.same(rules, cjson.decode(sent.headers["Soaig-Settings"]).rules)
     assert.is_nil(soaig.request.summary().waf)
     assert.same({}, request.logs)
   end)

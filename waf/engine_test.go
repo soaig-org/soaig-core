@@ -1,6 +1,7 @@
 package waf_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"regexp"
@@ -111,18 +112,80 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+func TestRules(t *testing.T) {
+	const jsonType = "application/json"
+	order := request("POST", "/legacy/orders?coupon=FREE-2024", jsonType, `{"items":[{"note":"call Ada"},{"note":"wire money"}]}`)
+	for name, test := range map[string]struct {
+		request *waf.Request
+		rule    waf.Rule
+		fields  []string
+	}{
+		"every parameter": {order, waf.Rule{Field: "ARGS", Pattern: "^FREE-"}, []string{"ARGS:coupon"}},
+		"one parameter":   {order, waf.Rule{Field: "ARGS:coupon", Pattern: "^FREE-"}, []string{"ARGS:coupon"}},
+		"some parameters": {order, waf.Rule{Field: "ARGS:json.items.*.note", Pattern: "(?i)WIRE"}, []string{"ARGS:json.items.1.note"}},
+		"header":          {order, waf.Rule{Field: "REQUEST_HEADERS:Content-Type", Pattern: "json"}, []string{"REQUEST_HEADERS:content-type"}},
+		"path":            {order, waf.Rule{Field: "REQUEST_FILENAME", Pattern: "^/legacy/"}, []string{"REQUEST_FILENAME"}},
+		"XML attribute":   {request("POST", "/", "text/xml", `<a b="wire"/>`), waf.Rule{Field: "XML", Pattern: "wire"}, []string{"XML://@*"}},
+		"other field":     {order, waf.Rule{Field: "ARGS:note", Pattern: "wire"}, nil},
+		"other value":     {order, waf.Rule{Field: "ARGS", Pattern: "nothing"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test.rule.Name, test.rule.Score = "mine", 5
+			verdict := inspect(t, test.request, waf.Settings{ParanoiaLevel: 1, Threshold: 5, Rules: []waf.Rule{test.rule}})
+			if test.fields == nil {
+				if verdict.Status != 0 || len(verdict.Rules) != 0 {
+					t.Errorf("got %+v", verdict)
+				}
+				return
+			}
+			if verdict.Status != 403 || verdict.Score != 5 || len(verdict.Rules) != 1 ||
+				verdict.Rules[0].Name != "mine" || !slices.Equal(verdict.Rules[0].Fields, test.fields) {
+				t.Errorf("got %+v, want the fields %v", verdict, test.fields)
+			}
+		})
+	}
+}
+
+func TestRulesAddTheirScore(t *testing.T) {
+	coupon := waf.Rule{Name: "coupon", Field: "ARGS:coupon", Pattern: "^FREE", Score: 2}
+	note := waf.Rule{Name: "note", Field: "ARGS:note", Pattern: "wire", Score: 3}
+	settings := waf.Settings{ParanoiaLevel: 1, Threshold: 5, Rules: []waf.Rule{coupon, note}}
+	for target, want := range map[string]waf.Verdict{
+		"/?coupon=FREE":                             {Score: 2},
+		"/?coupon=FREE&note=wire":                   {Score: 5, Status: 403},
+		"/?coupon=FREE&id=1%27%20OR%20%271%27=%271": {Score: 7, Status: 403},
+		"/?coupon=paid&note=call":                   {},
+	} {
+		if verdict := inspect(t, request("GET", target, "", ""), settings); verdict.Score != want.Score || verdict.Status != want.Status {
+			t.Errorf("%s: got %+v", target, verdict)
+		}
+	}
+	// What cannot be read stays so.
+	if verdict := inspect(t, request("POST", "/?coupon=FREE&note=wire", "application/json", `{"a":`), settings); verdict.Status != 400 {
+		t.Errorf("got %+v", verdict)
+	}
+	for _, rule := range []waf.Rule{{Field: "NOTHING", Pattern: "a"}, {Field: "ARGS", Pattern: "("}} {
+		if _, err := engine.Inspect(request("GET", "/", "", ""), waf.Settings{Rules: []waf.Rule{rule}}); err == nil {
+			t.Errorf("%+v is not a rule", rule)
+		}
+	}
+}
+
 // A field that the schema of the plugin accepts must not make the inspections fail.
 func TestSchemaFields(t *testing.T) {
 	schema, err := os.ReadFile("../plugins/waf/schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := regexp.MustCompile(`"\^\(([A-Z_|]+)\)`).FindSubmatch(schema)
-	if names == nil {
-		t.Fatal("no field in the schema")
+	names := regexp.MustCompile(`"\^\(([A-Z_|]+)\)`).FindAllSubmatch(schema, -1)
+	if len(names) != 2 || !bytes.Equal(names[0][1], names[1][1]) {
+		t.Fatalf("the exceptions and the rules accept other fields: %s", names)
 	}
-	for _, name := range strings.Split(string(names[1]), "|") {
-		settings := waf.Settings{ParanoiaLevel: 1, Threshold: 5, Exceptions: []waf.Exception{{Rule: 942100, Field: name + ":a"}}}
+	for _, name := range strings.Split(string(names[0][1]), "|") {
+		settings := waf.Settings{
+			ParanoiaLevel: 1, Threshold: 5, Exceptions: []waf.Exception{{Rule: 942100, Field: name + ":a"}},
+			Rules: []waf.Rule{{Name: "any", Field: name + ":a", Pattern: "a"}},
+		}
 		if _, err := engine.Inspect(request("GET", "/", "", ""), settings); err != nil {
 			t.Error(err)
 		}
