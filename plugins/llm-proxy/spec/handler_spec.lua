@@ -131,10 +131,24 @@ describe("llm-proxy", function()
 
   it("refuses a field that some providers would read under another spelling", function()
     local conf = prepare({ models = { "small" } })
-    for _, field in ipairs({ '"Model":"big"', '"BACKGROUND":true', '"max_to\226\132\170ens":9', '"\197\191tream":true' }) do
+    for _, field in ipairs({ '"Model":"big"', '"BACKGROUND":true', '"max_to\226\132\170ens":9', '"\197\191tream":true',
+      '"stream_options":{"include_usage":true,"Include_usage":false}' }) do
       assert.same({ 400, "bad_request" }, { code(call(conf, '{"model":"small",' .. field .. "}")) })
     end
     assert.is_nil(call(conf, '{"model":"small","myOption":1}').exited)
+  end)
+
+  it("refuses a field that is there twice, because providers do not all read the same one", function()
+    for _, field in ipairs({ '"model":"b"', '"stream":true,"stream":null', '"stream_options":["a"]',
+      '"stream_options":{"include_usage":true,"include_usage":null}' }) do
+      assert.same({ 400, "bad_request" }, { code(call(prepare(), '{"model":"a",' .. field .. "}")) })
+    end
+  end)
+
+  it("reads the values that some providers take for true", function()
+    assert.same({ 400, "background_not_supported" }, { code(call(prepare(), '{"model":"a","background":1}')) })
+    assert.is_nil(call(prepare(), '{"model":"a","background":null,"stream":null}').exited)
+    assert.is_true(cjson.decode(call(prepare(), '{"model":"a","stream":"true"}').sent).stream_options.include_usage)
   end)
 
   it("ignores a consumption that is not a number of tokens", function()
