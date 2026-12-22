@@ -77,6 +77,14 @@ http {
         ""      $realip_remote_addr;
     }
 
+    # The port that the client called, which a container or a load balancer often maps
+    # to another one. A Host header without a port means the default of its scheme.
+    map $scheme $soaig_default_port { default 80; https 443; }
+    map $http_host $soaig_forwarded_port {
+        default               $soaig_default_port;
+        "~:(?<port>[0-9]+)$"  $port;
+    }
+
     # Who the client is, unless a plugin hides it from the service. nginx does not
     # send an empty header.
     map $soaig_hide_client $soaig_sent_address { "" $remote_addr; default ""; }
@@ -143,7 +151,7 @@ http {
             proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-Host $http_host;
-            proxy_set_header X-Forwarded-Port $server_port;
+            proxy_set_header X-Forwarded-Port $soaig_forwarded_port;
             # Always written by the gateway: a client cannot forge its identity.
             proxy_set_header X-Consumer-ID $soaig_sent_consumer_id;
             proxy_set_header X-Consumer-Name $soaig_sent_consumer_name;
@@ -181,7 +189,7 @@ http {
             grpc_set_header X-Forwarded-For $soaig_sent_forwarded_for;
             grpc_set_header X-Forwarded-Proto $scheme;
             grpc_set_header X-Forwarded-Host $http_host;
-            grpc_set_header X-Forwarded-Port $server_port;
+            grpc_set_header X-Forwarded-Port $soaig_forwarded_port;
             grpc_set_header X-Consumer-ID $soaig_sent_consumer_id;
             grpc_set_header X-Consumer-Name $soaig_sent_consumer_name;
             grpc_set_header X-Consumer-Groups $soaig_sent_consumer_groups;

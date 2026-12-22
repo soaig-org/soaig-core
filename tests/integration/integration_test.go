@@ -306,6 +306,43 @@ routes:
 	}
 }
 
+// The service builds its links with the port that the client called, whatever the
+// port on which the gateway listens.
+func TestForwardedPort(t *testing.T) {
+	host := workspace(t, plain)
+	insecure := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // #nosec G402 -- certificate of the test stack
+	t.Cleanup(insecure.CloseIdleConnections)
+	secure := &http.Client{Timeout: 20 * time.Second, Transport: insecure}
+	for _, c := range []struct {
+		client          *http.Client
+		url, host, want string
+	}{
+		{client, gateway, host + ":8020", "8020"},
+		{client, gateway, host, "80"},
+		{secure, "https://" + os.Getenv("SOAIG_HTTPS_ADDRESS"), host + ":9443", "9443"},
+		{secure, "https://" + os.Getenv("SOAIG_HTTPS_ADDRESS"), host, "443"},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, c.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = c.host
+		request.Header.Set("X-Forwarded-Port", "1")
+		response, err := c.client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := decode(t, string(body)).Headers["x-forwarded-port"]; got != c.want {
+			t.Errorf("%s called as %s: got port %q, want %s", c.url, c.host, got, c.want)
+		}
+	}
+}
+
 func TestStream(t *testing.T) {
 	host := workspace(t, plain)
 	request, _ := http.NewRequestWithContext(t.Context(), "GET", gateway+"/stream/5", nil)

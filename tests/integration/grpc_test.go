@@ -43,6 +43,7 @@ func (c *callee) UnaryCall(ctx context.Context, r *grpc_testing.SimpleRequest) (
 		Payload:  r.GetPayload(),
 		Hostname: strings.Join(received.Get(":authority"), ","),
 		Username: strings.Join(received.Get("x-consumer-name"), ","),
+		ServerId: strings.Join(received.Get("x-forwarded-port"), ","),
 	}, nil
 }
 
@@ -163,6 +164,9 @@ plugins:
 		}
 		if answer.GetHostname() != name+":"+port {
 			t.Errorf("the service was called as %q", answer.GetHostname())
+		}
+		if answer.GetServerId() != "80" {
+			t.Errorf("the client called port %q", answer.GetServerId())
 		}
 		if got := trailer.Get("method"); len(got) != 1 || got[0] != grpc_testing.TestService_UnaryCall_FullMethodName {
 			t.Errorf("trailer %v", got)
