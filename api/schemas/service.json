@@ -49,7 +49,7 @@
       "minimum": 0,
       "maximum": 10,
       "default": 2,
-      "description": "Other attempts after a connection failure."
+      "description": "Other attempts when the API cannot be reached, does not answer in time or answers 502, 503 or 504. A POST or a PATCH that was already sent is never repeated."
     },
     "max_body_size": {
       "type": "integer",
@@ -62,21 +62,21 @@
       "minimum": 1,
       "maximum": 3600000,
       "default": 5000,
-      "description": "Milliseconds."
+      "description": "Milliseconds to connect, for each attempt."
     },
     "write_timeout": {
       "type": "integer",
       "minimum": 1,
       "maximum": 3600000,
       "default": 60000,
-      "description": "Milliseconds."
+      "description": "Milliseconds between two writes of the request, for each attempt."
     },
     "read_timeout": {
       "type": "integer",
       "minimum": 1,
       "maximum": 3600000,
       "default": 60000,
-      "description": "Milliseconds."
+      "description": "Milliseconds without any byte of the answer, for each attempt."
     }
   }
 }
