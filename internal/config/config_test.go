@@ -230,6 +230,7 @@ func TestNormalize(t *testing.T) {
 	c := catalog(t)
 	for _, test := range []struct{ kind, document, want string }{
 		{"service", `{"name":"s","host":"a.b"}`, `{"connect_timeout":5000,"host":"a.b","name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
+		{"service", `{"name":"s","host":"a.b","max_body_size":1000}`, `{"connect_timeout":5000,"host":"a.b","max_body_size":1000,"name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
 		{"upstream", `{"name":"u","targets":[{"host":"a","port":1}]}`, `{"name":"u","targets":[{"host":"a","port":1,"weight":1}]}`},
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},

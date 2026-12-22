@@ -1,0 +1,53 @@
+package adminapi
+
+import (
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+)
+
+// Addresses tells which clients may reach the API.
+type Addresses struct {
+	// Allowed is empty when every address may.
+	Allowed []netip.Prefix
+	// TrustedProxies are believed when they tell the address of their client.
+	TrustedProxies []netip.Prefix
+}
+
+func contains(prefixes []netip.Prefix, address netip.Addr) bool {
+	return slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(address) })
+}
+
+// client returns the address of the client, which is not valid when a trusted
+// proxy gives something else than an address. Each proxy adds the address that it
+// sees at the end of X-Forwarded-For: the list is read from there, and anything
+// before the first address that is not a trusted proxy may be forged.
+func (a Addresses) client(r *http.Request) netip.Addr {
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	address := peer.Addr().Unmap()
+	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for _, value := range slices.Backward(forwarded) {
+		value = strings.TrimSpace(value)
+		if value == "" || !contains(a.TrustedProxies, address) {
+			break
+		}
+		previous, _ := netip.ParseAddr(value)
+		address = previous.Unmap()
+	}
+	return address
+}
+
+func isProbe(path string) bool { return path == "/healthz" || path == "/readyz" }
+
+// restrict refuses the clients that are not allowed. Probes stay open: the
+// orchestrator calls them from addresses that nobody chooses.
+func (s *server) restrict(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(s.Addresses.Allowed) > 0 && !isProbe(r.URL.Path) && !contains(s.Addresses.Allowed, s.Addresses.client(r)) {
+			replyError(w, &apiError{http.StatusForbidden, "address_not_allowed", "This address may not use the Admin API."})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

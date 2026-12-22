@@ -3,6 +3,11 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
+
+	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/internal/kubernetes"
 )
 
 const (
@@ -22,6 +27,14 @@ type Config struct {
 	PluginsDir string
 	// PortalDir holds the files of the admin portal. Without it, there is no portal.
 	PortalDir string
+	// ServiceAccounts are the Kubernetes accounts whose pods may be data planes
+	// without a certificate, as "namespace:name". None by default.
+	ServiceAccounts []string
+	// KubernetesAPI and AccountDir are how a pod reaches the API of its cluster.
+	KubernetesAPI string
+	AccountDir    string
+	// Addresses limits who may reach the Admin API.
+	Addresses adminapi.Addresses
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -39,6 +52,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		SyncListen:  or("SOAIG_SYNC_LISTEN", ":8005"),
 		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
+
+		KubernetesAPI: kubernetes.Server(getenv),
+		AccountDir:    kubernetes.AccountDir,
 	}
 	switch portal := or("SOAIG_PORTAL", "on"); portal {
 	case "on":
@@ -53,5 +69,48 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if len(c.AdminToken) < minTokenLength {
 		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
 	}
-	return c, nil
+	var err error
+	if c.Addresses.Allowed, err = prefixes("SOAIG_ADMIN_ALLOWED_IPS", getenv); err != nil {
+		return c, err
+	}
+	if c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv); err != nil {
+		return c, err
+	}
+	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
+	return c, err
+}
+
+// prefixes reads a list of addresses and ranges, such as "10.0.0.0/8,192.0.2.7".
+func prefixes(name string, getenv func(string) string) ([]netip.Prefix, error) {
+	var list []netip.Prefix
+	for value := range strings.SplitSeq(getenv(name), ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(value)
+		if address, notAddress := netip.ParseAddr(value); notAddress == nil {
+			prefix, err = address.Prefix(address.BitLen())
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is not an address nor a range", name, value)
+		}
+		list = append(list, prefix)
+	}
+	return list, nil
+}
+
+// serviceAccounts reads a list such as "namespace:name,other:name".
+func serviceAccounts(list string) ([]string, error) {
+	if list == "" {
+		return nil, nil
+	}
+	accounts := strings.Split(list, ",")
+	for _, account := range accounts {
+		namespace, name, _ := strings.Cut(account, ":")
+		if namespace == "" || name == "" {
+			return nil, fmt.Errorf("SOAIG_KUBERNETES_SERVICE_ACCOUNTS: %q is not namespace:name", account)
+		}
+	}
+	return accounts, nil
 }

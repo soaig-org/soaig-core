@@ -60,8 +60,10 @@ type Options struct {
 	Schemas fs.FS
 	// Portal serves the admin portal under portal.Path, if any.
 	Portal http.Handler
-	Logger *slog.Logger
-	Now    func() time.Time
+	// Addresses limits who may reach all of the above.
+	Addresses Addresses
+	Logger    *slog.Logger
+	Now       func() time.Time
 }
 
 type server struct {
@@ -143,5 +145,5 @@ func New(options Options) http.Handler {
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		replyError(w, notFound("There is nothing here."))
 	})
-	return s.log(root)
+	return s.log(s.restrict(root))
 }

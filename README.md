@@ -53,9 +53,15 @@ curl http://localhost:8000/httpbin/get # in another terminal
 
 `soaigctl`, for Linux, macOS and Windows, is attached to each [release](https://github.com/soaig-org/soaig-core/releases).
 
+## Update
+
+Start the images of the new version, the control plane first. It updates the schema of the database by itself when it starts, in one transaction: if that fails, nothing changes and it does not start. Several instances can start together, and the gateways keep serving meanwhile.
+
+Save the database before, for example with `pg_dump`: going back to an older version is not supported once the schema has changed.
+
 ## Change the configuration
 
-In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. The token to sign in is `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
+In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. To create the first users, sign in with the administrator token: `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
 
 Through the [Admin API](api/openapi.yaml):
 
@@ -99,11 +105,11 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Area | Available | Not yet |
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
-| Upstreams | Weights, retries, health checks, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
+| Upstreams | Weights, retries, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal, REST API, workspaces, declarative files, state of the gateways, users with a role by workspace, audit log | Single sign-on, users and audit log in the portal |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, users with a role by workspace, audit log | Single sign-on |
 
 ## Settings
 
@@ -112,6 +118,7 @@ Gateway:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SOAIG_CONTROL_PLANE` | | Address of the control plane, such as `control-plane:8005` |
+| `SOAIG_TOKEN_FILE` | | Token of the Kubernetes pod, presented to the control plane in place of a certificate |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
 | `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
@@ -120,7 +127,8 @@ Gateway:
 | `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
-| `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body |
+| `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
+| `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output |
 | `SOAIG_HTTP_PORT`, `SOAIG_HTTPS_PORT`, `SOAIG_STATUS_PORT` | `8000`, `8443`, `8100` | Ports. The status port serves `/health`, `/ready`, `/status` and `/metrics`: keep it private |
 
@@ -131,10 +139,13 @@ Control plane:
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
 | `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
+| `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. Everyone without it |
+| `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` header is believed |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
+| `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway` |
 
-Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 
 ## Work on Soaig
 

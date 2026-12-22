@@ -424,6 +424,52 @@ func TestReloadWithoutLoss(t *testing.T) {
 	t.Logf("%d requests during 10 reloads", requests.Load())
 }
 
+// sendChunks posts a body without announcing its length, and returns the status.
+func sendChunks(t *testing.T, host, path string, size int) int {
+	t.Helper()
+	body := io.MultiReader(strings.NewReader(strings.Repeat("x", size)))
+	request, err := http.NewRequestWithContext(t.Context(), "POST", gateway+path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Host = host
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	return response.StatusCode
+}
+
+func TestBodyLimitByService(t *testing.T) {
+	host := workspace(t, `
+services:
+  - {name: strict, host: echo, port: 8080, max_body_size: 1000}
+  - {name: files, host: echo, port: 8080, max_body_size: 12582912}
+  - {name: default, host: echo, port: 8080}
+routes:
+  - {name: strict, service: strict, hosts: [HOST], paths: [/strict]}
+  - {name: files, service: files, hosts: [HOST], paths: [/files]}
+  - {name: default, service: default, hosts: [HOST], paths: [/default]}
+`)
+	for _, c := range []struct {
+		path       string
+		size, want int
+	}{
+		{"/strict", 1000, 200}, {"/strict", 1001, 413},
+		{"/files", 12 << 20, 200}, {"/files", 12<<20 + 1, 413},
+		{"/default", 10 << 20, 200}, {"/default", 10<<20 + 1, 413},
+	} {
+		response, body := send(t, host, "POST", c.path, strings.Repeat("x", c.size), nil)
+		if response.StatusCode != c.want || c.want == 413 && !strings.Contains(body, "request_too_large") {
+			t.Errorf("%s, %d bytes: got %d, %.200s", c.path, c.size, response.StatusCode, body)
+		}
+		if got := sendChunks(t, host, c.path, c.size); got != c.want {
+			t.Errorf("%s, %d bytes in chunks: got %d, want %d", c.path, c.size, got, c.want)
+		}
+	}
+}
+
 func TestTrafficPlugins(t *testing.T) {
 	host := workspace(t, `
 services: [{name: echo, host: echo, port: 8080}]
@@ -450,20 +496,8 @@ plugins:
 		if response, _ := send(t, host, "POST", "/small", strings.Repeat("x", size), nil); response.StatusCode != want {
 			t.Errorf("%d bytes: got %d, want %d", size, response.StatusCode, want)
 		}
-		// Without length, the body is sent in chunks.
-		body := io.MultiReader(strings.NewReader(strings.Repeat("x", size)))
-		request, err := http.NewRequestWithContext(t.Context(), "POST", gateway+"/small", body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Host = host
-		response, err := client.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = response.Body.Close()
-		if response.StatusCode != want {
-			t.Errorf("%d bytes in chunks: got %d, want %d", size, response.StatusCode, want)
+		if got := sendChunks(t, host, "/small", size); got != want {
+			t.Errorf("%d bytes in chunks: got %d, want %d", size, got, want)
 		}
 	}
 

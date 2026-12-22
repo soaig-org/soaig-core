@@ -39,12 +39,19 @@ func (c client) as(bearer string) client {
 
 func handler(t *testing.T, s adminapi.Store, now func() time.Time) http.Handler {
 	t.Helper()
+	return newHandler(t, s, now, adminapi.Addresses{})
+}
+
+func newHandler(t *testing.T, s adminapi.Store, now func() time.Time, addresses adminapi.Addresses) http.Handler {
+	t.Helper()
 	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	portal := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 	return adminapi.New(adminapi.Options{
-		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
+		Portal: portal,
+		Store:  s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas, Addresses: addresses,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now,
 	})
 }

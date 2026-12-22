@@ -20,8 +20,8 @@ const (
 	VerifyingFile = "signing.pub"
 )
 
-// authorityDir holds the keys that issue everything else. Keep it offline.
-const authorityDir = "authority"
+// AuthorityDir holds the keys that issue everything else. Keep it offline.
+const AuthorityDir = "authority"
 
 // Generate writes one folder for the control plane, reachable under hosts, and
 // one for each data plane. The first run creates the authority; later runs reuse
@@ -29,7 +29,7 @@ const authorityDir = "authority"
 // installations: use your own PKI otherwise.
 func Generate(dir string, hosts, dataPlanes []string) error {
 	now := time.Now()
-	authorityPath := filepath.Join(dir, authorityDir)
+	authorityPath := filepath.Join(dir, AuthorityDir)
 	// Only a missing folder is created. Replacing a damaged authority would cut
 	// off every existing node.
 	if _, err := os.Stat(authorityPath); errors.Is(err, os.ErrNotExist) {

@@ -21,7 +21,11 @@ import (
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
-const maxSnapshotBytes = 256 << 20
+const (
+	maxSnapshotBytes = 256 << 20
+	// Spreads the agents over the instances that the DNS name gives.
+	anyControlPlane = `{"loadBalancingConfig":[{"pick_first":{"shuffleAddressList":true}}]}`
+)
 
 type agent struct {
 	Config
@@ -30,21 +34,36 @@ type agent struct {
 	gateway *gateway
 }
 
+// dial prepares the connection. The agent proves who it is with the token of its
+// pod if it has one, or else with a certificate.
+func dial(c Config) (*grpc.ClientConn, error) {
+	loadTLS := pki.ClientTLS
+	if c.TokenFile != "" {
+		loadTLS = pki.AnonymousTLS
+	}
+	tlsConfig, err := loadTLS(c.TLSDir)
+	if err != nil {
+		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
+	}
+	options := []grpc.DialOption{
+		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
+		grpc.WithDefaultServiceConfig(anyControlPlane),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxSnapshotBytes)),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
+	}
+	if c.TokenFile != "" {
+		options = append(options, grpc.WithPerRPCCredentials(podToken(c.TokenFile)))
+	}
+	return grpc.NewClient(c.ControlPlane, options...)
+}
+
 // Run connects to the control plane, and reconnects until ctx ends.
 func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	key, err := pki.LoadVerifyingKey(filepath.Join(c.TLSDir, pki.VerifyingFile))
 	if err != nil {
 		return fmt.Errorf("loading the snapshot key: %w", err)
 	}
-	tlsConfig, err := pki.ClientTLS(c.TLSDir)
-	if err != nil {
-		return fmt.Errorf("loading the TLS certificate: %w", err)
-	}
-	conn, err := grpc.NewClient(c.ControlPlane,
-		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxSnapshotBytes)),
-		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
-	)
+	conn, err := dial(c)
 	if err != nil {
 		return err
 	}
