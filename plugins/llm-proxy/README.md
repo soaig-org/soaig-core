@@ -49,7 +49,8 @@ The format of the provider does not change: there is no translation from one to 
 | Google Gemini | `openai` | `generativelanguage.googleapis.com`, `/v1beta/openai` |
 | Mistral | `openai` | `api.mistral.ai`, `/v1`, with `stream_usage: false` |
 | Azure OpenAI | `openai` | `<resource>.openai.azure.com`, `/openai/v1` |
-| A server of your own that is compatible with OpenAI | `openai` | Its address, without `secret` when it has no key |
+| Ollama | `openai` | Its address with the port 11434 and the protocol `http`, `/v1`, without `secret` |
+| Another server of your own that is compatible with OpenAI | `openai` | Its address, without `secret` when it has no key |
 
 The tests run against a false provider that follows the documentation of OpenAI and Anthropic. The other rows come from the documentation of each provider.
 
