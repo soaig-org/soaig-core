@@ -18,5 +18,6 @@ The Admin API has one token. Everyone who holds it can do everything, nobody can
 
 - Each request reads the session and the roles in the database: removing a right applies at once, and costs one query.
 - Every command that changes the configuration has an author. With `SOAIG_ADMIN_TOKEN`, the author is `admin-token`: people should have their own.
+- Roles protect the configuration of a workspace, not its traffic. Workspaces share the hosts and the paths of the gateways, and the strongest route wins, whatever its workspace: an `editor` must be trusted with the whole gateway.
 - The trace grows forever. A duration will come if someone needs it.
 - Single sign-on (OpenID Connect) can come later: it replaces the password, not the roles.
