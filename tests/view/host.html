@@ -14,6 +14,12 @@ const send = (message) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...m
 // The size is only observed when a frame is drawn.
 const settle = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 100)));
 
+// A busy machine may take seconds to load the interface. The checks that follow
+// tell what is missing when it never comes.
+async function until(ready) {
+  for (const end = performance.now() + 10000; !ready() && performance.now() < end; ) await settle();
+}
+
 function expect(name, actual, expected) {
   const [got, wanted] = [actual, expected].map((value) => JSON.stringify(value));
   if (got !== wanted) failures.push(`${name}: got ${got}, expected ${wanted}`);
@@ -29,14 +35,14 @@ const textsOf = (selector) => [...page().querySelectorAll(selector)].map((found)
 const firstColumn = () => textsOf("tbody td:first-child");
 
 async function check() {
-  await settle();
+  await until(() => received.length > 0);
   expect("announces itself", received[0]?.method, "ui/initialize");
   expect("names its version", received[0]?.params.protocolVersion, "2026-01-26");
   send({
     id: received[0]?.id,
     result: { hostContext: { theme: "dark", styles: { variables: { "--color-text-primary": "rgb(1, 2, 3)" } } } },
   });
-  await settle();
+  await until(() => received.length > 1);
   expect("says that it is ready", received[1]?.method, "ui/notifications/initialized");
   expect("follows the theme", page().documentElement.style.colorScheme, "dark");
   expect("follows the colors", frame.contentWindow.getComputedStyle(page().body).color, "rgb(1, 2, 3)");
@@ -45,6 +51,7 @@ async function check() {
   expect("a list has every column", textsOf("th"), ["id", "name", "constructor"]);
   expect("a list has every row", textsOf("tbody tr:last-child td"), ["–", "<img src=x>", "–"]);
   expect("an answer is never HTML", page().images.length, 0);
+  await until(() => received.at(-1).method === "ui/notifications/size-changed");
   expect("gives its size", received.at(-1).method, "ui/notifications/size-changed");
   expect("has a height", received.at(-1).params.height > 0, true);
   page().querySelector("th button").click();
@@ -69,7 +76,7 @@ async function check() {
   expect("an error stays as the API wrote it", shown(), '{"error":"no order"}');
 
   send({ id: 7, method: "ui/resource-teardown", params: {} });
-  await settle();
+  await until(() => received.some(({ id }) => id === 7));
   expect("answers before it closes", received.find(({ id }) => id === 7), { jsonrpc: "2.0", id: 7, result: {} });
 }
 
