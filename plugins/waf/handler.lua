@@ -24,6 +24,7 @@ function _M.prepare(config)
       paranoia_level = config.paranoia_level,
       threshold = config.threshold,
       exceptions = list(config.exceptions),
+      rules = list(config.rules),
       timeout = config.timeout,
     }),
   }

@@ -49,6 +49,45 @@
       },
       "default": []
     },
+    "rules": {
+      "description": "Your own rules, beside the ones of OWASP. A rule adds its score when it finds its pattern in a field.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "field", "pattern"],
+        "properties": {
+          "name": {
+            "description": "Name of the rule in the logs.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "field": {
+            "description": "Where to search, such as ARGS for every parameter, REQUEST_HEADERS:user-agent or REQUEST_FILENAME for the path. A * stands for any text: ARGS:json.items.*.comment.",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(ARGS|ARGS_GET|ARGS_POST|ARGS_NAMES|FILES|FILES_NAMES|QUERY_STRING|REQUEST_BASENAME|REQUEST_BODY|REQUEST_COOKIES|REQUEST_COOKIES_NAMES|REQUEST_FILENAME|REQUEST_HEADERS|REQUEST_HEADERS_NAMES|REQUEST_LINE|REQUEST_URI|REQUEST_URI_RAW|XML)(:[^\\x00-\\x1f\\x7f]+)?$"
+          },
+          "pattern": {
+            "description": "Regular expression to find, in the syntax of Go. Start with (?i) to ignore the case. Long repetitions such as {0,999} are refused.",
+            "type": "string",
+            "format": "bounded-regex",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "score": {
+            "description": "Points added to the score of the request. With the default threshold, 5 is enough to make it an attack.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 5
+          }
+        }
+      },
+      "default": []
+    },
     "max_body_size": {
       "description": "Largest body to inspect, in bytes. The time of an inspection grows with it.",
       "type": "integer",

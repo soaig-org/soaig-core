@@ -33,6 +33,31 @@ Every option is in [`schema.json`](schema.json).
 
 The plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
 
+## Your own rules
+
+The rules of OWASP come with the gateway and do not change until you update it. Add yours beside them:
+
+```yaml
+config:
+  mode: block
+  rules:
+    - {name: backups, field: REQUEST_FILENAME, pattern: "[.](bak|sql|env)$"}
+    - {name: scanner, field: "REQUEST_HEADERS:user-agent", pattern: "(?i)sqlmap|nikto"}
+    - {name: links, field: "ARGS:json.items.*.note", pattern: "https?://", score: 3}
+```
+
+A rule adds its `score` when its `pattern` is in the `field`. The request is an attack when the total, with the rules of OWASP, reaches the `threshold`. Both are 5 by default: one match is enough. The logs give the `name` of the rule.
+
+| Field | What it holds |
+| --- | --- |
+| `ARGS` | Every parameter of the URL and of the body. `ARGS:comment` is one of them, and the ones of a JSON body start with `json.` |
+| `REQUEST_FILENAME` | The path, decoded: `%20` is a space |
+| `QUERY_STRING` | What follows the `?`, as the client wrote it |
+| `REQUEST_HEADERS`, `REQUEST_COOKIES` | Every header or cookie, or one of them with `:name` |
+| `XML` | The texts and the attributes of an XML body |
+
+The others are in the schema. `REQUEST_BODY` is empty for a JSON or XML body: use `ARGS` or `XML`. The pattern is a [regular expression of Go](https://pkg.go.dev/regexp/syntax): there is no `(?=…)`. A pattern that is not valid, or too expensive because of long repetitions such as `{0,999}`, is refused when you save it. When the rules of a route take more than a second for a request, `on_failure` applies. Start in the mode `detect`, as with the other rules.
+
 ## What a client receives
 
 | Status | Code | Reason |
@@ -57,7 +82,7 @@ The plugins `http-log` and `fluent-bit` send the same finding with the request, 
 
 ## Limits
 
-- The rules read some places less than others. Attacks may pass in the attributes of an XML document, in the content of an uploaded file, and in a JSON body that is announced as a form.
+- The rules read some places less than others. Attacks may pass in the attributes of an XML document, which a rule of your own can read, in the content of an uploaded file, and in a JSON body that is announced as a form.
 - An inspection costs processor time, and much more for a large body. When too many arrive, the engine refuses the ones that waited for half of the `timeout`, and `on_failure` applies. The routes with this plugin share the engine, across all the workspaces: put `rate-limiting` on them, and lower `max_body_size` to what they need.
 - The answers of your services are not inspected.
 - The plugin runs after the authentication and the quotas, and before the plugins that change the request.
