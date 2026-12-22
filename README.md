@@ -116,6 +116,8 @@ soaigctl tools orders openapi.yaml > orders-mcp.yaml
 
 Review the names and the descriptions, which the models read, and move the plugin to the declarative file of the service. Only the operations that read are enabled. Agents then connect to `/mcp` under the path of the route, such as `http://localhost:8000/orders/mcp`. The authentication, the quotas and the logs of the route apply to them, and a tool never reaches what its client could not call directly.
 
+Some applications, such as ChatGPT and Claude, sign people in with OAuth instead of sending a key. Give the plugin [`jwt`](plugins/jwt) the address that they connect to in `resource`: they then find your identity provider by themselves.
+
 With `view: data`, a tool also gets an interface: the chat applications that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) show its JSON answer as a table or as fields, inside the conversation. The others show the text.
 
 ## How it works
@@ -140,7 +142,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
-| AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Sign-in with OAuth, your own interfaces |
+| AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
 | Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
