@@ -73,6 +73,14 @@ describe("counters", function()
     assert.same({}, server)
   end)
 
+  it("refuses an amount that would spoil the counter", function()
+    counters.add("a", 1, 60)
+    for _, amount in ipairs({ 0 / 0, math.huge, -math.huge }) do
+      assert.same({ nil, "the amount is not a finite number" }, { counters.add("a", amount, 60) })
+    end
+    assert.equal(1, counters.get("a"))
+  end)
+
   it("adds up the counts of several gateways", function()
     server["soaig:a"] = 10
     counters.add("a", 1, 60, true)

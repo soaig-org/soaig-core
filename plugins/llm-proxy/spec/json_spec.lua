@@ -34,6 +34,10 @@ describe("llm-proxy JSON", function()
     assert.same({}, json.fields("{}"))
   end)
 
+  it("does not read a list as an object", function()
+    assert.is_nil(json.fields('["a","b"]'))
+  end)
+
   it("always ends, even on a text that is not JSON", function()
     assert.is_table(json.fields('{"a":"b'))
     assert.is_table(json.fields('{"a":[1'))

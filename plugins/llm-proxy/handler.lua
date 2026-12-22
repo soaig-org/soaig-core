@@ -26,6 +26,15 @@ local ENDPOINTS = {
 
 local CREDENTIALS = { "Authorization", "X-API-Key", "API-Key" }
 
+-- Fields that decide what a call may do and how many tokens it consumes.
+local CHECKED = {}
+for _, name in ipairs({
+  "model", "stream", "stream_options", "background", "max_tokens", "max_completion_tokens", "max_output_tokens",
+  "messages", "input", "include_usage",
+}) do
+  CHECKED[name] = true
+end
+
 function _M.prepare(config)
   local allowed
   for _, model in ipairs(config.models) do
@@ -56,6 +65,40 @@ local function endpoint(conf)
   return method == "GET" and (path:find("/models$") or path:find("/models/[^/]+$")) and "models" or nil
 end
 
+--- Places of the fields of a JSON object, or nil and what is wrong. The provider
+-- must read what the gateway checked. Servers written in Go, such as Ollama,
+-- ignore the case, also of the letters "ſ" and "K" (Kelvin).
+local function read_fields(text)
+  local fields = json.fields(text)
+  if not fields then
+    return nil, "The JSON document holds the same field twice."
+  end
+  for name in pairs(fields) do
+    local folded = name:lower():gsub("\197\191", "s"):gsub("\226\132\170", "k")
+    if folded ~= name and CHECKED[folded] then
+      return nil, "The field " .. folded .. " must be written exactly like this."
+    end
+  end
+  return fields
+end
+
+--- Same thing for the document and its options of a stream.
+local function check_fields(body, document)
+  local fields, err = read_fields(body)
+  if fields and type(document.stream_options) == "table" then
+    local place = fields.stream_options
+    local options
+    options, err = read_fields(body:sub(place[1], place[2]))
+    return options and fields, err
+  end
+  return fields, err
+end
+
+--- Some providers take 1 or "true" for true.
+local function is_on(value)
+  return value and value ~= cjson.null
+end
+
 --- Reads the document sent by the client. Returns nil once it has been refused.
 local function read_request()
   local size = soaig.request.body_size()
@@ -69,17 +112,22 @@ local function read_request()
     soaig.llm.refuse(400, "bad_request", "The body must be a JSON document, not compressed, with a model.")
     return nil
   end
-  if document.background == true then
+  local fields, err = check_fields(body, document)
+  if not fields then
+    soaig.llm.refuse(400, "bad_request", err)
+    return nil
+  end
+  if is_on(document.background) then
     soaig.llm.refuse(400, "background_not_supported", "The gateway cannot count the tokens of a background call.")
     return nil
   end
-  return body, document
+  return body, document, fields
 end
 
 --- Options of a stream, with the consumption, or nil when they are fine already.
 -- OpenAI only gives it when it is asked to.
 local function stream_options(conf, operation, document)
-  if operation ~= "chat" or document.stream ~= true or not conf.stream_usage then
+  if operation ~= "chat" or not is_on(document.stream) or not conf.stream_usage then
     return nil
   end
   local options = type(document.stream_options) == "table" and document.stream_options or {}
@@ -93,26 +141,9 @@ local function stream_options(conf, operation, document)
   return cjson.encode(changed)
 end
 
---- Writes the model and the options that differ from the ones of the client.
--- Returns false once the request has been refused.
-local function write_request(conf, body, changes)
-  if not (conf.allowed or next(changes)) then
-    return true
-  end
-  local fields = json.fields(body)
-  if not fields then
-    soaig.llm.refuse(400, "bad_request", "The JSON document holds the same field twice.")
-    return false
-  end
-  if next(changes) then
-    soaig.request.set_body(json.change(body, fields, changes))
-  end
-  return true
-end
-
 --- Returns the call for the other plugins, or nil once it has been refused.
 local function open_call(conf, operation)
-  local body, document = read_request()
+  local body, document, fields = read_request()
   if not document then
     return nil
   end
@@ -123,8 +154,8 @@ local function open_call(conf, operation)
   end
   local options = stream_options(conf, operation, document)
   local changes = { model = model ~= document.model and cjson.encode(model) or nil, stream_options = options }
-  if not write_request(conf, body, changes) then
-    return nil
+  if next(changes) then
+    soaig.request.set_body(json.change(body, fields, changes))
   end
   return {
     format = conf.format,

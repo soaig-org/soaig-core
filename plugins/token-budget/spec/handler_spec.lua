@@ -102,6 +102,32 @@ describe("token-budget", function()
     assert.equal(429, start(conf).exited)
   end)
 
+  it("keeps the budget whatever number the client asks for", function()
+    for _, limit in ipairs({ "-1e999", "NaN", "-1000000000", "1e999" }) do
+      helpers.reset()
+      local conf = prepare({ { window = "day", tokens = 100 } }, { expected_output = 30 })
+      start(conf, { request = cjson.decode('{"max_tokens":' .. limit .. "}") })
+      assert.equal(70, left())
+      finish(conf, nil, { status = 400 })
+      assert.equal(0, soaig.counters.get("b1:consumer:c1:1:2026-12-29"))
+    end
+  end)
+
+  it("holds the largest of the limits, and counts the events of an answer that does not tell", function()
+    local conf = prepare({ { window = "day", tokens = 100 } }, { expected_output = 30 })
+    start(conf, { request = { max_completion_tokens = 1, max_tokens = 20 } })
+    assert.equal(80, left())
+    finish(conf, nil, { events = 50 })
+    assert.equal(50, soaig.counters.get("b1:consumer:c1:1:2026-12-29"))
+  end)
+
+  it("never gives tokens back for an answer that says to have read more from the cache than it received", function()
+    local conf = prepare({ { window = "day", tokens = 100 } }, { weights = { cached_input = 0 } })
+    start(conf)
+    finish(conf, usage(10, 5, 50))
+    assert.equal(5, soaig.counters.get("b1:consumer:c1:1:2026-12-29"))
+  end)
+
   it("does not expect more than the client asks, nor count a picture as text", function()
     local function held(body, operation)
       helpers.reset()

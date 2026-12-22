@@ -40,8 +40,8 @@ local function value_end(text, position)
 end
 
 --- First and last bytes of the value of each field of the outer object. `text` is
--- a valid document. Returns nil when a field is there twice: two readers could
--- choose different ones.
+-- a valid document. Returns nil when it is not an object, or when a field is there
+-- twice: two readers could choose different ones.
 function _M.fields(text)
   local fields = {}
   local position = text:find('["}]')
@@ -51,7 +51,11 @@ function _M.fields(text)
     if fields[name] then
       return nil
     end
-    local start = text:find(":", stop, true) + 1
+    local colon = text:find(":", stop, true)
+    if not colon then
+      return nil
+    end
+    local start = colon + 1
     local finish = value_end(text, start)
     fields[name] = { start, finish - 1 }
     position = text:find('["}]', finish)

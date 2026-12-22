@@ -7,10 +7,11 @@ local _M = {}
 -- An answer, or one event, above it goes through without being read.
 _M.MAX_BYTES = 8 * 1024 * 1024
 
+--- First value that can be a number of tokens, or 0.
 local function count(...)
   for i = 1, select("#", ...) do
     local value = select(i, ...)
-    if type(value) == "number" then
+    if type(value) == "number" and value >= 0 and value < math.huge then
       return value
     end
   end

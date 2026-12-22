@@ -59,6 +59,10 @@ end
 --- Adds to a counter and returns its value, or nil and a message. `ttl` is in
 -- seconds and applies when the counter is created.
 function _M.add(key, amount, ttl, shared)
+  if amount - amount ~= 0 then
+    -- NaN or infinite: the counter could never come back from it.
+    return nil, "the amount is not a finite number"
+  end
   local dict = ngx.shared.soaig_counters
   local value, err = dict:incr(key, amount, 0, ttl)
   if value and shared and settings then

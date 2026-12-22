@@ -51,6 +51,12 @@ describe("mcp tools", function()
     end
   end)
 
+  it("refuses a body that cannot be written", function()
+    for _, value in ipairs({ '{"n":NaN}', "1e999" }) do
+      assert.equal("Invalid argument: b", problem({ path = "/", body = "b" }, { b = tools.json.decode(value) }))
+    end
+  end)
+
   it("refuses the headers that would add another one", function()
     assert.equal("Invalid argument: h", problem({ path = "/", headers = { h = "X-H" } }, { h = "a\r\nX-Admin: 1" }))
     assert.same({ ["X-H"] = "false" }, tools.request(tool({ path = "/", headers = { h = "X-H" } }), { h = false }).headers)
