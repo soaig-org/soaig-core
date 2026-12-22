@@ -69,6 +69,32 @@ local function nanoseconds(seconds)
   return string.format("%.0f000000", seconds * 1000)
 end
 
+--- Attributes of a call to a model, under the names of the GenAI conventions of
+-- OpenTelemetry. The messages are never part of them.
+local function model_attributes(llm)
+  if not llm then
+    return {}
+  end
+  return {
+    { "gen_ai.operation.name", llm.operation == "embeddings" and "embeddings" or "chat" },
+    { "gen_ai.provider.name", llm.format },
+    { "gen_ai.request.model", llm.model },
+    { "gen_ai.response.time_to_first_chunk", llm.first_chunk },
+    { "gen_ai.usage.input_tokens", llm.input_tokens },
+    { "gen_ai.usage.cache_read.input_tokens", llm.cached_input_tokens },
+    { "gen_ai.usage.cache_creation.input_tokens", llm.cache_write_tokens },
+    { "gen_ai.usage.output_tokens", llm.output_tokens },
+  }
+end
+
+local function add(attributes, pairs_list)
+  for _, pair in ipairs(pairs_list) do
+    if pair[2] ~= nil then
+      attributes[#attributes + 1] = attribute(pair[1], pair[2])
+    end
+  end
+end
+
 function _M.log(conf)
   local span = soaig.state("opentelemetry")
   if not span.id then
@@ -81,7 +107,7 @@ function _M.log(conf)
 
   local request = soaig.request.summary()
   local attributes = {}
-  for _, pair in ipairs({
+  add(attributes, {
     { "http.request.method", request.method },
     { "http.response.status_code", request.status },
     { "server.address", request.host },
@@ -94,11 +120,8 @@ function _M.log(conf)
     { "soaig.consumer", request.consumer },
     { "soaig.upstream.address", request.upstream },
     { "soaig.upstream.duration", request.upstream_duration },
-  }) do
-    if pair[2] ~= nil then
-      attributes[#attributes + 1] = attribute(pair[1], pair[2])
-    end
-  end
+  })
+  add(attributes, model_attributes(request.llm))
   conf.queue:push({
     traceId = span.trace,
     spanId = span.id,

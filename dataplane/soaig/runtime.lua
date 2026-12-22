@@ -10,6 +10,7 @@ local dns = require "soaig.dns"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
+local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
 local uri = require "soaig.uri"
@@ -23,8 +24,9 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth", "mock",
-  "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer", "response-transformer",
+  "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth",
+  "llm-proxy", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer",
+  "response-transformer", "token-budget",
 }
 
 local ERRORS = {
@@ -67,6 +69,7 @@ function _M.init()
   counters.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
+  secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
   node_status.init()
 end
 
@@ -78,6 +81,7 @@ function _M.init_worker()
   counters.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
+  secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))
 end
 
 --- Configuration of a step for this request: the one of its consumer, if any.

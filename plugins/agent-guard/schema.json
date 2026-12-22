@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/agent-guard.json",
+  "title": "agent-guard",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "max_repeats": {
+      "description": "Stop an agent that called the same tool with the same arguments that many times in a row. 0 turns this check off.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "not": { "const": 1 },
+      "default": 10
+    },
+    "session_header": {
+      "description": "Header where the agent gives the identifier of its session. A request without it has no session limit.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$",
+      "default": "X-Session-ID"
+    },
+    "max_calls": {
+      "description": "Calls to a model that a session may make.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "max_tokens": {
+      "description": "Tokens that a session may consume, input and output together. The call that passes the limit still ends.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "session_ttl": {
+      "description": "Seconds after the first call of a session when its limits start again.",
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 2592000,
+      "default": 86400
+    },
+    "shared": {
+      "description": "Count the sessions of all gateways together, through the Redis of SOAIG_REDIS_URL.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/token-budget.json",
+  "title": "token-budget",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["budgets"],
+  "properties": {
+    "budgets": {
+      "description": "Every budget applies to each consumer. Requests without consumer are counted per IP address.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["window", "tokens"],
+        "properties": {
+          "window": { "description": "Each window starts at midnight, UTC.", "enum": ["day", "month"] },
+          "tokens": { "type": "integer", "minimum": 1, "maximum": 1000000000000 }
+        }
+      }
+    },
+    "weights": {
+      "description": "How much one token of each kind counts, to follow the prices of a model.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": { "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
+        "cached_input": { "description": "Input read from the cache of the provider.", "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
+        "cache_write": { "description": "Input written to the cache of the provider.", "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
+        "output": { "type": "number", "minimum": 0, "maximum": 1000, "default": 1 }
+      },
+      "default": { "input": 1, "cached_input": 1, "cache_write": 1, "output": 1 }
+    },
+    "expected_output": {
+      "description": "Output tokens held for a call while it runs. The real number replaces them at the end.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 1000
+    },
+    "alert_at": {
+      "description": "Part of a budget that writes a warning in the logs of the gateway when a consumer reaches it, such as 0.8.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1
+    },
+    "shared": {
+      "description": "Count the tokens of all gateways together, through the Redis of SOAIG_REDIS_URL. Without it, each gateway counts alone and forgets everything when it restarts.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}
