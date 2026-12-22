@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Data plane: OpenResty, the Lua gateway, the official plugins and the agent
-# that receives the configuration.
+# Data plane: OpenResty, the Lua gateway, the official plugins, the agent that
+# receives the configuration and the engine of the plugin waf.
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
@@ -10,7 +10,7 @@ COPY . .
 ARG TARGETOS TARGETARCH VERSION=0.3.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
-      -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
+      -o /out/ ./cmd/soaig-agent ./cmd/soaig-waf ./cmd/soaigctl
 
 # HTTP client of the gateway, v0.18.0.
 FROM scratch AS http-client

@@ -1,0 +1,63 @@
+# waf
+
+Finds attacks in the requests, such as SQL injections and scripts, with the [OWASP Core Rule Set](https://coreruleset.org) and the [Coraza](https://coraza.io) engine. Both are in the image of the gateway: there is nothing to install.
+
+```yaml
+plugins:
+  - name: firewall
+    plugin: waf
+    route: orders
+    config:
+      mode: detect
+```
+
+Every option is in [`schema.json`](schema.json).
+
+## Turn it on without breaking anything
+
+1. Start with `mode: detect`. Nothing is refused.
+2. Look at what it finds in the logs of the gateway:
+
+   ```json
+   {"request_id":"7b74…","workspace":"default","route":"orders","waf":{"finding":"attack","refused":false,"score":5,"rules":[{"id":942100,"message":"SQL Injection Attack Detected via libinjection","fields":["ARGS:json.items.0.note"]}]}}
+   ```
+
+3. When a harmless request is there, add an exception with the number of the rule and the field:
+
+   ```yaml
+   exceptions:
+     - {rule: 942100, field: "ARGS:json.items.*.note"}
+   ```
+
+4. When only attacks are left, change to `mode: block`.
+
+The plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
+
+## What a client receives
+
+| Status | Code | Reason |
+| --- | --- | --- |
+| 403 | `request_blocked` | The score reached the `threshold` |
+| 400 | `bad_request` | The body is not what its type says, such as JSON that does not end |
+| 413 | `request_too_large` | The body is over `max_body_size`, or holds more than 1000 values. `on_large_body: pass` accepts it |
+| 503 | `waf_unavailable` | The engine did not answer in `timeout`. `on_failure: pass` lets the request go |
+
+## Common exceptions
+
+| Requests | Exception |
+| --- | --- |
+| Other content types than JSON, XML and forms, such as `application/pdf` | `{rule: 920420}` |
+| OData, with parameters such as `$filter` | `{rule: 942290, field: "ARGS_NAMES"}` |
+| Addresses given by their IP, such as `http://10.0.0.1/` | `{rule: 931100}`, with the field |
+| Compressed bodies, which the rules cannot read | `{rule: 920450}` |
+
+## Metrics
+
+`soaig_waf_requests_total` counts the requests by `finding` (`none`, `attack`, `unreadable`, `incomplete` or `failed`) and tells if they were `refused`. `soaig_waf_duration_seconds` is the time that the plugin adds.
+
+## Limits
+
+- The answers of your services are not inspected.
+- The plugin runs after the authentication and the quotas, and before the plugins that change the request.
+- Messages for a language model often speak of code and commands, which look like attacks. Leave these routes out.
+- A WAF stops known kinds of attacks. It does not replace the checks of your services.

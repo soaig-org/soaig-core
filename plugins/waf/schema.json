@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/waf.json",
+  "title": "waf",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "description": "\"detect\" writes the attacks in the logs and lets them pass. \"block\" refuses them. Start with the first, to find the requests that look like attacks and are not.",
+      "enum": ["detect", "block"],
+      "default": "detect"
+    },
+    "paranoia_level": {
+      "description": "How suspicious the rules are, from 1 to 4. A higher level finds more attacks, and takes more harmless requests for one.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 1
+    },
+    "threshold": {
+      "description": "Score that makes a request an attack. Each rule that matches adds 2 to 5 points, 5 for the most serious ones.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 5
+    },
+    "exceptions": {
+      "description": "Rules to ignore, because they match harmless requests. The logs give their numbers and their fields.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule"],
+        "properties": {
+          "rule": {
+            "description": "Number of the rule, such as 942100.",
+            "type": "integer",
+            "minimum": 911000,
+            "maximum": 948999
+          },
+          "field": {
+            "description": "Ignore the rule only in this field, such as ARGS:comment. A * stands for any text: ARGS:json.items.*.comment.",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(ARGS|ARGS_GET|ARGS_POST|ARGS_NAMES|FILES|FILES_NAMES|QUERY_STRING|REQUEST_BASENAME|REQUEST_BODY|REQUEST_COOKIES|REQUEST_COOKIES_NAMES|REQUEST_FILENAME|REQUEST_HEADERS|REQUEST_HEADERS_NAMES|REQUEST_LINE|REQUEST_URI|REQUEST_URI_RAW|XML)(:[^\\x00-\\x1f\\x7f]+)?$"
+          }
+        }
+      },
+      "default": []
+    },
+    "max_body_size": {
+      "description": "Largest body to inspect, in bytes. The time of an inspection grows with it.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576,
+      "default": 131072
+    },
+    "on_large_body": {
+      "description": "In the mode \"block\", what happens to a body over max_body_size or with more than 1000 values. \"pass\" only inspects the rest of the request: an attack can hide there.",
+      "enum": ["refuse", "pass"],
+      "default": "refuse"
+    },
+    "on_failure": {
+      "description": "In the mode \"block\", what happens to a request when the engine does not answer in time. \"pass\" lets it reach the service without inspection.",
+      "enum": ["refuse", "pass"],
+      "default": "refuse"
+    },
+    "timeout": {
+      "description": "Milliseconds to wait for the engine.",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 60000,
+      "default": 2000
+    }
+  }
+}

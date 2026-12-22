@@ -12,6 +12,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `dataplane/nginx/` | nginx configuration |
 | `plugins/<name>/` | Official plugins: `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
+| `waf/` | `soaig-waf`, engine of the plugin `waf`: Coraza and the OWASP rules |
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
