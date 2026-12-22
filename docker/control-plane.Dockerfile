@@ -24,7 +24,7 @@ VOLUME /var/cache/go-build
 ENTRYPOINT ["soaig-watch", "/src", "sh", "-c", "go build -o /tmp/soaig-control-plane ./cmd/soaig-control-plane && exec /tmp/soaig-control-plane"]
 
 FROM source AS build
-ARG TARGETOS TARGETARCH VERSION=0.2.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.3.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-control-plane
