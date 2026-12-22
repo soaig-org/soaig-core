@@ -7,6 +7,7 @@ services:
     volumes: !override
       - ../deploy/dev/tls/gateway-1:/etc/soaig/tls:ro
       - ../deploy/dev/certificates:/etc/soaig/certificates:ro
+      - ../deploy/dev/secrets:/etc/soaig/secrets:ro
       - ../deploy/dev/state:/var/lib/soaig
   control-plane:
     build: !reset null

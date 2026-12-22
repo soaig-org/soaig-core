@@ -39,7 +39,7 @@ prepare() {
   docker compose version > /dev/null 2>&1 || die "Docker Compose v2 is required."
 
   # Local secrets, never committed.
-  mkdir -p deploy/dev/certificates deploy/dev/state deploy/dev/tls/control-plane deploy/dev/tls/gateway-1
+  mkdir -p deploy/dev/certificates deploy/dev/secrets deploy/dev/state deploy/dev/tls/control-plane deploy/dev/tls/gateway-1
   uid=$(id -u)
   gid=$(id -g)
   if [ "$uid" = 0 ]; then
