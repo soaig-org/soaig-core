@@ -170,6 +170,14 @@ function soaig.request.body(limit)
   return body:sub(1, limit), #body > limit
 end
 
+--- Encodes the bytes that a URI cannot hold: they may not be valid text, and
+-- the logs that hold them would be refused.
+local function printable(path)
+  return path and (path:gsub("[\128-\255]", function(c)
+    return ("%%%02X"):format(c:byte())
+  end))
+end
+
 --- What happened to the request, for the log phase. It holds no header and no
 -- query, where secrets may be.
 function soaig.request.summary()
@@ -183,7 +191,7 @@ function soaig.request.summary()
     client = var.remote_addr,
     method = ngx.req.get_method(),
     host = var.host,
-    path = ctx.path,
+    path = printable(ctx.path),
     status = ngx.status,
     bytes_received = tonumber(var.request_length),
     bytes_sent = tonumber(var.bytes_sent),

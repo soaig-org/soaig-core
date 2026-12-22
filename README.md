@@ -18,7 +18,7 @@ The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimal
 [Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
 
 > [!WARNING]
-> Version 0.1 is there to try, not ready for production yet.
+> Soaig is there to try, not ready for production yet.
 
 ## Try it
 
@@ -74,7 +74,7 @@ curl -X POST http://localhost:8001/v1/workspaces/default/services \
 
 Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigctl apply soaig.yaml`.
 
-Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what:
+Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what. Workspaces share the hosts and the paths of the gateways: the route of an `editor` can take the traffic of another workspace, so only give this role to people that you trust with the whole gateway.
 
 ```bash
 curl -X POST http://localhost:8001/v1/users \

@@ -2,12 +2,14 @@
 package password
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -19,6 +21,10 @@ const (
 	saltBytes  = 16
 	hashBytes  = 32
 )
+
+// slots limits how many passwords are checked at the same time: strangers can ask
+// for a check, and must leave processors for the rest of the control plane.
+var slots = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))
 
 // unknown is checked when a user does not exist, so that the time of the answer
 // does not tell which names are taken.
@@ -34,7 +40,14 @@ func Hash(password string) string {
 
 // Matches tells whether a password has this hash. An empty hash stands for a
 // user that does not exist: it takes as long, and never matches.
-func Matches(hash, password string) bool {
+// Nothing matches once the context is over.
+func Matches(ctx context.Context, hash, password string) bool {
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-ctx.Done():
+		return false
+	}
 	exists := hash != ""
 	if !exists {
 		hash = unknown
