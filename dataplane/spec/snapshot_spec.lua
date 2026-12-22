@@ -109,6 +109,15 @@ describe("snapshot.build", function()
     assert.equal("a", built.checked_upstreams[1].id)
   end)
 
+  it("knows which services have health checks", function()
+    local built = snapshot.build({
+      format = 1, services = { service({ upstream = "u1" }), service({ id = "s2" }) },
+      upstreams = { u1 = { targets = {}, health_check = {} } },
+    })
+    assert.is_true(built.services.s1.checked)
+    assert.is_nil(built.services.s2.checked)
+  end)
+
   it("reports dangling references and plugins", function()
     plugins.load({})
     local none = { { plugin = "none" } }

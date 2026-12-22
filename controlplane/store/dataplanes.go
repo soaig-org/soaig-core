@@ -46,10 +46,27 @@ func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) erro
 
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status, first_seen_at, last_seen_at
+	// The activity names services and consumers of every workspace: see Activities.
+	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at
 		FROM data_planes ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[DataPlane])
+}
+
+// Activity is what a gateway last said of the services and the consumers.
+type Activity struct {
+	Cluster    string
+	LastSeenAt time.Time
+	Report     json.RawMessage
+}
+
+// Activities returns the last activity of each gateway that reports one.
+func (s *Store) Activities(ctx context.Context) ([]Activity, error) {
+	rows, err := s.pool.Query(ctx, "SELECT cluster, last_seen_at, status->'activity' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Activity])
 }
