@@ -190,10 +190,16 @@ function _M.request(tool, arguments)
   if err then
     return nil, err
   end
-  local body = tool.body and clean[tool.body]
+  local body
+  if tool.body and clean[tool.body] ~= nil then
+    body = json.encode(clean[tool.body])
+    if not body then
+      -- NaN and infinity, which the parser accepts, cannot be written.
+      return nil, "Invalid argument: " .. tool.body
+    end
+  end
   return {
-    method = tool.method, path = path, query = query, headers = headers,
-    body = body ~= nil and json.encode(body) or nil,
+    method = tool.method, path = path, query = query, headers = headers, body = body,
   }
 end
 
