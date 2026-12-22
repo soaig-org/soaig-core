@@ -38,6 +38,8 @@ type Settings struct {
 	ParanoiaLevel int         `json:"paranoia_level"`
 	Threshold     int         `json:"threshold"`
 	Exceptions    []Exception `json:"exceptions"`
+	// Timeout is how long the gateway waits for the verdict, in milliseconds.
+	Timeout int `json:"timeout"`
 }
 
 // Exception turns a rule off, or only for a field such as "ARGS:comment". A "*" in

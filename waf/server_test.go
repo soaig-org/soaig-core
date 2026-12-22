@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	settings = `{"paranoia_level":1,"threshold":5}`
+	settings = `{"paranoia_level":1,"threshold":5,"timeout":2000}`
 	attack   = "GET /?a=1%27%20OR%20%271%27=%271 HTTP/1.1\nhost: a.test\n\n"
 )
 
@@ -34,7 +35,7 @@ func TestHandler(t *testing.T) {
 		"no settings":          {"", attack, 400},
 		"not a request":        {settings, "GET", 400},
 		"too large":            {settings, attack + strings.Repeat("a", 2<<20), 400},
-		"exception of nothing": {`{"exceptions":[{"rule":942100,"field":"NOTHING"}]}`, attack, 500},
+		"exception of nothing": {`{"timeout":2000,"exceptions":[{"rule":942100,"field":"NOTHING"}]}`, attack, 500},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(test.message))
@@ -50,12 +51,33 @@ func TestHandler(t *testing.T) {
 
 func TestHandlerLimitsTheRules(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("GET /?a=<script>alert(1)</script>%27%20OR%201=1--;cat%20/etc/passwd HTTP/1.0\n\n"))
-	r.Header.Set(waf.SettingsHeader, `{"paranoia_level":4,"threshold":5}`)
+	r.Header.Set(waf.SettingsHeader, `{"paranoia_level":4,"threshold":5,"timeout":2000}`)
 	w := httptest.NewRecorder()
 	waf.Handler(silent).ServeHTTP(w, r)
 	var verdict waf.Verdict
 	if err := json.Unmarshal(w.Body.Bytes(), &verdict); err != nil || len(verdict.Rules) != 10 {
 		t.Errorf("got %s", w.Body)
+	}
+}
+
+func TestHandlerRefusesToStartTooLate(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	handler := waf.Handler(silent)
+	runtime.GOMAXPROCS(2)
+
+	// The first inspection compiles the rules, which takes longer than this timeout.
+	statuses := make(chan int, 2)
+	for range cap(statuses) {
+		go func() {
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(attack))
+			r.Header.Set(waf.SettingsHeader, `{"paranoia_level":1,"threshold":5,"timeout":40}`)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			statuses <- w.Code
+		}()
+	}
+	if first, second := <-statuses, <-statuses; first != 503 || second != 200 {
+		t.Errorf("got %d then %d, want 503 then 200", first, second)
 	}
 }
 
