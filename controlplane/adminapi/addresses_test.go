@@ -36,7 +36,7 @@ func TestAllowedAddresses(t *testing.T) {
 		{"not an address", "10.0.0.1:1", []string{"192.0.2.1, unknown"}, false},
 		{"unreadable peer", "@", nil, false},
 	} {
-		for path, probe := range map[string]bool{"/v1/me": false, "/openapi.yaml": false, "/healthz": true, "/readyz": true} {
+		for path, probe := range map[string]bool{"/v1/me": false, "/openapi.yaml": false, "/portal/": false, "/healthz": true, "/readyz": true} {
 			request := httptest.NewRequest("GET", path, nil)
 			request.RemoteAddr = c.peer
 			request.Header.Set("Authorization", "Bearer "+token)

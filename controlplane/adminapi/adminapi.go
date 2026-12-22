@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
@@ -57,6 +58,8 @@ type Options struct {
 	OpenAPI []byte
 	// Schemas holds the files that OpenAPI refers to, in schemas/.
 	Schemas fs.FS
+	// Portal serves the admin portal under portal.Path, if any.
+	Portal http.Handler
 	// Addresses limits who may reach all of the above.
 	Addresses Addresses
 	Logger    *slog.Logger
@@ -135,6 +138,10 @@ func New(options Options) http.Handler {
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
 	root.Handle("POST /v1/session", s.handler(s.openSession))
 	root.Handle("/v1/", s.authenticate(api))
+	if options.Portal != nil {
+		root.Handle("GET "+portal.Path, options.Portal)
+		root.Handle("GET /{$}", http.RedirectHandler(portal.Path, http.StatusFound))
+	}
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		replyError(w, notFound("There is nothing here."))
 	})

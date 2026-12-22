@@ -23,6 +23,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
 6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.
 
+The admin portal is a client of the Admin API like any other. Its code is in [soaig-portal](https://github.com/soaig-org/soaig-portal). The image of the control plane builds it from the commit named in [`control-plane.Dockerfile`](../docker/control-plane.Dockerfile), and [`controlplane/portal`](../controlplane/portal) serves its files. To use a newer portal, change this commit.
+
 [`cli/app`](../cli/app) is `soaigctl`, and [`cmd/`](../cmd) only holds the entry points. The reasons behind this design are in the [architecture decisions](adr/README.md).
 
 ## Set up
