@@ -72,9 +72,29 @@ describe("runtime", function()
 
   it("keeps the path and the host on demand", function()
     snapshot.route.strip_path, snapshot.route.preserve_host = false, true
-    local request = call("/orders/1", { var = { http_host = "API.com:8000", args = "" } })
+    local request = call("/orders/1", { var = { host = "api.com", http_host = "API.com:8000", args = "" } })
     assert.equal("/v1/orders/1", request.var.soaig_uri)
     assert.equal("API.com:8000", request.var.soaig_upstream_host)
+  end)
+
+  it("sends the host of the service when the client names none", function()
+    snapshot.route.preserve_host = true
+    for _, http_host in ipairs({ false, "" }) do
+      local request = call("/orders/1", { var = { host = "_", http_host = http_host or nil } })
+      assert.equal("api.local:444", request.var.soaig_upstream_host)
+    end
+  end)
+
+  it("refuses a request that names two hosts", function()
+    local function status(host, http_host)
+      return call("/orders", { var = { host = host, http_host = http_host } }).exited
+    end
+    assert.equal(400, status("public.test", "admin.test"))
+    assert.equal(400, status("public.test", "admin.test:80"))
+    assert.equal(400, status("[::1]", "[::2]:80"))
+    assert.is_nil(status("public.test", "Public.test.:80"))
+    assert.is_nil(status("[::1]", "[::1]"))
+    assert.is_nil(status("[::1]", "[::1]:80"))
   end)
 
   it("refuses a body too large for the service", function()

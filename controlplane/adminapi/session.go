@@ -26,7 +26,7 @@ func (s *server) checkPassword(r *http.Request, name, given string) (bool, error
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return false, err
 	}
-	if !password.Matches(hash, given) {
+	if !password.Matches(r.Context(), hash, given) {
 		return false, nil
 	}
 	s.attempts.succeed(name)
