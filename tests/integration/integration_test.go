@@ -550,9 +550,11 @@ plugins:
 		}
 	}
 
+	// The timers of nginx count in whole milliseconds: one may end just before.
+	const delay = 198 * time.Millisecond
 	start := time.Now()
 	response, _ := send(t, host, "GET", "/orders", "", nil)
-	if elapsed := time.Since(start); elapsed < 200*time.Millisecond || response.Header.Get("X-Total") != "1" {
+	if elapsed := time.Since(start); elapsed < delay || response.Header.Get("X-Total") != "1" {
 		t.Errorf("after %s: %v", elapsed, response.Header)
 	}
 	// The client follows the redirect to the mocked orders.
