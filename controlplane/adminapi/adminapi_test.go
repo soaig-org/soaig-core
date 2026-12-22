@@ -55,6 +55,7 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 	}
 	options := adminapi.Options{
 		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
+		Portal: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	change(&options)

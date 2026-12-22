@@ -23,6 +23,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
 6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.
 
+The admin portal is a client of the Admin API like any other. Its code is in [soaig-portal](https://github.com/soaig-org/soaig-portal). The image of the control plane builds it from the commit named in [`control-plane.Dockerfile`](../docker/control-plane.Dockerfile), and [`controlplane/portal`](../controlplane/portal) serves its files. To use a newer portal, change this commit.
+
 [`cli/app`](../cli/app) is `soaigctl`, and [`cmd/`](../cmd) only holds the entry points. The reasons behind this design are in the [architecture decisions](adr/README.md).
 
 ## Set up
@@ -67,3 +69,5 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 **Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
 **Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes. The previous version runs beside the new one during a deployment: a migration adds, it does not remove or rename what that version uses.
+
+**Publish a version.** Write its number in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test, publishes the signed images and attaches `soaigctl`.

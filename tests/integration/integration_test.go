@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,6 +155,17 @@ const plain = `
 services: [{name: echo, host: echo, port: 8080}]
 routes: [{name: all, service: echo, hosts: [HOST]}]
 `
+
+func TestPortal(t *testing.T) {
+	response, page := call(t, http.MethodGet, admin+"/portal/", "", nil)
+	script := regexp.MustCompile(`/portal/assets/[^"]+\.js`).FindString(page)
+	if response.StatusCode != http.StatusOK || script == "" {
+		t.Fatalf("got %d %s", response.StatusCode, page)
+	}
+	if response, _ := call(t, http.MethodGet, admin+script, "", nil); response.StatusCode != http.StatusOK {
+		t.Errorf("%s: got %d", script, response.StatusCode)
+	}
+}
 
 func TestProxy(t *testing.T) {
 	host := workspace(t, `
@@ -551,9 +563,11 @@ plugins:
 		}
 	}
 
+	// The timers of nginx count in whole milliseconds: one may end just before.
+	const delay = 198 * time.Millisecond
 	start := time.Now()
 	response, _ := send(t, host, "GET", "/orders", "", nil)
-	if elapsed := time.Since(start); elapsed < 200*time.Millisecond || response.Header.Get("X-Total") != "1" {
+	if elapsed := time.Since(start); elapsed < delay || response.Header.Get("X-Total") != "1" {
 		t.Errorf("after %s: %v", elapsed, response.Header)
 	}
 	// The client follows the redirect to the mocked orders.
