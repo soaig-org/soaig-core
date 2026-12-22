@@ -1,0 +1,8 @@
+name: waf
+version: 0.1.0
+summary: Detects and blocks attacks in the requests, with the rules of OWASP.
+category: security
+priority: 870
+phases: [access]
+scopes: [global, service, route, consumer]
+soaig: ">=0.4.0 <1.0.0"

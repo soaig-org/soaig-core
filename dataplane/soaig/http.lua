@@ -7,7 +7,10 @@ local _M = {}
 local DEFAULT_TIMEOUT_MS = 5000
 local KEEPALIVE_MS = 60000
 
-local function connect(client, scheme, host, port, name)
+local function connect(client, scheme, host, port, name, socket)
+  if socket then
+    return client:connect({ host = "unix:" .. socket, pool = "unix:" .. socket })
+  end
   local address, err = dns.resolve(host)
   if not address then
     return nil, "cannot resolve " .. host .. ": " .. err
@@ -53,6 +56,8 @@ end
 --   timeout    milliseconds allowed for each step, 5000 by default
 --   host       name for the Host header and TLS, when it is not in the address
 --   keepalive  false to close the connection
+--   socket     path of a Unix socket, for a server of this machine: the address then
+--              only gives the path and the Host header
 -- Returns { status, headers, body }, or nil and a message.
 function _M.request(url, options)
   options = options or {}
@@ -66,7 +71,7 @@ function _M.request(url, options)
 
   client:set_timeout(options.timeout or DEFAULT_TIMEOUT_MS)
   local ok
-  ok, err = connect(client, scheme, host, port, name)
+  ok, err = connect(client, scheme, host, port, name, options.socket)
   if not ok then
     return nil, err
   end

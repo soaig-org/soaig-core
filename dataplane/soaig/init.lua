@@ -56,6 +56,11 @@ function soaig.request.method()
   return ngx.req.get_method()
 end
 
+--- Request line as the client sent it: "GET /orders?page=2 HTTP/1.1".
+function soaig.request.line()
+  return ngx.var.request
+end
+
 --- Normalized path, as used for routing.
 function soaig.request.path()
   return context().path
@@ -241,12 +246,20 @@ local function consumption(call)
   }
 end
 
+--- Adds a finding of a plugin to the summary of the request, for the plugins that
+-- write logs. The name must not be one that the summary already has.
+function soaig.request.annotate(name, value)
+  local ctx = context()
+  ctx.annotations = ctx.annotations or {}
+  ctx.annotations[name] = value
+end
+
 --- What happened to the request, for the log phase. It holds no header and no
 -- query, where secrets may be.
 function soaig.request.summary()
   local ctx, var = context(), ngx.var
   local route, consumer = ctx.route, ctx.consumer
-  return {
+  local summary = {
     -- Seconds since 1970.
     started_at = ngx.req.start_time(),
     duration = tonumber(var.request_time),
@@ -267,6 +280,10 @@ function soaig.request.summary()
     upstream_duration = tonumber((var.upstream_response_time or ""):match("([%d.]+)$")),
     llm = consumption(ctx.llm),
   }
+  for name, value in pairs(ctx.annotations or {}) do
+    summary[name] = value
+  end
+  return summary
 end
 
 -- response ------------------------------------------------------------------

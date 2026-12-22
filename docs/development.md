@@ -16,6 +16,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
+The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside nginx, which runs the rules of OWASP.
+
 ### A change of configuration
 
 1. [`controlplane/adminapi`](../controlplane/adminapi) receives it, and checks in [`access.go`](../controlplane/adminapi/access.go) that the caller may do it. The contract is [`api/openapi.yaml`](../api/openapi.yaml).

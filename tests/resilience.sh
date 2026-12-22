@@ -30,6 +30,16 @@ check "a gateway restarted without control plane keeps its configuration" 10
 compose exec -T gateway sh -c 'kill $(pgrep soaig-agent)'
 check "the gateway serves without its agent"
 
+compose exec -T gateway sh -c 'kill -9 $(pgrep -x soaig-waf)'
+check "the gateway serves without the engine of its firewall"
+attempts=10
+until compose exec -T gateway pgrep -x soaig-waf > /dev/null; do
+  attempts=$((attempts - 1))
+  [ "$attempts" -gt 0 ] || { echo "FAILED: the engine of the firewall does not restart" >&2; exit 1; }
+  sleep 1
+done
+echo "ok: the engine of the firewall restarts"
+
 compose exec -T gateway sh -c 'kill -9 $(pgrep -f "nginx: worker" | head -n 1)'
 check "the gateway survives a crashed worker" 3
 

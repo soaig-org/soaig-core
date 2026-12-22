@@ -65,6 +65,14 @@ describe("http client", function()
     assert.is_true(calls.closed)
   end)
 
+  it("reaches a server of this machine by its socket", function()
+    http.request("http://waf/path", { socket = "/tmp/waf.sock" })
+    assert.same({ host = "unix:/tmp/waf.sock", pool = "unix:/tmp/waf.sock" }, calls.connect)
+    assert.equal("/path", calls.request.path)
+    assert.equal("waf", calls.request.headers.Host)
+    assert.is_true(calls.kept)
+  end)
+
   it("posts documents", function()
     local status = 204
     client.request = function(_, options)
