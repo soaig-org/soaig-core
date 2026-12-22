@@ -25,10 +25,15 @@ function _M.init(max_body_size, ceiling)
   end
 end
 
+--- Bytes that the service accepts.
+function _M.limit(service)
+  return service.max_body_size or default
+end
+
 --- Tells whether the service accepts the body of the current request.
 function _M.accepted(service)
   local size = soaig.request.body_size()
-  return size ~= nil and size <= (service.max_body_size or default)
+  return size ~= nil and size <= _M.limit(service)
 end
 
 return _M

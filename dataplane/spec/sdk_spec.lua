@@ -52,6 +52,35 @@ describe("soaig SDK", function()
     os.remove(file)
   end)
 
+  it("reads the start of the body", function()
+    local function read(options, length)
+      options.var = { http_content_length = length or "6" }
+      helpers.context(options)
+      return { soaig.request.body(3) }
+    end
+    local file, empty = helpers.write("123456"), helpers.write("")
+    assert.same({ "abc", false }, read({ body = "abc" }))
+    assert.same({ "abc", true }, read({ body = "abcd" }))
+    assert.same({ "123", true }, read({ body_file = file }))
+    assert.same({ "", false }, read({ body_file = empty }))
+    assert.same({}, read({ body_file = "/does/not/exist" }))
+    assert.same({}, read({}))
+    local function forbidden() error("the body must not be read") end
+    assert.same({}, read({ body = "abc", read_body = forbidden }, "1001"))
+    assert.same({}, read({ read_body = forbidden }, "0"))
+    os.remove(file)
+    os.remove(empty)
+  end)
+
+  it("gives the whole message", function()
+    local request = helpers.context({ headers = { ["X-A"] = "1" }, args = { b = "2" }, response_headers = { ["X-C"] = "3" } })
+    request.arg[1] = "part"
+    assert.equal("1", soaig.request.headers()["x-a"])
+    assert.same({ b = "2" }, soaig.request.queries())
+    assert.equal("3", soaig.response.headers()["x-c"])
+    assert.equal("part", soaig.response.chunk())
+  end)
+
   it("adds response headers", function()
     local request = helpers.context({ status = 201 })
     soaig.response.set_header("A", "1")

@@ -20,8 +20,8 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "correlation-id", "cors", "http-log", "ip-restriction", "jwt", "key-auth", "mock", "opentelemetry",
-  "prometheus", "rate-limiting", "request-size-limiting", "request-transformer", "response-transformer",
+  "acl", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth", "mock",
+  "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer", "response-transformer",
 }
 
 local ERRORS = {
@@ -148,6 +148,7 @@ function _M.access()
     return fail(404)
   end
   ctx.route, ctx.service = route, route.service
+  ctx.max_body_size = body.limit(ctx.service)
 
   run(route.plan, "access", ctx, true)
   if ctx.exited then

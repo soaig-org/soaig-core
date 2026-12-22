@@ -1,0 +1,56 @@
+# fluent-bit
+
+Sends each request and its response, with their headers and bodies, to the [HTTP input](https://docs.fluentbit.io/manual/data-pipeline/inputs/http) of Fluent Bit. For an entry without headers and bodies, use [`http-log`](../http-log).
+
+```yaml
+plugins:
+  - name: exchanges
+    plugin: fluent-bit
+    config:
+      url: http://fluent-bit:9880/soaig # the path becomes the tag
+```
+
+On the side of Fluent Bit:
+
+```yaml
+pipeline:
+  inputs:
+    - name: http
+      port: 9880
+  outputs:
+    - name: stdout
+      match: soaig
+```
+
+Every option is in [`schema.json`](schema.json).
+
+## What an entry holds
+
+```json
+{
+  "started_at": 1767225600.123, "duration": 0.012, "request_id": "…", "client": "192.0.2.1",
+  "method": "POST", "host": "api.example.com", "path": "/orders", "status": 201,
+  "bytes_received": 214, "bytes_sent": 187,
+  "workspace": "default", "route": "orders", "service": "orders", "consumer": "shop",
+  "upstream": "10.0.0.2:8080", "upstream_duration": 0.009,
+  "request": {
+    "headers": { "content-type": "application/json", "authorization": "[hidden]" },
+    "query": { "page": "2" },
+    "body": "{\"item\":7}"
+  },
+  "response": { "headers": { "content-type": "application/json" }, "body": "{\"id\":42}" }
+}
+```
+
+- The request is the one that the other plugins have left: a key that `key-auth` removed is not there.
+- A body longer than `max_body_bytes` is cut, and `body_truncated` is true.
+- A body that is not UTF-8 text, for instance a compressed one, is in base64, and `body_encoding` says so.
+- Some bodies are missing: the one of a request that the gateway answers itself, for instance to refuse a wrong key or a body that is too large, and the one of an error that nginx answers itself, such as a 502.
+
+## Personal data
+
+The values of the headers and query parameters that usually hold secrets are hidden. Add yours with `hide`. **Bodies are sent as they are**, with the passwords and personal data they hold. On a route that receives some, set `max_body_bytes` to 0, or remove the fields in Fluent Bit.
+
+## Effect on the traffic
+
+Entries leave in batches, after the response, and streams still flow as they arrive. When Fluent Bit is slow or down, each worker keeps up to 10,000 entries or 32 MB for each configuration of the plugin, then drops the new ones and counts them in `soaig_queue_dropped_total`. While a request runs, it uses up to twice `max_body_bytes` of memory to keep the start of both bodies.

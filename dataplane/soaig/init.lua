@@ -70,12 +70,23 @@ function soaig.request.header(name)
   return value
 end
 
+--- Every header, by lowercase name. A repeated one holds the list of its values.
+function soaig.request.headers()
+  return ngx.req.get_headers(UNLIMITED)
+end
+
 function soaig.request.query(name)
   local value = ngx.req.get_uri_args(UNLIMITED)[name]
   if type(value) == "table" then
     value = value[1]
   end
   return type(value) == "string" and value or nil
+end
+
+--- Every query parameter. A repeated one holds the list of its values, and one
+-- without a value holds true.
+function soaig.request.queries()
+  return ngx.req.get_uri_args(UNLIMITED)
 end
 
 --- Address of the client connected to the gateway.
@@ -137,6 +148,28 @@ function soaig.request.body_size()
   return size
 end
 
+--- First bytes of the body, and whether there are more. For the access phase: it
+-- waits for the whole body, as nginx does before it calls the upstream. Returns
+-- nil when there is no body, or when the gateway will refuse it for its size.
+function soaig.request.body(limit)
+  local size = soaig.request.body_size()
+  if not size or size == 0 or size > context().max_body_size then
+    return nil
+  end
+  ngx.req.read_body()
+  local body = ngx.req.get_body_data()
+  if not body then
+    local name = ngx.req.get_body_file()
+    local file = name and io.open(name, "rb")
+    if not file then
+      return nil
+    end
+    body = file:read(limit + 1) or ""
+    file:close()
+  end
+  return body:sub(1, limit), #body > limit
+end
+
 --- What happened to the request, for the log phase. It holds no header and no
 -- query, where secrets may be.
 function soaig.request.summary()
@@ -181,6 +214,16 @@ function soaig.response.add_header(name, value)
   else
     ngx.header[name] = { current, value }
   end
+end
+
+--- Every header, by lowercase name. A repeated one holds the list of its values.
+function soaig.response.headers()
+  return ngx.resp.get_headers(UNLIMITED)
+end
+
+--- Part of the body that goes to the client, for the body_filter phase.
+function soaig.response.chunk()
+  return ngx.arg[1]
 end
 
 function soaig.response.status()

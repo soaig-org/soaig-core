@@ -28,6 +28,7 @@ plugins:
   - {name: request, plugin: request-transformer, config: {headers: {set: {X-Round: "$1"}}}}
   - {name: response, plugin: response-transformer, config: {headers: {set: {X-Round: "$1"}}}}
   - {name: logs, plugin: http-log, config: {url: "http://echo:8080/status/200"}}
+  - {name: exchanges, plugin: fluent-bit, config: {url: "http://echo:8080/status/200"}}
   - {name: traces, plugin: opentelemetry, config: {endpoint: "http://echo:8080/status/200", sampling_ratio: 0.1}}
 routes:
   - {name: round-$1, service: echo, paths: [/round-$1]}
