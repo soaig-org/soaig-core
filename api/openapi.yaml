@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Soaig Admin API
-  version: 0.2.0
+  version: 0.3.0
   summary: The only way to change the configuration of Soaig.
   description: 'Every write is checked as a whole before it is saved: a configuration that a gateway could not run
     is refused with the list of its problems. Each accepted write publishes a new version, which gateways apply
