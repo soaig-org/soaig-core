@@ -59,7 +59,7 @@ Start the images of the new version, the control plane first. It updates the sch
 
 Save the database before, for example with `pg_dump`: going back to an older version is not supported once the schema has changed.
 
-The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user who has the role `viewer` in every workspace:
+The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user. It counts the gateways without cluster, and the ones of the clusters where this user reads a workspace. The role `viewer` in one workspace of each cluster is enough, but it also reads the settings of the plugins: keep the token secret.
 
 ```yaml
 scrape_configs:

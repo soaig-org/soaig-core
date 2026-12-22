@@ -15,5 +15,6 @@ A gateway that keeps an older Soaig than the control plane refuses a configurati
 ## Consequences
 
 - During an update, the control plane comes first and every gateway counts for a while. An alert waits before it fires.
+- To count the gateways of a cluster, the user of Prometheus needs the role `viewer` in one of its workspaces, which also shows the settings of its plugins.
 - The token of a user lasts a year at most: Prometheus needs a new one before.
 - A control plane that is behind its gateways, or behind the last release, is not signalled.
