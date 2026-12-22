@@ -5,4 +5,5 @@ category: security
 priority: 1900
 phases: [access]
 scopes: [global, service, route]
+protocols: [http, grpc]
 soaig: ">=0.1.0 <1.0.0"

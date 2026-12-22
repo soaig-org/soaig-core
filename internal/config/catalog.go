@@ -22,7 +22,9 @@ type Manifest struct {
 	Priority int      `yaml:"priority" json:"priority"`
 	Phases   []string `yaml:"phases" json:"phases"`
 	Scopes   []string `yaml:"scopes" json:"scopes"`
-	Soaig    string   `yaml:"soaig" json:"soaig"`
+	// Protocols of the services that it works with. Without it, HTTP only.
+	Protocols []string `yaml:"protocols" json:"protocols,omitempty"`
+	Soaig     string   `yaml:"soaig" json:"soaig"`
 }
 
 type plugin struct {

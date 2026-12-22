@@ -110,7 +110,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 		// A pod has no certificate: the synchronization server checks its token.
 		tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
 	}
-	db, err := store.Open(ctx, c.DatabaseURL, signer)
+	db, err := store.Open(ctx, c.DatabaseURL, catalog, signer)
 	if err != nil {
 		return nil, err
 	}

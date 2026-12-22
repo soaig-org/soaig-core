@@ -40,18 +40,19 @@ var (
 
 // Store gives access to the database.
 type Store struct {
-	pool   *pgxpool.Pool
-	signer ed25519.PrivateKey
+	pool    *pgxpool.Pool
+	catalog *config.Catalog
+	signer  ed25519.PrivateKey
 }
 
 // Open connects to the database, updates its schema and makes sure that a
 // snapshot exists.
-func Open(ctx context.Context, url string, signer ed25519.PrivateKey) (*Store, error) {
+func Open(ctx context.Context, url string, catalog *config.Catalog, signer ed25519.PrivateKey) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{pool: pool, signer: signer}
+	s := &Store{pool: pool, catalog: catalog, signer: signer}
 	if err := s.prepare(ctx); err != nil {
 		pool.Close()
 		return nil, err

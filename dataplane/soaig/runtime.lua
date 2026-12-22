@@ -7,6 +7,7 @@ local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local counters = require "soaig.counters"
 local dns = require "soaig.dns"
+local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
@@ -35,6 +36,7 @@ local ERRORS = {
   [408] = { "request_timeout", "The request took too long to arrive." },
   [413] = { "request_too_large", "The request body is too large." },
   [414] = { "uri_too_long", "The request URI is too long." },
+  [415] = { "grpc_required", "This service only answers gRPC calls, over HTTP/2." },
   [500] = { "internal_error", "The gateway hit an unexpected error." },
   [502] = { "upstream_unreachable", "The upstream service cannot be reached." },
   [503] = { "unavailable", "The gateway cannot serve this request now." },
@@ -124,16 +126,21 @@ end
 --- Tells nginx where to send the request, and under which names.
 local function forward(ctx)
   local var, route, service = ngx.var, ctx.route, ctx.service
+  var.soaig_scheme = service.scheme
+  var.soaig_upstream_name = service.host
+  local client_host = var.http_host
+  var.soaig_upstream_host = route.preserve_host and client_host and client_host ~= "" and client_host or service.host_header
+  if service.grpc then
+    -- The path that the plugins have seen, not the one that the client wrote.
+    ngx.req.set_uri(ctx.path)
+    return grpc.proxy(ctx)
+  end
   local target = uri.join(service.path, route.strip_path and sub(ctx.path, ctx.prefix_length + 1) or ctx.path)
   local args = var.args
   if args and args ~= "" then
     target = target .. "?" .. args
   end
-  var.soaig_scheme = service.scheme
   var.soaig_uri = target
-  var.soaig_upstream_name = service.host
-  local client_host = var.http_host
-  var.soaig_upstream_host = route.preserve_host and client_host and client_host ~= "" and client_host or service.host_header
 end
 
 --- True when the Host header names the host that nginx read. The request line can
@@ -144,6 +151,25 @@ local function same_host(host, header)
   end
   local name = match(header, "^%b[]") or match(header, "^[^:]*")
   return lower((gsub(name, "%.$", ""))) == host
+end
+
+--- Refuses what the service cannot receive. After the plugins: only an accepted
+-- client can make the gateway store a body.
+local function check_content(ctx)
+  local service = ctx.service
+  local is_call = grpc.is_call()
+  if is_call and not service.grpc then
+    return fail(415, "grpc_not_supported", "This service does not speak gRPC.")
+  elseif service.grpc and not is_call then
+    return fail(415)
+  end
+  if is_call and not grpc.is_method(ctx.path) then
+    return fail(400, "invalid_method", "The path of a gRPC call must name a method, without encoded characters.")
+  end
+  -- A call has no size: it is a stream, which the gateway never stores.
+  if not is_call and not body.accepted(service) then
+    return fail(413)
+  end
 end
 
 --- Finds the route, runs the plugins and chooses the target.
@@ -179,9 +205,9 @@ function _M.access()
     return
   end
 
-  -- After the plugins: only an accepted client can make the gateway store a body.
-  if not body.accepted(ctx.service) then
-    return fail(413)
+  check_content(ctx)
+  if ctx.exited then
+    return
   end
 
   ctx.accepted = true
@@ -207,13 +233,22 @@ local function plan_of(ctx)
   return ctx.route and ctx.route.plan or ctx.snapshot and ctx.snapshot.global_plan
 end
 
+--- Prepares the document that takes the place of an error page of nginx.
+local function describe_error()
+  local default = ERRORS[ngx.status] or { "error", "The gateway rejected this request." }
+  if grpc.is_call() then
+    ngx.ctx.soaig_error = ""
+    return grpc.set_error(ngx.status, default[2])
+  end
+  ngx.header["Content-Type"] = "application/json; charset=utf-8"
+  ngx.header["Content-Length"] = nil
+  ngx.ctx.soaig_error = cjson.encode({ error = { code = default[1], message = default[2] } }) .. "\n"
+end
+
 function _M.header_filter()
   local ctx = ngx.ctx.soaig
   if is_gateway_error(ctx) then
-    local default = ERRORS[ngx.status] or { "error", "The gateway rejected this request." }
-    ngx.header["Content-Type"] = "application/json; charset=utf-8"
-    ngx.header["Content-Length"] = nil
-    ngx.ctx.soaig_error = cjson.encode({ error = { code = default[1], message = default[2] } }) .. "\n"
+    describe_error()
   end
   if ctx then
     run(plan_of(ctx), "header_filter", ctx)
@@ -260,18 +295,27 @@ for class = 1, 5 do
 end
 
 function _M.log()
-  metrics.inc("soaig_node_requests_total", CLASS_LABELS[math.floor(ngx.status / 100)] or CLASS_LABELS[5])
   local ctx = ngx.ctx.soaig
+  local status = ngx.status
+  if grpc.is_call() then
+    local code, equivalent = grpc.outcome()
+    status = equivalent or status
+    if ctx then
+      ctx.grpc_status, ctx.status = code, status
+    end
+  end
+  metrics.inc("soaig_node_requests_total", CLASS_LABELS[math.floor(status / 100)] or CLASS_LABELS[5])
   if ctx then
     -- What the gateway or a plugin refused says nothing of the service.
     if ctx.accepted then
-      activity.record(ctx.service, ctx.consumer, ngx.status)
+      activity.record(ctx.service, ctx.consumer, status)
     end
     run(plan_of(ctx), "log", ctx)
   end
 end
 
 _M.balancer = balancer.run
+_M.resume = grpc.resume
 _M.certificate = certificates.choose
 
 return _M

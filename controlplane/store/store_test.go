@@ -25,7 +25,7 @@ var public, private, _ = ed25519.GenerateKey(nil)
 
 func open(t *testing.T, url string) *store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), url, private)
+	s, err := store.Open(t.Context(), url, catalog(t), private)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,13 +33,18 @@ func open(t *testing.T, url string) *store.Store {
 	return s
 }
 
-func entity(t *testing.T, workspace string, kind config.Kind, document string) config.Entity {
+func catalog(t *testing.T) *config.Catalog {
 	t.Helper()
-	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	c, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	name, spec, err := catalog.Normalize(kind, []byte(document))
+	return c
+}
+
+func entity(t *testing.T, workspace string, kind config.Kind, document string) config.Entity {
+	t.Helper()
+	name, spec, err := catalog(t).Normalize(kind, []byte(document))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,10 +89,10 @@ func TestOpen(t *testing.T) {
 		t.Error(err)
 	}
 
-	if _, err := store.Open(t.Context(), "postgres://x:y@127.0.0.1:1/none", private); err == nil {
+	if _, err := store.Open(t.Context(), "postgres://x:y@127.0.0.1:1/none", catalog(t), private); err == nil {
 		t.Error("an unreachable database is accepted")
 	}
-	if _, err := store.Open(t.Context(), "::", private); err == nil {
+	if _, err := store.Open(t.Context(), "::", catalog(t), private); err == nil {
 		t.Error("an invalid address is accepted")
 	}
 }
@@ -97,7 +102,7 @@ func TestInstancesStartTogether(t *testing.T) {
 	var group sync.WaitGroup
 	for range 4 {
 		group.Go(func() {
-			s, err := store.Open(t.Context(), url, private)
+			s, err := store.Open(t.Context(), url, catalog(t), private)
 			if err != nil {
 				t.Error(err)
 				return
@@ -434,7 +439,7 @@ func TestFailedMigrations(t *testing.T) {
 	} {
 		url := testdb.New(t)
 		execute(t, url, statement)
-		if _, err := store.Open(t.Context(), url, private); err == nil || !strings.Contains(err.Error(), "migrating the database") {
+		if _, err := store.Open(t.Context(), url, catalog(t), private); err == nil || !strings.Contains(err.Error(), "migrating the database") {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}

@@ -273,6 +273,84 @@ describe("runtime", function()
     assert.equal(503, log(503).last_error_status)
   end)
 
+  describe("gRPC", function()
+    local function grpc_call(uri, var)
+      var = var or {}
+      var.host, var.request_id = "api.com", "id"
+      var.http_content_type = var.http_content_type or "application/grpc"
+      return call(uri, { http_version = 2, method = "POST", var = var })
+    end
+
+    before_each(function()
+      snapshot.service.grpc, snapshot.service.scheme = true, "grpc"
+    end)
+
+    it("sends a call to its own location, with the path of the routing", function()
+      local request = grpc_call("//orders/./Get")
+      assert.equal("@grpc", request.moved_to)
+      assert.equal("/orders/Get", request.sent_uri)
+      assert.equal("grpc", request.var.soaig_scheme)
+      assert.equal("api.local:444", request.var.soaig_upstream_host)
+      local ctx = request.ctx.soaig
+      request.ctx.soaig = nil
+      runtime.resume()
+      assert.equal(ctx, request.ctx.soaig)
+    end)
+
+    it("refuses a path that the service would not receive as the plugins saw it", function()
+      assert.equal("/orders/Get", grpc_call("/orders/%47et").sent_uri)
+      for _, path in ipairs({ "/orders/a%2Fb", "/orders/a%20b", "/orders/{a}", "/orders/\195\169" }) do
+        local request = grpc_call(path)
+        assert.is_nil(request.moved_to)
+        assert.equal(3, request.header["grpc-status"])
+      end
+    end)
+
+    it("only goes to the services that speak it, and nothing else does", function()
+      local request = call("/orders")
+      assert.equal(415, request.exited)
+      assert.equal("grpc_required", code(request))
+      snapshot.service.grpc = false
+      request = grpc_call("/orders")
+      assert.is_nil(request.moved_to)
+      assert.equal(12, request.header["grpc-status"])
+      assert.equal("This service does not speak gRPC.", request.header["grpc-message"])
+    end)
+
+    it("gets errors that its clients understand", function()
+      local request = grpc_call("/none")
+      assert.equal(200, request.exited)
+      assert.equal("", request.body())
+      assert.equal(12, request.header["grpc-status"])
+      request = grpc_call("/orders")
+      request.status = 504
+      runtime.header_filter()
+      assert.equal(200, request.status)
+      assert.equal(4, request.header["grpc-status"])
+      request.arg = { "<html>", true }
+      runtime.body_filter()
+      assert.equal("", request.arg[1])
+    end)
+
+    it("counts by its result", function()
+      local activity, soaig = require "soaig.activity", require "soaig"
+      local seen_status
+      snapshot.services, snapshot.consumers = { s1 = snapshot.service }, {}
+      snapshot.route.plan.log = { step("p", function() seen_status = { soaig.response.status(), ngx.ctx.soaig.grpc_status } end) }
+      activity.flush()
+      ngx.shared.soaig_activity:flush_all()
+      grpc_call("/orders", { upstream_trailer_grpc_status = "14" })
+      runtime.log()
+      assert.same({ 503, 14 }, seen_status)
+      activity.flush()
+      assert.equal(503, activity.report(snapshot).services[1].last_error_status)
+      grpc_call("/orders")
+      runtime.log()
+      assert.same({ 200 }, seen_status)
+      require("soaig.metrics").flush()
+    end)
+  end)
+
   it("counts odd statuses as errors", function()
     local metrics = require "soaig.metrics"
     local request = helpers.request({ status = 0 })

@@ -21,3 +21,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0015](0015-oauth-protected-resource.md) | Lead the applications to the provider that signs people in |
 | [0016](0016-waf.md) | Inspect requests in a process of its own, with the rules of OWASP |
 | [0017](0017-metrics-of-the-control-plane.md) | Give the metrics of the control plane to those who sign in |
+| [0018](0018-grpc.md) | Relay gRPC calls as streams, with the errors of gRPC |
