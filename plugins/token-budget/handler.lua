@@ -53,7 +53,10 @@ local function expected_output(conf, call)
   end
   local request = call.request
   local limit = request.max_completion_tokens or request.max_output_tokens or request.max_tokens
-  return math.min(conf.expected_output, type(limit) == "number" and limit or math.huge)
+  -- JSON can hold a negative number, and the parser accepts NaN: neither may give
+  -- tokens back.
+  local valid = type(limit) == "number" and limit >= 0
+  return valid and math.min(conf.expected_output, limit) or conf.expected_output
 end
 
 local function identity()
@@ -145,7 +148,7 @@ local function cost(conf, call, state)
     -- The stream was cut. Each event held one token or more.
     output = math.max(output, state.output, call.events or 0)
   end
-  return ceil((usage.input - usage.cached_input - usage.cache_write) * weights.input
+  return ceil(math.max(0, usage.input - usage.cached_input - usage.cache_write) * weights.input
     + usage.cached_input * weights.cached_input + usage.cache_write * weights.cache_write + output * weights.output)
 end
 
