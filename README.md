@@ -106,6 +106,16 @@ soaigctl certs --dir tls --cluster payments # beside the authority of the contro
 
 The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with that certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
 
+## Offer an API to AI agents
+
+The plugin [`mcp`](plugins/mcp) turns the operations of an API into tools for AI agents, over the [Model Context Protocol](https://modelcontextprotocol.io). `soaigctl tools` writes its configuration from an OpenAPI 3 document:
+
+```bash
+soaigctl tools orders openapi.yaml > orders-mcp.yaml
+```
+
+Review the names and the descriptions, which the models read, and move the plugin to the declarative file of the service. Only the operations that read are enabled. Agents then connect to `/mcp` under the path of the route, such as `http://localhost:8000/orders/mcp`. The authentication, the quotas and the logs of the route apply to them, and a tool never reaches what its client could not call directly.
+
 ## How it works
 
 ```mermaid
@@ -128,6 +138,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
+| AI agents | APIs offered as MCP tools, from an OpenAPI document | Sign-in with OAuth, resources and MCP Apps |
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |

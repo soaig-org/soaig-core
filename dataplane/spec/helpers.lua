@@ -25,6 +25,7 @@ local function fake_req(options, headers)
   local args = options.args or {}
   return {
     get_method = function() return options.method or "GET" end,
+    set_method = function(value) options.method = value end,
     get_headers = function()
       return setmetatable(lowercase(headers), { __index = function(_, name) return (first(headers, name)) end })
     end,
@@ -41,8 +42,8 @@ local function fake_req(options, headers)
     http_version = function() return options.http_version or 1.1 end,
     read_body = options.read_body or function() end,
     get_body_data = function() return options.body end,
-    set_body_data = function(value) options.body = value end,
     get_body_file = function() return options.body_file end,
+    set_body_data = function(value) options.body = value end,
   }
 end
 
@@ -98,25 +99,27 @@ end
 
 --- A request with the context that the access phase prepares.
 function _M.context(options)
+  options = options or {}
   local request = _M.request(options)
   local consumers, custom_ids = {}, {}
-  for _, consumer in ipairs(options and options.consumers or {}) do
+  for _, consumer in ipairs(options.consumers or {}) do
     consumers[consumer.id] = consumer
     if consumer.custom_id then
       custom_ids[consumer.custom_id] = consumer
     end
   end
   request.ctx.soaig = {
-    path = options and options.path or "/",
+    path = options.path or "/",
+    prefix_length = 0,
     route = { id = "r1", name = "orders", workspace = "default" },
     service = { id = "s1", name = "orders", workspace = "default" },
     snapshot = {
       consumers = consumers,
       custom_ids = { default = custom_ids },
-      credentials = options and options.credentials or {},
+      credentials = options.credentials or {},
     },
-    consumer = options and options.consumer,
-    max_body_size = 1000,
+    consumer = options.consumer,
+    max_body_size = options.max_body_size or 1000,
   }
   return request
 end

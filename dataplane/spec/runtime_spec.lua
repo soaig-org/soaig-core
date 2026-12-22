@@ -46,9 +46,9 @@ describe("runtime", function()
   end
 
   it("lists the allowed plugins", function()
-    assert.equal(18, #runtime.allowed_plugins(nil))
+    assert.equal(19, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
-    assert.equal(19, #runtime.allowed_plugins("bundled,mine,acl"))
+    assert.equal(20, #runtime.allowed_plugins("bundled,mine,acl"))
   end)
 
   it("starts", function()
@@ -209,6 +209,20 @@ describe("runtime", function()
       request.arg = { nil, true }
       runtime.body_filter()
       assert.is_nil(request.arg[1])
+    end)
+
+    it("show the document of an nginx error to the plugins, once", function()
+      local seen_chunks = {}
+      snapshot.route.plan.body_filter = { step("p", function() seen_chunks[#seen_chunks + 1] = ngx.arg[1] end) }
+      local request = call("/orders")
+      request.status = 504
+      runtime.header_filter()
+      for _, arg in ipairs({ { "<html>", false }, { "", true }, { nil, true } }) do
+        request.arg = arg
+        runtime.body_filter()
+      end
+      assert.equal(1, #seen_chunks)
+      assert.equal("upstream_timeout", cjson.decode(seen_chunks[1]).error.code)
     end)
 
     it("name unusual errors, even before the access phase", function()

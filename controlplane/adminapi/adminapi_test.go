@@ -259,6 +259,7 @@ func TestLargeBodies(t *testing.T) {
 	body := strings.Repeat(" ", 11<<20)
 	c.do("PUT", "/v1/workspaces/default/config", body, http.StatusRequestEntityTooLarge)
 	c.do("POST", "/v1/workspaces", body, http.StatusRequestEntityTooLarge)
+	c.do("POST", "/v1/mcp/tools", body, http.StatusRequestEntityTooLarge)
 	c.do("POST", "/v1/workspaces/default/keys", body, http.StatusRequestEntityTooLarge)
 	c.do("PUT", "/v1/workspaces/default/keys/k", body, http.StatusRequestEntityTooLarge)
 }
@@ -268,6 +269,15 @@ func TestPlugins(t *testing.T) {
 	if got := names(c.do("GET", "/v1/plugins", "", http.StatusOK)); !slices.Contains(got, "key-auth") {
 		t.Errorf("got %v", got)
 	}
+}
+
+func TestConvertOpenAPI(t *testing.T) {
+	c := client{t: t, handler: handler(t, nil, nil)}
+	got := c.do("POST", "/v1/mcp/tools", string(api.OpenAPI), http.StatusOK)
+	if tools := got["tools"].([]any); len(tools) == 0 || got["base_path"] != "/" {
+		t.Errorf("got %v", got)
+	}
+	c.do("POST", "/v1/mcp/tools", "swagger: '2.0'", http.StatusUnprocessableEntity)
 }
 
 // fakeStore has a fixed fleet, and fails on demand.

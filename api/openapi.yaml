@@ -1206,6 +1206,72 @@ paths:
                       $ref: '#/components/schemas/PluginManifest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/mcp/tools:
+    post:
+      tags:
+      - Operations
+      operationId: convertOpenAPI
+      summary: Propose MCP tools for an API
+      description: Reads an OpenAPI 3 document, and returns one tool for each operation, for the configuration of
+        the plugin `mcp`. The tools that only read are enabled. Nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema:
+              $ref: '#/components/schemas/OpenAPIDocument'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenAPIDocument'
+      responses:
+        '200':
+          description: The tools, by path.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - base_path
+                - tools
+                - skipped
+                properties:
+                  base_path:
+                    type: string
+                    description: Path of the first server of the document.
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      description: See the schema of the plugin `mcp`.
+                      required:
+                      - name
+                      - enabled
+                      - description
+                      - method
+                      - path
+                      - input_schema
+                  skipped:
+                    type: array
+                    description: The operations that cannot be tools.
+                    items:
+                      type: object
+                      required:
+                      - method
+                      - path
+                      - reason
+                      properties:
+                        method:
+                          type: string
+                        path:
+                          type: string
+                        reason:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/session:
     post:
       tags:
@@ -2617,6 +2683,15 @@ components:
           $ref: '#/components/schemas/Time'
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    OpenAPIDocument:
+      type: object
+      required:
+      - openapi
+      properties:
+        openapi:
+          type: string
+          examples:
+          - 3.1.0
     ServiceActivity:
       type: object
       required:

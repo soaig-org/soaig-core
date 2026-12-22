@@ -45,7 +45,7 @@ func TestUsage(t *testing.T) {
 	run(t, nil, "", "nope").want(t, 2, `unknown command "nope"`)
 	for _, args := range [][]string{
 		{"version", "x"}, {"key", "x"}, {"validate"}, {"compile"}, {"apply"}, {"apply", "a", "b"}, {"certs"},
-		{"certs", "--dir", "x"}, {"certs", "x"}, {"compile", "--nope"},
+		{"tools", "x"}, {"certs", "--dir", "x"}, {"certs", "x"}, {"compile", "--nope"},
 	} {
 		if got := run(t, nil, "", args...); got.status != 2 || got.stderr == "" {
 			t.Errorf("%v: %+v", args, got)
@@ -53,6 +53,19 @@ func TestUsage(t *testing.T) {
 	}
 	run(t, nil, "", "version").want(t, 0, internal.Version)
 	run(t, nil, "", "key").want(t, 0, "sha256: ")
+}
+
+func TestTools(t *testing.T) {
+	const document = `{"openapi": "3.1.0", "paths": {"/orders/{id}": {"get": {}, "head": {}}, "/x y": {"get": {}}}}`
+	got := run(t, nil, document, "tools", "orders", "-")
+	got.want(t, 0, "skipped GET /x y: its path")
+
+	const service = "format: soaig/v1\nservices: [{name: orders, host: orders.local}]\n"
+	run(t, nil, service+got.stdout, "validate", "-").want(t, 0, "valid: 1 services")
+
+	run(t, nil, "swagger: 2", "tools", "orders", "-").want(t, 1, "-: this is a Swagger 2 document")
+	run(t, nil, "", "tools", "a b", "-").want(t, 1, "is not the name of a service")
+	run(t, nil, "", "tools", "orders", "none.yaml").want(t, 1, "no such file")
 }
 
 func TestValidateAndCompile(t *testing.T) {

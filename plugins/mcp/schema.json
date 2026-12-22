@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/mcp.json",
+  "title": "mcp",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tools"],
+  "properties": {
+    "path": {
+      "description": "Where agents connect, after the path of the route: /orders/mcp for the route /orders.",
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9._~/-]*$",
+      "default": "/mcp"
+    },
+    "base_path": {
+      "description": "Path of the service that comes before the path of every tool.",
+      "type": "string",
+      "pattern": "^/[^\\s?#{}]*$",
+      "default": "/"
+    },
+    "instructions": {
+      "description": "Advice for the agents on how to use the tools.",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "allowed_origins": {
+      "description": "Websites whose pages may connect, such as https://app.example.com. The others are refused. Agents that do not run in a browser are not concerned.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^https?://[^/\\s]+$" },
+      "uniqueItems": true,
+      "default": []
+    },
+    "max_response_size": {
+      "description": "Largest answer of the service that a tool returns, in bytes. The gateway keeps it in memory.",
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 10485760,
+      "default": 1048576
+    },
+    "tools": {
+      "description": "Operations of the API that agents may call. \"soaigctl tools\" and the portal write them from an OpenAPI document.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "description", "path"],
+        "properties": {
+          "name": {
+            "description": "Unique name. When two tools share one, the first is used.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "enabled": {
+            "description": "Agents only see the enabled tools.",
+            "type": "boolean",
+            "default": true
+          },
+          "description": {
+            "description": "What the tool does and when to use it. The model chooses its tools with this text.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "default": "GET" },
+          "path": {
+            "description": "Path of the operation. An argument goes between braces: /orders/{id}.",
+            "type": "string",
+            "pattern": "^/([^\\s?#{}]|\\{[A-Za-z0-9_.-]+\\})*$"
+          },
+          "query": {
+            "description": "Query parameters: the name of the argument, then the one of the parameter.",
+            "type": "object",
+            "propertyNames": { "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+            "additionalProperties": { "type": "string", "minLength": 1 },
+            "default": {}
+          },
+          "headers": {
+            "description": "Request headers: the name of the argument, then the one of the header.",
+            "type": "object",
+            "propertyNames": { "pattern": "^[A-Za-z0-9_.-]{1,64}$" },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "not": { "pattern": "^(?i:accept|accept-encoding|authorization|connection|content-length|content-type|cookie|expect|host|te|trailer|transfer-encoding|upgrade)$" }
+            },
+            "default": {}
+          },
+          "body": {
+            "description": "Name of the argument that is sent as the JSON body.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          },
+          "input_schema": {
+            "description": "JSON Schema of the arguments.",
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "const": "object" } },
+            "additionalProperties": true,
+            "default": { "type": "object" }
+          }
+        }
+      }
+    }
+  }
+}

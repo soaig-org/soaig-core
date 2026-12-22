@@ -65,6 +65,7 @@ func TestRoles(t *testing.T) {
 		{"GET", "/v1/data-planes", "", [5]int{200, 200, 200, 200, 200}},
 		{"GET", "/v1/snapshot", "", [5]int{200, 200, 200, 200, 200}},
 		{"GET", "/v1/plugins", "", [5]int{200, 200, 200, 200, 200}},
+		{"POST", "/v1/mcp/tools", "openapi: 3.1.0", [5]int{200, 200, 200, 200, 200}},
 		{"GET", "/v1/me", "", [5]int{200, 200, 200, 200, 200}},
 		{"GET", "/v1/audit", "", [5]int{200, 403, 403, 200, 403}},
 		{"GET", "/v1/audit?workspace=payments", "", [5]int{200, 200, 200, 200, 404}},

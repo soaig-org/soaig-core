@@ -25,8 +25,8 @@ local _M = {}
 
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth",
-  "llm-proxy", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer",
-  "response-transformer", "token-budget",
+  "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
+  "request-transformer", "response-transformer", "token-budget",
 }
 
 local ERRORS = {
@@ -122,9 +122,9 @@ local function fail(status, code, message)
 end
 
 --- Tells nginx where to send the request, and under which names.
-local function forward(ctx, prefix_length)
+local function forward(ctx)
   local var, route, service = ngx.var, ctx.route, ctx.service
-  local target = uri.join(service.path, route.strip_path and sub(ctx.path, prefix_length + 1) or ctx.path)
+  local target = uri.join(service.path, route.strip_path and sub(ctx.path, ctx.prefix_length + 1) or ctx.path)
   local args = var.args
   if args and args ~= "" then
     target = target .. "?" .. args
@@ -166,11 +166,12 @@ function _M.access()
     return
   end
 
+  ctx.host = host
   local route, prefix_length = snapshot.router:match(host, ctx.path, ngx.req.get_method(), soaig.request.header)
   if not route then
     return fail(404)
   end
-  ctx.route, ctx.service = route, route.service
+  ctx.route, ctx.service, ctx.prefix_length = route, route.service, prefix_length
   ctx.max_body_size = body.limit(ctx.service)
 
   run(route.plan, "access", ctx, true)
@@ -190,7 +191,7 @@ function _M.access()
     return fail(503, "upstream_unavailable", "The upstream service has no reachable target.")
   end
 
-  forward(ctx, prefix_length)
+  forward(ctx)
 end
 
 --- True when nginx produced the response itself, for instance a 502.
@@ -219,20 +220,31 @@ function _M.header_filter()
   end
 end
 
+--- Puts the error document in place of the page of nginx. Returns true when the
+-- plugins have nothing to see in this chunk.
+local function replace_error(request)
+  if request.soaig_error_sent then
+    return true
+  end
+  if not request.soaig_error then
+    return false
+  end
+  if not ngx.arg[2] then
+    ngx.arg[1] = nil
+    return true
+  end
+  ngx.arg[1] = request.soaig_error
+  request.soaig_error_sent = true
+  return false
+end
+
 function _M.body_filter()
   local request = ngx.ctx
-  if request.soaig_error then
-    if ngx.arg[2] then
-      ngx.arg[1] = request.soaig_error
-      request.soaig_error = nil
-      request.soaig_error_sent = true
-    else
-      ngx.arg[1] = nil
-    end
+  if replace_error(request) then
     return
   end
   local ctx = request.soaig
-  if ctx and not request.soaig_error_sent then
+  if ctx then
     local plan = plan_of(ctx)
     if plan and plan.body_filter then
       run(plan, "body_filter", ctx)
