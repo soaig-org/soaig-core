@@ -36,6 +36,18 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
+    "resource": {
+      "description": "Public address that people connect to, such as https://mcp.example.com/orders/mcp. The applications that sign people in with OAuth, such as ChatGPT and Claude, then find the issuer by themselves. Without audiences, the aud claim must hold this address.",
+      "type": "string",
+      "pattern": "^https?://[^/\\s\"?#\\\\]+(/[^\\s\"?#\\\\]*)?$"
+    },
+    "scopes": {
+      "description": "Scopes that these applications ask the issuer for. The gateway does not check them.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[!#-\\[\\]-~]+$" }
+    },
     "consumer_claim": {
       "description": "Claim compared with the custom_id of the consumers.",
       "type": "string",
@@ -60,5 +72,6 @@
       "default": false
     }
   },
+  "dependentRequired": { "scopes": ["resource"] },
   "oneOf": [{ "required": ["jwks_uri"] }, { "required": ["public_key"] }]
 }

@@ -99,6 +99,10 @@
             "properties": { "type": { "const": "object" } },
             "additionalProperties": true,
             "default": { "type": "object" }
+          },
+          "view": {
+            "description": "Interface that chat applications with MCP Apps open for the answer: \"data\" shows JSON as a table or as fields. The others show text.",
+            "enum": ["data"]
           }
         }
       }

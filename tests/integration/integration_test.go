@@ -173,7 +173,9 @@ paths:
   /admin:
     get: {operationId: getAdmin}
 `
-	tools, err := json.Marshal(manage(t, "POST", "/v1/mcp/tools", document, 200)["tools"])
+	proposed := manage(t, "POST", "/v1/mcp/tools", document, 200)["tools"].([]any)
+	proposed[0].(map[string]any)["view"] = "data"
+	tools, err := json.Marshal(proposed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +216,10 @@ plugins:
 	// Neither the tools that write, nor what belongs to another route.
 	got := ask("tools/list", "{}", nil)
 	if !strings.Contains(got, "getOrder") || strings.Contains(got, "deleteOrder") || strings.Contains(got, "getAdmin") {
+		t.Errorf("got %s", got)
+	}
+
+	if got := ask("resources/read", `{"uri":"ui://soaig/data"}`, nil); !strings.Contains(got, "<!doctype html>") {
 		t.Errorf("got %s", got)
 	}
 
@@ -1057,7 +1063,7 @@ services: [{name: echo, host: echo, port: 8080}]
 routes: [{name: all, service: echo, hosts: [HOST]}]
 consumers: [{name: app, custom_id: user-1, groups: [partners]}]
 plugins:
-  - {name: jwt, plugin: jwt, config: {issuer: test, audiences: [api], jwks_uri: "`+issuer+`/keys"}}
+  - {name: jwt, plugin: jwt, config: {issuer: test, audiences: [api], jwks_uri: "`+issuer+`/keys", resource: "https://mcp.test/orders"}}
   - {name: acl, plugin: acl, config: {allow: [partners]}}
 `)
 	bearer := func(subject string, expires time.Time) string {
@@ -1086,6 +1092,15 @@ plugins:
 		if want == 200 && decode(t, body).Headers["x-consumer-name"] != "app" {
 			t.Errorf("%s", body)
 		}
+	}
+	// An application follows the refusal to learn who issues the tokens.
+	response, _ := send(t, host, "GET", "/orders", "", nil)
+	if challenge := response.Header.Get("WWW-Authenticate"); !strings.Contains(challenge, `resource_metadata="https://mcp.test/orders/.well-known/oauth-protected-resource"`) {
+		t.Errorf("the challenge is %q", challenge)
+	}
+	response, body := send(t, host, "GET", "/orders/.well-known/oauth-protected-resource", "", nil)
+	if response.StatusCode != 200 || !strings.Contains(body, `"authorization_servers":["test"]`) {
+		t.Errorf("got %d: %s", response.StatusCode, body)
 	}
 }
 

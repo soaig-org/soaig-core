@@ -8,6 +8,7 @@
 -- needs a session here, so that any gateway can answer any request.
 local soaig = require "soaig"
 local tools = require "plugins.mcp.tools"
+local views = require "plugins.mcp.views"
 
 local _M = { name = "mcp", version = "0.1.0", priority = 850 }
 
@@ -36,12 +37,13 @@ function _M.prepare(config)
   for _, origin in ipairs(config.allowed_origins) do
     origins[origin:lower()] = true
   end
-  local list, by_name = {}, {}
+  local list, by_name, has_views = {}, {}, false
   for _, tool in ipairs(config.tools) do
     if tool.enabled and not by_name[tool.name] then
       local prepared = tools.prepare(tool, config.base_path)
       list[#list + 1] = prepared
       by_name[tool.name] = prepared
+      has_views = has_views or tool.view ~= nil
     end
   end
   return {
@@ -51,6 +53,7 @@ function _M.prepare(config)
     max_response_size = config.max_response_size,
     tools = list,
     by_name = by_name,
+    has_views = has_views,
   }
 end
 
@@ -129,6 +132,8 @@ local function check_headers(message, version)
   local expected = { ["MCP-Protocol-Version"] = version, ["Mcp-Method"] = message.method }
   if message.method == "tools/call" then
     expected["Mcp-Name"] = message.params.name
+  elseif message.method == "resources/read" then
+    expected["Mcp-Name"] = message.params.uri
   end
   for name, value in pairs(expected) do
     if decoded_header(name) ~= value then
@@ -179,24 +184,35 @@ end
 
 local methods = {}
 
+--- Sends a result that the client may keep.
+local function send_cacheable(message, result)
+  result.ttlMs, result.cacheScope = LIST_TTL_MS, "private"
+  return send(200, encode_result(message.id, result))
+end
+
+local function capabilities(conf)
+  if conf.has_views then
+    return { tools = {}, resources = {}, extensions = { [views.EXTENSION] = {} } }
+  end
+  return { tools = {} }
+end
+
 methods["initialize"] = function(conf, message)
   local requested = message.params.protocolVersion
   return send(200, encode_result(message.id, {
     protocolVersion = IS_LEGACY[requested] and requested or LEGACY,
-    capabilities = { tools = {} },
+    capabilities = capabilities(conf),
     serverInfo = { name = soaig.service.get().name, version = soaig.version },
     instructions = conf.instructions,
   }))
 end
 
 methods["server/discover"] = function(conf, message)
-  return send(200, encode_result(message.id, {
+  return send_cacheable(message, {
     supportedVersions = VERSIONS,
-    capabilities = { tools = {} },
+    capabilities = capabilities(conf),
     instructions = conf.instructions,
-    ttlMs = LIST_TTL_MS,
-    cacheScope = "private",
-  }))
+  })
 end
 
 methods["ping"] = function(_, message)
@@ -214,6 +230,25 @@ methods["tools/list"] = function(conf, message)
   local _, start = result:find('"result":{', 1, true)
   local list = '"tools":[' .. table.concat(definitions, ",") .. "],"
   return send(200, result:sub(1, start) .. list .. result:sub(start + 1))
+end
+
+--- The methods that only exist when a tool has a view.
+local view_methods = {}
+
+view_methods["resources/list"] = function(_, message)
+  return send_cacheable(message, { resources = { views.RESOURCE } })
+end
+
+-- Some clients ask for the templates as soon as there are resources.
+view_methods["resources/templates/list"] = function(_, message)
+  return send_cacheable(message, { resourceTemplates = json.empty_array })
+end
+
+view_methods["resources/read"] = function(_, message)
+  if message.params.uri ~= views.URI then
+    return send_error(200, message.id, INVALID_PARAMS, "Resource not found", { uri = message.params.uri })
+  end
+  return send_cacheable(message, { contents = { views.CONTENT } })
 end
 
 methods["tools/call"] = function(conf, message)
@@ -264,7 +299,7 @@ local function answer(conf, message)
   if modern == nil then
     return
   end
-  local method = methods[message.method]
+  local method = methods[message.method] or conf.has_views and view_methods[message.method]
   if not method then
     return send_error(modern and 404 or 200, message.id, METHOD_NOT_FOUND, "Method not found")
   end

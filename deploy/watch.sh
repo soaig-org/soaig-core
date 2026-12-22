@@ -7,7 +7,7 @@ shift
 
 fingerprint() {
   # deploy/dev holds the state of the running stack.
-  find "$dir" -path '*/deploy/dev' -prune -o -type f \( -name '*.go' -o -name '*.lua' -o -name '*.json' -o -name '*.yaml' -o -name '*.sql' \) \
+  find "$dir" -path '*/deploy/dev' -prune -o -type f \( -name '*.go' -o -name '*.lua' -o -name '*.html' -o -name '*.json' -o -name '*.yaml' -o -name '*.sql' \) \
     -exec stat -c '%n %Y %s' {} + 2>/dev/null | sort | md5sum
 }
 

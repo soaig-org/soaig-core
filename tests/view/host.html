@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- A chat application reduced to what view_test.go needs. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Host</title></head>
+<body>
+<iframe id="view" width="600" height="400" src="/view"></iframe>
+<script>
+"use strict";
+const frame = document.getElementById("view");
+const failures = [];
+const received = [];
+const page = () => frame.contentDocument;
+const send = (message) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...message }, "*");
+// The size is only observed when a frame is drawn.
+const settle = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 100)));
+
+function expect(name, actual, expected) {
+  const [got, wanted] = [actual, expected].map((value) => JSON.stringify(value));
+  if (got !== wanted) failures.push(`${name}: got ${got}, expected ${wanted}`);
+}
+
+async function show(text, isError = false) {
+  send({ method: "ui/notifications/tool-result", params: { content: [{ type: "text", text }], isError } });
+  await settle();
+}
+
+const shown = () => page().querySelector("main").innerText.trim();
+const textsOf = (selector) => [...page().querySelectorAll(selector)].map((found) => found.textContent);
+const firstColumn = () => textsOf("tbody td:first-child");
+
+async function check() {
+  await settle();
+  expect("announces itself", received[0]?.method, "ui/initialize");
+  expect("names its version", received[0]?.params.protocolVersion, "2026-01-26");
+  send({
+    id: received[0]?.id,
+    result: { hostContext: { theme: "dark", styles: { variables: { "--color-text-primary": "rgb(1, 2, 3)" } } } },
+  });
+  await settle();
+  expect("says that it is ready", received[1]?.method, "ui/notifications/initialized");
+  expect("follows the theme", page().documentElement.style.colorScheme, "dark");
+  expect("follows the colors", frame.contentWindow.getComputedStyle(page().body).color, "rgb(1, 2, 3)");
+
+  await show('[{"id":10,"name":"b"},{"id":9,"constructor":"x"},{"name":"<img src=x>"}]');
+  expect("a list has every column", textsOf("th"), ["id", "name", "constructor"]);
+  expect("a list has every row", textsOf("tbody tr:last-child td"), ["–", "<img src=x>", "–"]);
+  expect("an answer is never HTML", page().images.length, 0);
+  expect("gives its size", received.at(-1).method, "ui/notifications/size-changed");
+  expect("has a height", received.at(-1).params.height > 0, true);
+  page().querySelector("th button").click();
+  expect("sorts, without value last", firstColumn(), ["9", "10", "–"]);
+  page().querySelector("th button").click();
+  expect("sorts the other way", firstColumn(), ["10", "9", "–"]);
+  expect("tells how it is sorted", page().querySelector("th").ariaSort, "descending");
+
+  await show('{"total":1,"tags":["a","b"],"orders":[{"id":12345678901234567890,"to":{"city":"Lyon"}}]}');
+  expect("an object has its fields", textsOf("dt"), ["total", "tags", "orders"]);
+  expect("a list of texts is a line", textsOf("dd")[1], "a, b");
+  expect("a long number keeps its digits", firstColumn(), ["12345678901234567890"]);
+  page().querySelector("details").open = true;
+  await settle();
+  expect("an object in a cell unfolds", page().querySelector("details").textContent, "1 fieldcityLyon");
+
+  await show("[]");
+  expect("an empty list", shown(), "No result");
+  await show("not JSON");
+  expect("a text", shown(), "not JSON");
+  await show('{"error":"no order"}', true);
+  expect("an error stays as the API wrote it", shown(), '{"error":"no order"}');
+
+  send({ id: 7, method: "ui/resource-teardown", params: {} });
+  await settle();
+  expect("answers before it closes", received.find(({ id }) => id === 7), { jsonrpc: "2.0", id: 7, result: {} });
+}
+
+window.addEventListener("message", ({ data }) => received.push(data));
+check()
+  .catch((error) => failures.push(String(error)))
+  .then(() => fetch("/report", { method: "POST", body: failures.join("\n") }));
+</script>
+</body>
+</html>

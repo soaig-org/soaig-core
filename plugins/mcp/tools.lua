@@ -1,5 +1,6 @@
 --- Turns the call of a tool into the REST request that it stands for.
 local cjson = require "cjson.safe"
+local views = require "plugins.mcp.views"
 
 local _M = {}
 
@@ -49,6 +50,7 @@ local function definition(tool)
       readOnlyHint = tool.method == "GET",
       idempotentHint = tool.method ~= "POST" and tool.method ~= "PATCH",
     },
+    _meta = tool.view and { ui = { resourceUri = views.URI } },
   })
 end
 
