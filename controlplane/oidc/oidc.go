@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -56,8 +56,7 @@ type Client struct {
 	sealer sealer
 	http   *http.Client
 
-	mu       sync.Mutex
-	provider *oidc.Provider
+	provider atomic.Pointer[oidc.Provider]
 }
 
 // New returns a client. It reads the settings of the provider at the first sign
@@ -66,18 +65,17 @@ func New(config Config) *Client {
 	return &Client{config: config, sealer: newSealer(config.Secret), http: &http.Client{Timeout: requestTimeout}}
 }
 
-// discover reads the settings of the provider, until it succeeds once.
+// discover reads the settings of the provider, until it succeeds once. People who
+// sign in meanwhile each ask for them, rather than wait for one another.
 func (c *Client) discover(ctx context.Context) (*oidc.Provider, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.provider != nil {
-		return c.provider, nil
+	if provider := c.provider.Load(); provider != nil {
+		return provider, nil
 	}
 	provider, err := oidc.NewProvider(ctx, c.config.Issuer)
 	if err != nil {
 		return nil, fmt.Errorf("reading the settings of the provider: %w", err)
 	}
-	c.provider = provider
+	c.provider.Store(provider)
 	return provider, nil
 }
 
