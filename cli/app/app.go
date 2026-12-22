@@ -20,6 +20,8 @@ Usage:
   soaigctl key                              generate an API key and its hash
   soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]...
                                             issue the certificates of the sync channel
+  soaigctl kubernetes-certs --name NAME --host NAME...
+                                            the same in a cluster, run by the Helm chart
   soaigctl version
 
 FILE is a YAML or JSON file, or - for the standard input.
@@ -57,6 +59,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		"key":      key,
 		"certs":    certs,
 		"version":  version,
+
+		"kubernetes-certs": kubernetesCerts,
 	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(env.Stderr, usage)

@@ -2,6 +2,7 @@ package syncserver_test
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
@@ -28,6 +29,7 @@ type fakeStore struct {
 	snapshot store.Snapshot
 	err      error
 	notify   func()
+	forgets  int
 	saved    chan store.DataPlane
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
@@ -59,6 +61,21 @@ func (f *fakeStore) SaveDataPlane(_ context.Context, d store.DataPlane) error {
 	return errors.New("the disk is full") // logged, never fatal
 }
 
+func (f *fakeStore) ForgetEphemeral(_ context.Context, silence time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if silence >= time.Hour {
+		f.forgets++
+	}
+	return errors.New("the disk is full") // logged, never fatal
+}
+
+func (f *fakeStore) forgotten() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.forgets
+}
+
 func (f *fakeStore) failuresLeft() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -83,10 +100,10 @@ type fixture struct {
 
 func start(t *testing.T, secure bool) fixture {
 	t.Helper()
-	return startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)}, secure)
+	return startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)}, nil, secure)
 }
 
-func startWith(t *testing.T, f *fakeStore, secure bool) fixture {
+func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure bool) fixture {
 	t.Helper()
 	dir := t.TempDir()
 	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1", "not a name"}); err != nil {
@@ -98,15 +115,19 @@ func startWith(t *testing.T, f *fakeStore, secure bool) fixture {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if pods != nil {
+			config.ClientAuth = tls.VerifyClientCertIfGiven
+		}
 		creds = credentials.NewTLS(config)
 	}
 	f.publish(1)
-	server := syncserver.New(f, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server := syncserver.New(f, pods, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	server.SetRetryListen(time.Millisecond)
+	server.SetRefreshPeriod(10 * time.Millisecond)
 	rpc := grpc.NewServer(grpc.Creds(creds))
 	syncpb.RegisterConfigSyncServer(rpc, server)
 	go server.Run(t.Context())
@@ -289,7 +310,7 @@ func TestDatabaseFailuresDoNotStopTheServer(t *testing.T) {
 }
 
 func TestLostNotificationsAreRestored(t *testing.T) {
-	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100), lostListens: 2}, true)
+	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100), lostListens: 2}, nil, true)
 	s := f.connect(t, nil)
 	send(t, s, hello(1))
 	deadline := time.Now().Add(5 * time.Second)
@@ -302,5 +323,16 @@ func TestLostNotificationsAreRestored(t *testing.T) {
 	f.store.publish(2)
 	if got := receive(t, s); got != 2 {
 		t.Errorf("got %d", got)
+	}
+}
+
+func TestPodsThatLeftAreForgotten(t *testing.T) {
+	f := start(t, true)
+	deadline := time.Now().Add(5 * time.Second)
+	for f.store.forgotten() < 2 { // a failure does not stop the next one
+		if time.Now().After(deadline) {
+			t.Fatal("nothing is forgotten")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

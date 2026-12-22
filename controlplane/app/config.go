@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/internal/kubernetes"
 )
 
 const minTokenLength = 32
@@ -20,6 +21,12 @@ type Config struct {
 	TLSDir      string
 	// PluginsDir holds the plugins that are not official ones, if any.
 	PluginsDir string
+	// ServiceAccounts are the Kubernetes accounts whose pods may be data planes
+	// without a certificate, as "namespace:name". None by default.
+	ServiceAccounts []string
+	// KubernetesAPI and AccountDir are how a pod reaches the API of its cluster.
+	KubernetesAPI string
+	AccountDir    string
 	// Addresses limits who may reach the Admin API.
 	Addresses adminapi.Addresses
 }
@@ -39,6 +46,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		SyncListen:  or("SOAIG_SYNC_LISTEN", ":8005"),
 		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
+
+		KubernetesAPI: kubernetes.Server(getenv),
+		AccountDir:    kubernetes.AccountDir,
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("SOAIG_DATABASE_URL is required")
@@ -50,7 +60,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if c.Addresses.Allowed, err = prefixes("SOAIG_ADMIN_ALLOWED_IPS", getenv); err != nil {
 		return c, err
 	}
-	c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv)
+	if c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv); err != nil {
+		return c, err
+	}
+	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
 	return c, err
 }
 
@@ -72,4 +85,19 @@ func prefixes(name string, getenv func(string) string) ([]netip.Prefix, error) {
 		list = append(list, prefix)
 	}
 	return list, nil
+}
+
+// serviceAccounts reads a list such as "namespace:name,other:name".
+func serviceAccounts(list string) ([]string, error) {
+	if list == "" {
+		return nil, nil
+	}
+	accounts := strings.Split(list, ",")
+	for _, account := range accounts {
+		namespace, name, _ := strings.Cut(account, ":")
+		if namespace == "" || name == "" {
+			return nil, fmt.Errorf("SOAIG_KUBERNETES_SERVICE_ACCOUNTS: %q is not namespace:name", account)
+		}
+	}
+	return accounts, nil
 }

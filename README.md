@@ -116,6 +116,7 @@ Gateway:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SOAIG_CONTROL_PLANE` | | Address of the control plane, such as `control-plane:8005` |
+| `SOAIG_TOKEN_FILE` | | Token of the Kubernetes pod, presented to the control plane in place of a certificate |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
 | `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
@@ -139,8 +140,9 @@ Control plane:
 | `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API, such as `10.0.0.0/8,192.0.2.7`. Everyone without it |
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` header is believed |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
+| `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway` |
 
-Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them. The Admin API speaks plain HTTP: keep it on a private network or behind a TLS proxy.
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API speaks plain HTTP: keep it on a private network or behind a TLS proxy.
 
 ## Work on Soaig
 
