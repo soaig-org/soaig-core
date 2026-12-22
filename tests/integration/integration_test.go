@@ -401,6 +401,55 @@ routes:
 	}
 }
 
+// An API that fails twice, then works.
+func TestRetries(t *testing.T) {
+	var calls atomic.Int64
+	address := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 2 {
+			_, _ = fmt.Fprint(w, "works")
+			return
+		}
+		if r.URL.Path == "/slow" {
+			time.Sleep(500 * time.Millisecond)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = fmt.Fprint(w, "busy")
+	})
+	server, port, _ := net.SplitHostPort(strings.TrimPrefix(address, "http://"))
+	host := workspace(t, fmt.Sprintf(`
+services:
+  - {name: flaky, host: "%s", port: %s}
+routes:
+  - {name: default, service: flaky, hosts: [HOST], paths: [/default]}
+  - {name: once, service: flaky, hosts: [HOST], paths: [/once], retries: 1}
+  - {name: never, service: flaky, hosts: [HOST], paths: [/never], retries: 0}
+  - {name: impatient, service: flaky, hosts: [HOST], paths: [/impatient], read_timeout: 100}
+  - {name: hurried, service: flaky, hosts: [HOST], paths: [/hurried], read_timeout: 100, retries: 0}
+`, server, port))
+	for _, test := range []struct {
+		method, path string
+		status       int
+		body         string
+		calls        int64
+	}{
+		{"GET", "/default", 200, "works", 3},
+		{"PUT", "/default", 200, "works", 3},
+		{"POST", "/default", 503, "busy", 1},
+		{"PATCH", "/default", 503, "busy", 1},
+		{"GET", "/once", 503, "busy", 2},
+		{"GET", "/never", 503, "busy", 1},
+		{"GET", "/impatient/slow", 200, "works", 3},
+		{"POST", "/impatient/slow", 504, "upstream_timeout", 1},
+		{"GET", "/hurried/slow", 504, "upstream_timeout", 1},
+	} {
+		calls.Store(0)
+		response, body := send(t, host, test.method, test.path, "", nil)
+		if response.StatusCode != test.status || !strings.Contains(body, test.body) || calls.Load() != test.calls {
+			t.Errorf("%s %s: got %d, %s after %d calls", test.method, test.path, response.StatusCode, body, calls.Load())
+		}
+	}
+}
+
 // Configuration changes under load: no request may fail.
 func TestReloadWithoutLoss(t *testing.T) {
 	host := workspace(t, plain)

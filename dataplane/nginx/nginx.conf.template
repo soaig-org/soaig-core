@@ -121,7 +121,9 @@ http {
 
             # Streams (SSE, LLM answers) are relayed as they arrive.
             proxy_buffering off;
-            proxy_next_upstream error timeout;
+            # The balancer sets how many times. Without "non_idempotent", nginx never
+            # repeats a POST or a PATCH that it has already sent.
+            proxy_next_upstream error timeout http_502 http_503 http_504;
             proxy_ssl_server_name on;
             proxy_ssl_name $soaig_upstream_name;
             proxy_ssl_verify on;

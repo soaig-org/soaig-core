@@ -46,7 +46,7 @@ function _M.prepare(ctx)
   ctx.target, ctx.address = target, address
 
   -- Retries happen in a phase that cannot query DNS: warm the other targets.
-  if service.retries > 0 and #service.distinct_targets > 1 then
+  if ctx.route.retries > 0 and #service.distinct_targets > 1 then
     for _, other in ipairs(service.distinct_targets) do
       if other ~= target then
         dns.resolve(other.host)
@@ -74,16 +74,16 @@ end
 --- Runs in balancer_by_lua, once per attempt.
 function _M.run()
   local ctx = ngx.ctx.soaig
-  local service = ctx.service
+  local route, service = ctx.route, ctx.service
   if ctx.attempts then
     ctx.attempts = ctx.attempts + 1
     choose_retry(ctx)
   else
     ctx.attempts = 1
-    if service.retries > 0 then
-      assert(balancer.set_more_tries(service.retries))
+    if route.retries > 0 then
+      assert(balancer.set_more_tries(route.retries))
     end
-    assert(balancer.set_timeouts(service.connect_timeout, service.write_timeout, service.read_timeout))
+    assert(balancer.set_timeouts(route.connect_timeout, route.write_timeout, route.read_timeout))
   end
 
   -- The host names the connection pool, so that two TLS services behind the same

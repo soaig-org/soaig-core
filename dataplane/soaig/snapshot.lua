@@ -51,6 +51,11 @@ function _M.sequence(targets)
   return sequence
 end
 
+--- The balancer API takes seconds.
+local function seconds(milliseconds)
+  return milliseconds and milliseconds / 1000
+end
+
 local function compile_service(service, upstreams)
   local targets, checked
   if service.upstream then
@@ -78,10 +83,9 @@ local function compile_service(service, upstreams)
     host = service.host,
     host_header = host_header,
     path = service.path or "/",
-    -- The balancer API takes seconds.
-    connect_timeout = service.connect_timeout / 1000,
-    write_timeout = service.write_timeout / 1000,
-    read_timeout = service.read_timeout / 1000,
+    connect_timeout = seconds(service.connect_timeout),
+    write_timeout = seconds(service.write_timeout),
+    read_timeout = seconds(service.read_timeout),
     retries = service.retries or 0,
     max_body_size = service.max_body_size,
     targets = _M.sequence(targets),
@@ -122,6 +126,10 @@ local function compile_route(route, services, prepared)
     priority = route.priority,
     strip_path = route.strip_path,
     preserve_host = route.preserve_host,
+    connect_timeout = seconds(route.connect_timeout) or service.connect_timeout,
+    write_timeout = seconds(route.write_timeout) or service.write_timeout,
+    read_timeout = seconds(route.read_timeout) or service.read_timeout,
+    retries = route.retries or service.retries,
     service = service,
     plan = plan,
   }

@@ -91,7 +91,8 @@ type ServiceSpec struct {
 	MaxBodySize    int64  `json:"max_body_size,omitempty"`
 }
 
-// RouteSpec is the document of a route.
+// RouteSpec is the document of a route. What it leaves out of the retries and
+// the timeouts comes from its service.
 type RouteSpec struct {
 	Name         string              `json:"name"`
 	Service      string              `json:"service"`
@@ -102,6 +103,11 @@ type RouteSpec struct {
 	Priority     int                 `json:"priority"`
 	StripPath    bool                `json:"strip_path"`
 	PreserveHost bool                `json:"preserve_host"`
+	// A pointer, because 0 turns the retries of the service off.
+	Retries        *int `json:"retries,omitempty"`
+	ConnectTimeout int  `json:"connect_timeout,omitempty"`
+	WriteTimeout   int  `json:"write_timeout,omitempty"`
+	ReadTimeout    int  `json:"read_timeout,omitempty"`
 }
 
 // Target is an address of an upstream.
