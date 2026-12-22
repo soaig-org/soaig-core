@@ -3,7 +3,10 @@
 package integration
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,4 +63,30 @@ func TestFirewall(t *testing.T) {
 			t.Fatalf("missing %s in:\n%s", want, body)
 		}
 	}
+}
+
+// The gateways tell the control plane what they found, for the portal.
+func TestFindings(t *testing.T) {
+	host := workspace(t, firewall)
+	// PostgreSQL refuses a NUL in a JSON document: the report would be lost.
+	send(t, host, "GET", "/detect/orders?a%00b=1%27%20OR%20%271%27=%271", "", nil)
+	send(t, host, "GET", "/block/legacy", "", nil)
+
+	var got string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		var found []string
+		for _, item := range manage(t, "GET", "/v1/findings", "", 200)["requests"].([]any) {
+			if entry := item.(map[string]any); entry["workspace"] == "testfindings" {
+				rules, _ := json.Marshal(entry["rules"])
+				found = append(found, fmt.Sprintf("%v %v %s", entry["path"], entry["refused"], rules))
+			}
+		}
+		slices.Sort(found)
+		got = strings.Join(found, "\n")
+		if len(found) == 2 && strings.HasPrefix(found[0], `/block/legacy true [{"fields":["REQUEST_FILENAME"],"name":"no-legacy"}`) &&
+			strings.HasPrefix(found[1], "/detect/orders false ") && strings.Contains(found[1], `"ARGS:a?b"`) {
+			return
+		}
+	}
+	t.Errorf("got %s", got)
 }
