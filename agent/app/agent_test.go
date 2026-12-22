@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -17,6 +19,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/soaig-org/soaig-core/agent/app"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -95,6 +98,7 @@ func setup(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -300,6 +304,37 @@ func TestUnwritableFolder(t *testing.T) {
 	}
 	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() == "" {
 		t.Error("the failure is not reported")
+	}
+}
+
+// In a pod, the token replaces the certificate and is read again each time.
+func TestPodToken(t *testing.T) {
+	f := setup(t)
+	for _, file := range []string{pki.CertFile, pki.KeyFile} {
+		if err := os.Remove(filepath.Join(f.config.TLSDir, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.config.TokenFile = filepath.Join(t.TempDir(), "token")
+	// Like Kubernetes, replaces the file at once: the agent never reads half of it.
+	write := func(token string) {
+		next := f.config.TokenFile + ".next"
+		if err := errors.Join(os.WriteFile(next, []byte(token+"\n"), 0o600), os.Rename(next, f.config.TokenFile)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.startAgent(t) // the token comes late
+	for _, token := range []string{"first", "renewed"} {
+		write(token)
+		c := f.accept(t)
+		got := metadata.ValueFromIncomingContext(c.stream.Context(), "authorization")
+		if len(got) != 1 || got[0] != "Bearer "+token {
+			t.Errorf("got %q", got)
+		}
+		if token == "first" {
+			write("renewed")
+		}
+		close(c.done)
 	}
 }
 

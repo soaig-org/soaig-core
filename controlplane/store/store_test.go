@@ -433,6 +433,24 @@ func TestWritesAreAtomic(t *testing.T) {
 	}
 }
 
+func TestForgetEphemeral(t *testing.T) {
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	for _, node := range []store.DataPlane{{Name: "machine"}, {Name: "old-pod", Ephemeral: true}, {Name: "pod", Ephemeral: true}} {
+		if err := s.SaveDataPlane(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute(t, url, "UPDATE data_planes SET last_seen_at = now() - interval '2 hours' WHERE name <> 'pod'")
+	if err := s.ForgetEphemeral(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := s.DataPlanes(ctx)
+	if err != nil || len(nodes) != 2 || nodes[0].Name != "machine" || nodes[1].Name != "pod" {
+		t.Errorf("%+v, %v", nodes, err)
+	}
+}
+
 // A database of version 0.1.0 gets the new schema when the control plane starts,
 // and keeps its content.
 func TestUpgradeFromTheFirstVersion(t *testing.T) {

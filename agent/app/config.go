@@ -7,8 +7,10 @@ import (
 
 // Config is read from the environment.
 type Config struct {
-	ControlPlane  string
-	TLSDir        string
+	ControlPlane string
+	TLSDir       string
+	// TokenFile replaces the client certificate in a Kubernetes pod.
+	TokenFile     string
 	Snapshot      string
 	ControlSocket string
 
@@ -29,6 +31,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
 		ControlPlane:  getenv("SOAIG_CONTROL_PLANE"),
 		TLSDir:        or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
+		TokenFile:     getenv("SOAIG_TOKEN_FILE"),
 		Snapshot:      or("SOAIG_SNAPSHOT", "/var/lib/soaig/snapshot.json"),
 		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),
 		ReportPeriod:  10 * time.Second,

@@ -17,6 +17,8 @@ type DataPlane struct {
 	Status          json.RawMessage `json:"status"`
 	FirstSeenAt     time.Time       `json:"first_seen_at"`
 	LastSeenAt      time.Time       `json:"last_seen_at"`
+	// Ephemeral data planes are forgotten when they stop reporting.
+	Ephemeral bool `json:"-" db:"-"`
 }
 
 // SaveDataPlane records a report of a gateway.
@@ -24,16 +26,23 @@ func (s *Store) SaveDataPlane(ctx context.Context, d DataPlane) error {
 	if len(d.Status) == 0 {
 		d.Status = json.RawMessage("{}")
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, agent_version, snapshot_version, last_error, status)
-		VALUES ($1, $2, $3, $4, $5)
+	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, agent_version, snapshot_version, last_error, status, ephemeral)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (name) DO UPDATE SET agent_version = excluded.agent_version,
 			snapshot_version = excluded.snapshot_version, last_error = excluded.last_error,
-			status = excluded.status, last_seen_at = now()`,
-		d.Name, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status)
+			status = excluded.status, ephemeral = excluded.ephemeral, last_seen_at = now()`,
+		d.Name, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.Ephemeral)
 	return err
 }
 
-// DataPlanes lists the gateways that ever reported.
+// ForgetEphemeral removes the ephemeral gateways that reported nothing for a
+// while.
+func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM data_planes WHERE ephemeral AND last_seen_at < now() - $1::interval", silence)
+	return err
+}
+
+// DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
 	rows, err := s.pool.Query(ctx, `SELECT name, agent_version, snapshot_version, last_error, status, first_seen_at, last_seen_at
 		FROM data_planes ORDER BY name`)

@@ -44,18 +44,24 @@ func ServerTLS(dir string) (*tls.Config, error) {
 	}, nil
 }
 
+// AnonymousTLS only trusts the authority of dir, and presents no certificate.
+func AnonymousTLS(dir string) (*tls.Config, error) {
+	pool, err := loadPool(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}, nil
+}
+
 // ClientTLS presents the certificate of dir, and only trusts its authority.
 func ClientTLS(dir string) (*tls.Config, error) {
-	pool, err := loadPool(dir)
+	config, err := AnonymousTLS(dir)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := reload(dir); err != nil {
 		return nil, err
 	}
-	return &tls.Config{
-		MinVersion:           tls.VersionTLS13,
-		RootCAs:              pool,
-		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return reload(dir) },
-	}, nil
+	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return reload(dir) }
+	return config, nil
 }

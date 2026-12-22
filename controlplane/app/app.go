@@ -22,17 +22,23 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 	"github.com/soaig-org/soaig-core/plugins"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	shutdownTimeout = 10 * time.Second
+	// The audience of the tokens that pods present.
+	tokenAudience = "soaig-control-plane"
+)
 
 // dependencies is what the servers share.
 type dependencies struct {
 	catalog *config.Catalog
 	tls     *tls.Config
+	pods    syncserver.PodVerifier
 	store   *store.Store
 }
 
@@ -48,7 +54,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	admin := newAdminServer(c, deps, logger)
-	configSync := syncserver.New(deps.store, logger)
+	configSync := syncserver.New(deps.store, deps.pods, logger)
 	rpc := newSyncServer(deps.tls, configSync)
 
 	// The first server that fails stops the others.
@@ -89,11 +95,31 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
 	}
+	pods, err := podVerifier(c)
+	if err != nil {
+		return nil, err
+	}
+	if pods != nil {
+		// A pod has no certificate: the synchronization server checks its token.
+		tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
+	}
 	db, err := store.Open(ctx, c.DatabaseURL, signer)
 	if err != nil {
 		return nil, err
 	}
-	return &dependencies{catalog: catalog, tls: tlsConfig, store: db}, nil
+	return &dependencies{catalog: catalog, tls: tlsConfig, pods: pods, store: db}, nil
+}
+
+// podVerifier returns nil when every data plane needs a certificate.
+func podVerifier(c Config) (syncserver.PodVerifier, error) {
+	if len(c.ServiceAccounts) == 0 {
+		return nil, nil
+	}
+	client, err := kubernetes.InCluster(c.KubernetesAPI, c.AccountDir)
+	if err != nil {
+		return nil, err
+	}
+	return &kubernetes.PodVerifier{Client: client, Audience: tokenAudience, ServiceAccounts: c.ServiceAccounts}, nil
 }
 
 func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error) {
