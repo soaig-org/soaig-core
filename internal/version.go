@@ -2,4 +2,4 @@
 package internal
 
 // Version is set at build time.
-var Version = "0.3.0-dev"
+var Version = "0.4.0-dev"
