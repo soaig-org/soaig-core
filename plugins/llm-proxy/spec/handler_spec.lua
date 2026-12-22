@@ -198,6 +198,13 @@ describe("llm-proxy", function()
     assert.equal(10, soaig.llm.call().usage.input)
   end)
 
+  it("keeps the last text when the consumption comes with it, as Mistral sends it", function()
+    local request = call(prepare({ stream_usage = false }), { model = "m", stream = true })
+    local event = 'data: {"choices":[{"delta":{"content":"."}}],"usage":{"prompt_tokens":10,"completion_tokens":3}}\n\n'
+    assert.equal(event .. STREAM[4], (answer(request, "text/event-stream", { event, STREAM[4] })))
+    assert.equal(10, soaig.llm.call().usage.input)
+  end)
+
   it("reads the events of Responses", function()
     local request = call(prepare(), { model = "m", stream = true }, { path = "/v1/responses" })
     answer(request, "text/event-stream", {
