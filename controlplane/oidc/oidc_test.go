@@ -29,6 +29,8 @@ type provider struct {
 	// asked is the address where the person was sent.
 	asked url.Values
 	down  bool
+	// scopes are the ones that the provider says it knows.
+	scopes []string
 }
 
 func newProvider(t *testing.T) *provider {
@@ -46,7 +48,7 @@ func newProvider(t *testing.T) *provider {
 		}
 		p.reply(w, map[string]any{
 			"issuer": p.URL, "authorization_endpoint": p.URL + "/authorize", "token_endpoint": p.URL + "/token", "jwks_uri": p.URL + "/keys",
-			"id_token_signing_alg_values_supported": []string{"RS256"},
+			"scopes_supported": p.scopes, "id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
@@ -141,6 +143,20 @@ func TestSignIn(t *testing.T) {
 		person, challenge, err := p.client("shared").Finish(t.Context(), p.answer(), time.Now())
 		if err != nil || challenge != "challenge" || person.Subject != p.URL+" 42" || person.Name != c.name || !slices.Equal(person.Groups, c.groups) {
 			t.Errorf("%+v, %q, %v", person, challenge, err)
+		}
+	}
+}
+
+func TestScopes(t *testing.T) {
+	for want, supported := range map[string][]string{
+		"openid profile email":        {"openid", "profile", "email"},
+		"openid profile email groups": {"openid", "groups"},
+	} {
+		p := newProvider(t)
+		p.scopes = supported
+		p.begin(p.client("shared"))
+		if got := p.asked.Get("scope"); got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }

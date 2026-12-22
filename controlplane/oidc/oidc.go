@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ const (
 	// How long a person has to sign in at the provider.
 	signInDuration = 10 * time.Minute
 	maxNameLength  = 200
+	groupsScope    = "groups"
 )
 
 // ErrExpired is returned when the person took too long, or when the state was not
@@ -82,8 +84,21 @@ func (c *Client) discover(ctx context.Context) (*oidc.Provider, error) {
 func (c *Client) oauth(provider *oidc.Provider) *oauth2.Config {
 	return &oauth2.Config{
 		ClientID: c.config.ClientID, ClientSecret: c.config.ClientSecret, RedirectURL: c.config.RedirectURL,
-		Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"},
+		Endpoint: provider.Endpoint(), Scopes: scopes(provider),
 	}
+}
+
+// scopes asks for the groups only from a provider that knows this scope: some
+// send the groups without it, and refuse it.
+func scopes(provider *oidc.Provider) []string {
+	list := []string{oidc.ScopeOpenID, "profile", "email"}
+	var settings struct {
+		Supported []string `json:"scopes_supported"`
+	}
+	if provider.Claims(&settings) == nil && slices.Contains(settings.Supported, groupsScope) {
+		list = append(list, groupsScope)
+	}
+	return list
 }
 
 // Begin returns the address of the provider where the person signs in. challenge
