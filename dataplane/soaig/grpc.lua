@@ -30,6 +30,13 @@ function _M.is_call()
     and find(content_type, "^application/grpc%f[^%w-]") ~= nil
 end
 
+--- True for a path that nginx sends as it is. It would encode anything else, a
+-- second time for what the client had encoded: the service would then receive another
+-- path than the one that the plugins have seen. No method has such a name.
+function _M.is_method(path)
+  return find(path, "^[%w/._~!$&'()*+,;=:@-]+$") ~= nil
+end
+
 local function encode_message(message)
   return (message:gsub("[^ -$&-~]", function(c)
     return ("%%%02X"):format(c:byte())

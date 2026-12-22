@@ -99,14 +99,19 @@ func serveGRPC(t *testing.T, service *callee) (host, port string, checks *health
 	return host, port, checks
 }
 
-func dial(t *testing.T, address, authority string, security credentials.TransportCredentials) grpc_testing.TestServiceClient {
+func connect(t *testing.T, address, authority string, security credentials.TransportCredentials) *grpc.ClientConn {
 	t.Helper()
 	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(security), grpc.WithAuthority(authority))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	return grpc_testing.NewTestServiceClient(connection)
+	return connection
+}
+
+func dial(t *testing.T, address, authority string, security credentials.TransportCredentials) grpc_testing.TestServiceClient {
+	t.Helper()
+	return grpc_testing.NewTestServiceClient(connect(t, address, authority, security))
 }
 
 func dialGateway(t *testing.T, authority string) grpc_testing.TestServiceClient {
@@ -178,6 +183,17 @@ plugins:
 		if response, body := send(t, "down."+host, "GET", "/", "", nil); response.StatusCode != 415 || !strings.Contains(body, "grpc_required") {
 			t.Errorf("without gRPC: got %d, %s", response.StatusCode, body)
 		}
+	})
+	t.Run("encoded paths", func(t *testing.T) {
+		connection := connect(t, strings.TrimPrefix(gateway, "http://"), host, insecure.NewCredentials())
+		invoke := func(path string) error {
+			return connection.Invoke(withKey, path, &grpc_testing.SimpleRequest{}, &grpc_testing.SimpleResponse{})
+		}
+		if err := invoke("/grpc.testing.TestService/%55naryCall"); err != nil {
+			t.Error(err)
+		}
+		expect(t, invoke("/grpc.testing.TestService/a%2Fb%20c"), codes.InvalidArgument,
+			"The path of a gRPC call must name a method, without encoded characters.")
 	})
 	t.Run("stream of the client", func(t *testing.T) {
 		stream, err := caller.StreamingInputCall(ctx)

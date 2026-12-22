@@ -155,12 +155,16 @@ end
 
 --- Refuses what the service cannot receive. After the plugins: only an accepted
 -- client can make the gateway store a body.
-local function check_content(service)
+local function check_content(ctx)
+  local service = ctx.service
   local is_call = grpc.is_call()
   if is_call and not service.grpc then
     return fail(415, "grpc_not_supported", "This service does not speak gRPC.")
   elseif service.grpc and not is_call then
     return fail(415)
+  end
+  if is_call and not grpc.is_method(ctx.path) then
+    return fail(400, "invalid_method", "The path of a gRPC call must name a method, without encoded characters.")
   end
   -- A call has no size: it is a stream, which the gateway never stores.
   if not is_call and not body.accepted(service) then
@@ -201,7 +205,7 @@ function _M.access()
     return
   end
 
-  check_content(ctx.service)
+  check_content(ctx)
   if ctx.exited then
     return
   end

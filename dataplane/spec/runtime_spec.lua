@@ -297,6 +297,15 @@ describe("runtime", function()
       assert.equal(ctx, request.ctx.soaig)
     end)
 
+    it("refuses a path that the service would not receive as the plugins saw it", function()
+      assert.equal("/orders/Get", grpc_call("/orders/%47et").sent_uri)
+      for _, path in ipairs({ "/orders/a%2Fb", "/orders/a%20b", "/orders/{a}", "/orders/\195\169" }) do
+        local request = grpc_call(path)
+        assert.is_nil(request.moved_to)
+        assert.equal(3, request.header["grpc-status"])
+      end
+    end)
+
     it("only goes to the services that speak it, and nothing else does", function()
       local request = call("/orders")
       assert.equal(415, request.exited)
