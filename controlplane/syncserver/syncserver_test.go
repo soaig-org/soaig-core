@@ -156,6 +156,9 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	rpc := grpc.NewServer(grpc.Creds(creds))
 	syncpb.RegisterConfigSyncServer(rpc, server)
 	go server.Run(t.Context())
+	if f.err == nil {
+		server.WaitForSnapshot()
+	}
 	go func() { _ = rpc.Serve(listener) }()
 	t.Cleanup(rpc.Stop)
 	return fixture{store: f, addr: listener.Addr().String(), dir: dir}
