@@ -16,7 +16,7 @@ describe("runtime", function()
     real_current, real_prepare = config.current, balancer.prepare
     seen = {}
     require("soaig.body").init("10", "100")
-    local service = { name = "orders", path = "/v1", scheme = "https", host = "api.local", host_header = "api.local:444" }
+    local service = { id = "s1", workspace = "default", name = "orders", path = "/v1", scheme = "https", host = "api.local", host_header = "api.local:444" }
     local route = { service = service, strip_path = true, plan = {} }
     snapshot = {
       global_plan = {}, service = service, route = route,
@@ -248,6 +248,29 @@ describe("runtime", function()
       runtime.header_filter()
       assert.is_string(request.ctx.soaig_error)
     end)
+  end)
+
+  it("records what the service answered, not what the gateway refused", function()
+    local activity = require "soaig.activity"
+    snapshot.services, snapshot.consumers = { s1 = snapshot.service }, {}
+    activity.flush()
+    ngx.shared.soaig_activity:flush_all()
+    local function log(status)
+      ngx.status = status
+      runtime.log()
+      activity.flush()
+      require("soaig.metrics").flush()
+      return activity.report(snapshot).services[1]
+    end
+    snapshot.route.plan.access = { step("closed", function() require("soaig").response.error(503, "closed", "No.") end) }
+    call("/orders")
+    assert.is_nil(log(503))
+    snapshot.route.plan.access = nil
+    call("/orders")
+    assert.equal(1, log(200).requests)
+    balancer.prepare = function() return nil, "no target" end
+    call("/orders")
+    assert.equal(503, log(503).last_error_status)
   end)
 
   it("counts odd statuses as errors", function()

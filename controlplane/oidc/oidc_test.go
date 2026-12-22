@@ -1,6 +1,7 @@
 package oidc_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -226,4 +228,29 @@ func TestProviderDown(t *testing.T) {
 	if _, _, err := p.client("shared").Finish(t.Context(), p.answer(), time.Now()); err == nil {
 		t.Error("no error")
 	}
+}
+
+// A provider that does not answer makes each person wait once, not in a queue.
+func TestSignInsDoNotWaitForOneAnother(t *testing.T) {
+	const people = 3
+	var arrived sync.WaitGroup
+	arrived.Add(people)
+	mute := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		arrived.Done()
+		arrived.Wait()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(mute.Close)
+	c := oidc.New(oidc.Config{Issuer: mute.URL})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var group sync.WaitGroup
+	for range people {
+		group.Go(func() {
+			if _, err := c.Begin(ctx, "challenge", time.Now()); err == nil || errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+	group.Wait()
 }

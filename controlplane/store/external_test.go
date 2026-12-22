@@ -113,6 +113,28 @@ func TestExternalUsers(t *testing.T) {
 	}
 }
 
+func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	putGroup(t, s, "admins", store.Rights{Administrator: true})
+	ada := store.ExternalUser{Subject: "issuer 1", Name: "ada", Groups: []string{"admins"}}
+	if err := s.AcceptExternalUser(ctx, ada, code("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RedeemCode(ctx, "x", "challenge", "session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ada.Groups = nil
+	if err := s.AcceptExternalUser(ctx, ada, code("y")); !errors.Is(err, store.ErrNoRole) {
+		t.Errorf("got %v", err)
+	}
+	if caller, err := s.Authenticate(ctx, "session"); err != nil || caller.Administrator || len(caller.Roles) != 0 {
+		t.Errorf("the open session keeps %+v, %v", caller, err)
+	}
+	if err := s.RedeemCode(ctx, "y", "challenge", "other", time.Now().Add(time.Hour)); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a code was given: %v", err)
+	}
+}
+
 func TestDeletedWorkspaceLeavesGroups(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	if _, err := s.CreateWorkspace(ctx, "payments"); err != nil {

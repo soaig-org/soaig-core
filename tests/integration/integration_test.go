@@ -1124,3 +1124,41 @@ func TestControlPlaneRefusesInvalidConfigurations(t *testing.T) {
 		t.Errorf("%v", document)
 	}
 }
+
+// The control plane learns from the gateway which services answer, and who uses them.
+func TestActivity(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}, {name: closed, host: echo, port: 1}]
+routes:
+  - {name: echo, service: echo, hosts: [HOST], paths: [/echo]}
+  - {name: closed, service: closed, hosts: [HOST], paths: [/closed]}
+consumers: [{name: mobile}]
+plugins: [{name: key, plugin: key-auth}]
+`)
+	name := strings.TrimSuffix(host, ".test")
+	key := manage(t, "POST", "/v1/workspaces/"+name+"/keys", `{"name":"mobile","consumer":"mobile"}`, 201)["key"].(string)
+	settle(t)
+	for path, want := range map[string]int{"/echo": 200, "/closed": 502} {
+		if response, _ := send(t, host, "GET", path, "", map[string]string{"X-API-Key": key}); response.StatusCode != want {
+			t.Fatalf("%s: got %d, want %d", path, response.StatusCode, want)
+		}
+	}
+
+	var got string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		document := manage(t, "GET", "/v1/activity", "", 200)
+		var found []string
+		for _, kind := range []string{"services", "consumers"} {
+			for _, item := range document[kind].([]any) {
+				if entry := item.(map[string]any); entry["workspace"] == name {
+					found = append(found, fmt.Sprintf("%v %v %v %v", entry["name"], entry["state"], entry["last_error_status"], entry["services"]))
+				}
+			}
+		}
+		got = strings.Join(found, ", ")
+		if got == "closed error 502 <nil>, echo ok <nil> <nil>, mobile <nil> <nil> [closed echo]" {
+			return
+		}
+	}
+	t.Errorf("got %s", got)
+}

@@ -25,9 +25,11 @@ type SignInCode struct {
 }
 
 // AcceptExternalUser saves a person with the rights of their groups, and the code
-// that opens their session. It returns ErrNoRole when the groups give no right,
-// and ErrConflict when another user has the name.
+// that opens their session. It returns ErrNoRole when the groups give no right:
+// the sessions that the person still has lose theirs. It returns ErrConflict when
+// another user has the name.
 func (s *Store) AcceptExternalUser(ctx context.Context, person ExternalUser, code SignInCode) error {
+	refused := false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// A group that changes now waits, then closes this session.
 		groups, err := queryGroups(ctx, tx, selectGroups+" WHERE name = ANY($1) FOR SHARE", person.Groups)
@@ -35,11 +37,9 @@ func (s *Store) AcceptExternalUser(ctx context.Context, person ExternalUser, cod
 			return err
 		}
 		rights := sum(groups)
-		if !rights.Administrator && len(rights.Roles) == 0 {
-			return ErrNoRole
-		}
+		refused = rights.none()
 		name, err := saveExternalUser(ctx, tx, person, rights)
-		if err != nil {
+		if err != nil || refused {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM sign_in_codes WHERE expires_at <= now()"); err != nil {
@@ -52,11 +52,15 @@ func (s *Store) AcceptExternalUser(ctx context.Context, person ExternalUser, cod
 	if sqlState(err) == uniqueViolation {
 		return ErrConflict
 	}
+	if err == nil && refused {
+		return ErrNoRole
+	}
 	return err
 }
 
 // saveExternalUser records in the audit log what changed. It returns the name of
-// the user, which stays the first one when the provider changes it.
+// the user, which stays the first one when the provider changes it. A person
+// without any right is only saved when already known.
 func saveExternalUser(ctx context.Context, tx pgx.Tx, person ExternalUser, rights Rights) (string, error) {
 	rows, err := tx.Query(ctx, "SELECT "+userColumns+" FROM users WHERE subject = $1 FOR UPDATE", person.Subject)
 	if err != nil {
@@ -67,6 +71,9 @@ func saveExternalUser(ctx context.Context, tx pgx.Tx, person ExternalUser, right
 		return "", err
 	}
 	if len(found) == 0 {
+		if rights.none() {
+			return "", ErrNoRole
+		}
 		_, err := tx.Exec(ctx, "INSERT INTO users (name, password_hash, administrator, roles, subject) VALUES ($1, '', $2, $3, $4)",
 			person.Name, rights.Administrator, rights.Roles, person.Subject)
 		if err != nil {

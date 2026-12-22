@@ -140,7 +140,7 @@ end
 
 function _M.reset()
   _G.ngx = real
-  for _, name in ipairs({ "soaig_control", "soaig_counters", "soaig_health", "soaig_metrics" }) do
+  for _, name in ipairs({ "soaig_activity", "soaig_control", "soaig_counters", "soaig_health", "soaig_metrics" }) do
     real.shared[name]:flush_all()
   end
 end
