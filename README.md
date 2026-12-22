@@ -126,7 +126,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Area | Available | Not yet |
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
-| Upstreams | Weights, retries, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
+| Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |

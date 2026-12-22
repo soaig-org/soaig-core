@@ -78,6 +78,30 @@
       "type": "boolean",
       "default": false,
       "description": "Send the Host header of the client."
+    },
+    "retries": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10,
+      "description": "Replaces the retries of the service."
+    },
+    "connect_timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "description": "Milliseconds. Replaces the connect_timeout of the service."
+    },
+    "write_timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "description": "Milliseconds. Replaces the write_timeout of the service."
+    },
+    "read_timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000,
+      "description": "Milliseconds. Replaces the read_timeout of the service."
     }
   },
   "anyOf": [
