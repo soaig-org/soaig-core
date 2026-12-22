@@ -12,10 +12,10 @@ func TestHash(t *testing.T) {
 	if strings.Contains(hash, "horse") || hash == password.Hash("correct horse battery") {
 		t.Error("the hash is not salted")
 	}
-	if !password.Matches(hash, "correct horse battery") {
+	if !password.Matches(t.Context(), hash, "correct horse battery") {
 		t.Error("the right password is refused")
 	}
-	if password.Matches(hash, "wrong horse battery") {
+	if password.Matches(t.Context(), hash, "wrong horse battery") {
 		t.Error("a wrong password is accepted")
 	}
 }
@@ -30,7 +30,7 @@ func TestUnusableHashes(t *testing.T) {
 		"broken salt":       "pbkdf2-sha256$1$!$aGFzaA",
 		"broken hash":       "pbkdf2-sha256$1$c2FsdA$!",
 	} {
-		if password.Matches(hash, "") {
+		if password.Matches(t.Context(), hash, "") {
 			t.Errorf("%s: accepted", name)
 		}
 	}
