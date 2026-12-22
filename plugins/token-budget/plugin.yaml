@@ -1,0 +1,8 @@
+name: token-budget
+version: 0.1.0
+summary: Gives each consumer an amount of LLM tokens per day or per month.
+category: ai
+priority: 760
+phases: [access, header_filter, log]
+scopes: [service, route, consumer]
+soaig: ">=0.3.0 <1.0.0"
