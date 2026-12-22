@@ -15,6 +15,7 @@ describe("runtime", function()
     balancer = require "soaig.balancer"
     real_current, real_prepare = config.current, balancer.prepare
     seen = {}
+    require("soaig.body").init("10", "100")
     local service = { name = "orders", path = "/v1", scheme = "https", host = "api.local", host_header = "api.local:444" }
     local route = { service = service, strip_path = true, plan = {} }
     snapshot = {
@@ -74,6 +75,23 @@ describe("runtime", function()
     local request = call("/orders/1", { var = { http_host = "API.com:8000", args = "" } })
     assert.equal("/v1/orders/1", request.var.soaig_uri)
     assert.equal("API.com:8000", request.var.soaig_upstream_host)
+  end)
+
+  it("refuses a body too large for the service", function()
+    local function status(size)
+      return call("/orders", { var = { http_content_length = size } }).exited
+    end
+    assert.is_nil(status("10"))
+    assert.equal(413, status("11"))
+    snapshot.service.max_body_size = 20
+    assert.is_nil(status("20"))
+    assert.equal(413, status("21"))
+  end)
+
+  it("does not read the body of a client that a plugin refuses", function()
+    snapshot.route.plan.access = { step("closed", function() require("soaig").response.error(403, "forbidden", "No.") end) }
+    local request = call("/orders", { http_version = 2, var = {}, read_body = function() error("read") end })
+    assert.equal(403, request.exited)
   end)
 
   it("answers when it cannot proxy", function()
