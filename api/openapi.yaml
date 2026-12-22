@@ -2551,7 +2551,7 @@ components:
         service_accounts:
           type: array
           description: Kubernetes accounts whose pods belong to the cluster, as `namespace:name`. The control plane
-            must run in the same Kubernetes. Elsewhere, use a certificate from `soaigctl certs --cluster`.
+            must run in the same Kubernetes, with SOAIG_KUBERNETES_SERVICE_ACCOUNTS. Elsewhere, use a certificate from `soaigctl certs --cluster`.
           items:
             type: string
     Cluster:
