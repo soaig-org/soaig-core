@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -429,5 +430,38 @@ func TestWritesAreAtomic(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 		execute(t, url, "DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM entities); END $$")
+	}
+}
+
+// A database of version 0.1.0 gets the new schema when the control plane starts,
+// and keeps its content.
+func TestUpgradeFromTheFirstVersion(t *testing.T) {
+	url := testdb.New(t)
+	first, err := os.ReadFile("migrations/0001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	execute(t, url, string(first)+`
+		CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+		INSERT INTO schema_migrations (name) VALUES ('migrations/0001_init.sql');
+		INSERT INTO entities (id, workspace, kind, name, spec) VALUES (gen_random_uuid(), 'default', 'consumer', 'ada', '{"name":"ada"}');
+		INSERT INTO snapshots (version, body, signature) VALUES (nextval('snapshot_version'), '{"version":1}', '');
+		INSERT INTO data_planes (name, agent_version, snapshot_version) VALUES ('gateway-1', '0.1.0', 1)`)
+
+	s, ctx := open(t, url), t.Context()
+	if snapshot, err := s.LatestSnapshot(ctx); err != nil || snapshot.Version != 1 {
+		t.Errorf("version %d, %v: the gateways must not reload", snapshot.Version, err)
+	}
+	if nodes, err := s.DataPlanes(ctx); err != nil || len(nodes) != 1 {
+		t.Errorf("%+v, %v", nodes, err)
+	}
+	if _, err := s.Create(ctx, service(t, "s", "a.b")); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := latest(t, s); len(body.Consumers) != 1 || len(body.Services) != 1 {
+		t.Errorf("%+v", body)
+	}
+	if entries, err := s.Audit(ctx, store.AuditFilter{Limit: 10}); err != nil || len(entries) != 1 {
+		t.Errorf("%+v, %v", entries, err)
 	}
 }
