@@ -88,6 +88,7 @@ type ServiceSpec struct {
 	ConnectTimeout int    `json:"connect_timeout"`
 	WriteTimeout   int    `json:"write_timeout"`
 	ReadTimeout    int    `json:"read_timeout"`
+	MaxBodySize    int64  `json:"max_body_size,omitempty"`
 }
 
 // RouteSpec is the document of a route.

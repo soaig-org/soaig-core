@@ -126,7 +126,7 @@ local function read_body()
 end
 
 --- Size of the request body, in bytes. A body sent without its length is read
--- first, up to SOAIG_MAX_BODY_SIZE. Returns nil when it cannot be known.
+-- first, up to SOAIG_BODY_SIZE_CEILING. Returns nil when it cannot be known.
 function soaig.request.body_size()
   local declared = tonumber(ngx.var.http_content_length)
   if declared then

@@ -51,6 +51,12 @@
       "default": 2,
       "description": "Other attempts after a connection failure."
     },
+    "max_body_size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1099511627776,
+      "description": "Largest request body, in bytes. Without it, SOAIG_MAX_BODY_SIZE of the gateway applies. SOAIG_BODY_SIZE_CEILING applies in any case."
+    },
     "connect_timeout": {
       "type": "integer",
       "minimum": 1,

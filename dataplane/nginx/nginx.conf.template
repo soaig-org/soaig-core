@@ -9,6 +9,8 @@ env SOAIG_SNAPSHOT;
 env SOAIG_PLUGINS;
 env SOAIG_CERTIFICATES_DIR;
 env SOAIG_REDIS_URL;
+env SOAIG_MAX_BODY_SIZE;
+env SOAIG_BODY_SIZE_CEILING;
 
 events {
     worker_connections @SOAIG_WORKER_CONNECTIONS@;
@@ -51,7 +53,8 @@ http {
     client_body_timeout 60s;
     send_timeout 60s;
     large_client_header_buffers 4 16k;
-    client_max_body_size @SOAIG_MAX_BODY_SIZE@;
+    # The limit of each service, in soaig/body.lua, comes after this one.
+    client_max_body_size @SOAIG_BODY_SIZE_CEILING@;
     include /tmp/soaig/realip.conf;
 
     init_by_lua_block { require("soaig.runtime").init() }

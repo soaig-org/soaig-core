@@ -28,10 +28,10 @@ func (s *server) log(next http.Handler) http.Handler {
 		recorded.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(recorded, r)
 		level := slog.LevelInfo
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		if isProbe(r.URL.Path) {
 			level = slog.LevelDebug
 		}
 		s.Logger.Log(r.Context(), level, "request", "method", r.Method, "path", r.URL.Path,
-			"status", recorded.status, "duration", time.Since(start))
+			"client", s.Addresses.client(r).String(), "status", recorded.status, "duration", time.Since(start))
 	})
 }

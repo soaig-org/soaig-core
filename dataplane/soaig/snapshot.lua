@@ -83,6 +83,7 @@ local function compile_service(service, upstreams)
     write_timeout = service.write_timeout / 1000,
     read_timeout = service.read_timeout / 1000,
     retries = service.retries or 0,
+    max_body_size = service.max_body_size,
     targets = _M.sequence(targets),
     distinct_targets = targets,
   }
