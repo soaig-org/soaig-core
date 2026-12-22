@@ -52,7 +52,13 @@ The format of the provider does not change: there is no translation from one to 
 | Ollama | `openai` | Its address with the port 11434 and the protocol `http`, `/v1`, without `secret` |
 | Another server of your own that is compatible with OpenAI | `openai` | Its address, without `secret` when it has no key |
 
-The tests run against a false provider that follows the documentation of OpenAI and Anthropic. The other rows come from the documentation of each provider.
+The tests run against a false provider that follows the documentation of OpenAI and Anthropic. The three calls and their streams were also tried by hand with Ollama 0.40.25. The other rows come from the documentation of each provider.
+
+### Ollama
+
+- Leave `stream_usage` on: without it, Ollama does not give the consumption of a stream.
+- When it only listens on `127.0.0.1`, Ollama answers 403 to the names that it does not know. IP addresses, `localhost`, `host.docker.internal` and the names in `.local` pass.
+- `format: anthropic`, without `path`, works too, except the count of tokens before a call.
 
 ## What passes
 
@@ -66,7 +72,7 @@ Only the calls whose tokens can be counted, and the ones that consume none: `/ch
 
 The consumption comes from the answer of the provider, streams included. The [`prometheus`](../prometheus) plugin counts it in `soaig_llm_tokens_total`, [`opentelemetry`](../opentelemetry) adds it to the spans, and [`http-log`](../http-log) and [`fluent-bit`](../fluent-bit) put it under `llm` in their entries. [`token-budget`](../token-budget) and [`agent-guard`](../agent-guard) set limits on it.
 
-Chat Completions only gives the consumption of a stream when the request asks for it. The plugin asks, and removes the additional event when the client did not want it. Turn `stream_usage` off for a service that refuses `stream_options`.
+Chat Completions only gives the consumption of a stream when the request asks for it. The plugin asks, and removes the additional event when the client did not want it. Turn `stream_usage` off only for a service that refuses `stream_options`. Mistral does not document this field and gives the consumption without it. With a service that never gives it, the metrics count nothing for a stream, and `token-budget` keeps its estimate.
 
 Prompts and answers are never stored. The request is changed only where it must be, so that the prompt cache of the provider still works.
 
