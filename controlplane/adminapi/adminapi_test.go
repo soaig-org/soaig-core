@@ -285,6 +285,7 @@ type fakeStore struct {
 	adminapi.Store
 	nodesError, snapshotError, listError, clustersError, activitiesError error
 
+	nodes      []store.DataPlane
 	activities []store.Activity
 	clusters   []store.Cluster
 }
@@ -293,6 +294,9 @@ var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
 	status := json.RawMessage("{}")
+	if f.nodes != nil {
+		return slices.Clone(f.nodes), f.nodesError
+	}
 	return []store.DataPlane{
 		{Name: "current", SnapshotVersion: 5, Status: status, LastSeenAt: now.Add(-time.Second)},
 		{Name: "late", SnapshotVersion: 4, Status: status, LastSeenAt: now.Add(-time.Second)},

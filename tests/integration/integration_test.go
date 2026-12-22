@@ -251,6 +251,14 @@ func TestPortal(t *testing.T) {
 	}
 }
 
+func TestMetricsOfTheControlPlane(t *testing.T) {
+	response, body := call(t, http.MethodGet, admin+"/metrics", "", map[string]string{"Authorization": "Bearer " + token})
+	// The gateway and the control plane come from the same sources.
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, `soaig_gateways_to_upgrade{cluster=""} 0`) {
+		t.Errorf("got %d %s", response.StatusCode, body)
+	}
+}
+
 func TestProxy(t *testing.T) {
 	host := workspace(t, `
 services: [{name: echo, host: echo, port: 8080, path: /base}]
