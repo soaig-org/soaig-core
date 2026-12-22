@@ -48,6 +48,35 @@ func handshake(t *testing.T, serverDir, clientDir, host string) (string, error) 
 	return conn.ConnectionState().PeerCertificates[0].Subject.CommonName, nil
 }
 
+func TestClusters(t *testing.T) {
+	dir := t.TempDir()
+	if err := pki.GenerateClusters(dir, []string{"payments"}); err == nil {
+		t.Error("a cluster has a certificate without authority")
+	}
+	generate(t, dir, []string{"control-plane"}, []string{"node-1"})
+	if err := pki.GenerateClusters(dir, []string{"payments"}); err != nil {
+		t.Fatal(err)
+	}
+	if name, err := handshake(t, filepath.Join(dir, "control-plane"), filepath.Join(dir, "payments"), "control-plane"); err != nil || name != "payments" {
+		t.Errorf("got %q, %v", name, err)
+	}
+	for name, want := range map[string]bool{"payments": true, "node-1": false} {
+		pair, err := tls.LoadX509KeyPair(filepath.Join(dir, name, pki.CertFile), filepath.Join(dir, name, pki.KeyFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pki.IsCluster(pair.Leaf); got != want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.GenerateClusters(dir, []string{"file"}); err == nil {
+		t.Error("a folder that cannot be written is ignored")
+	}
+}
+
 func TestMutualTLS(t *testing.T) {
 	dir, other := t.TempDir(), t.TempDir()
 	generate(t, dir, []string{"control-plane", "127.0.0.1"}, []string{"node-1"})

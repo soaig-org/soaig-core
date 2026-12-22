@@ -102,13 +102,15 @@ func TestAdditionalPlugins(t *testing.T) {
 
 func TestCerts(t *testing.T) {
 	dir := t.TempDir()
-	run(t, nil, "", "certs", "--dir", dir, "--host", "cp", "--host", "10.0.0.1", "--data-plane", "node").want(t, 0, "")
-	for _, file := range []string{"control-plane/tls.crt", "node/tls.crt"} {
+	run(t, nil, "", "certs", "--dir", dir, "--host", "cp", "--host", "10.0.0.1", "--data-plane", "node", "--cluster", "payments").want(t, 0, "")
+	for _, file := range []string{"control-plane/tls.crt", "node/tls.crt", "payments/tls.crt"} {
 		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
 			t.Error(err)
 		}
 	}
-	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "../x").want(t, 1, "not a valid data plane name")
+	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "../x").want(t, 1, "not a valid name")
+	run(t, nil, "", "certs", "--dir", dir, "--cluster", "a b").want(t, 1, "not a valid name")
+	run(t, nil, "", "certs", "--dir", example, "--cluster", "a").want(t, 1, "authority")
 }
 
 func TestApply(t *testing.T) {
