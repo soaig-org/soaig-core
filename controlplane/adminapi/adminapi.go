@@ -133,6 +133,7 @@ func (s *server) routes() []route {
 
 		{"GET /v1/snapshot", signedIn, s.getSnapshot},
 		{"GET /v1/plugins", signedIn, s.listPlugins},
+		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
 	}
 }
 
