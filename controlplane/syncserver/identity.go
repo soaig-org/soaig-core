@@ -32,7 +32,14 @@ type identity struct {
 	name string
 	// cluster is empty for a gateway that receives the whole configuration.
 	cluster string
-	pod     bool
+	// account is the Kubernetes account of a pod, empty for a certificate.
+	account string
+}
+
+// moved tells that the cluster of a pod changed since it connected. A certificate
+// names its cluster for ever.
+func (i identity) moved(latest *publication) bool {
+	return i.account != "" && latest.clusterOf(i.account) != i.cluster
 }
 
 // identify is the only place that recognizes a data plane, by a verified
@@ -66,10 +73,12 @@ func fromCertificate(certificate *x509.Certificate) (identity, error) {
 }
 
 func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
-	var cluster string
-	if latest, _ := s.current(); latest != nil {
-		cluster = latest.clusterOf(pod.ServiceAccount)
+	latest, _ := s.current()
+	if latest == nil {
+		// Taken for a gateway without cluster, it would receive every workspace.
+		return identity{}, status.Error(codes.Unavailable, "the clusters are not known yet")
 	}
+	cluster := latest.clusterOf(pod.ServiceAccount)
 	if cluster == "" && !slices.Contains(s.ServiceAccounts, pod.ServiceAccount) {
 		s.Logger.Warn("data plane refused", "pod", pod.Name, "error", "no cluster accepts its service account")
 		return identity{}, status.Error(codes.Unauthenticated, "the token of the pod is refused")
@@ -77,7 +86,7 @@ func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
 	if !config.ValidName(pod.Name) {
 		return identity{}, errNoIdentity
 	}
-	return identity{name: pod.Name, cluster: cluster, pod: true}, nil
+	return identity{name: pod.Name, cluster: cluster, account: pod.ServiceAccount}, nil
 }
 
 // join names the data plane. What it says about its cluster must be what its
@@ -89,7 +98,7 @@ func (i identity) join(hello *syncpb.Hello) (store.DataPlane, error) {
 			"SOAIG_CLUSTER is %q and the identity of this gateway belongs to %q", hello.GetCluster(), i.cluster)
 	}
 	if i.name != "" {
-		return store.DataPlane{Name: i.name, Cluster: i.cluster, Ephemeral: i.pod}, nil
+		return store.DataPlane{Name: i.name, Cluster: i.cluster, Ephemeral: i.account != ""}, nil
 	}
 	name := i.cluster + "." + hello.GetInstanceId()
 	if hello.GetInstanceId() == "" || !config.ValidName(name) {

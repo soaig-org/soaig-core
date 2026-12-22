@@ -19,4 +19,4 @@ In a company, one control plane serves many projects, and each runs its own gate
 - A gateway that is stolen only reveals the workspaces of its cluster.
 - The whole snapshot is still checked at once: two workspaces of a cluster never conflict.
 - Plugins of the `default` workspace that apply to requests without route only run in the clusters that serve it.
-- A pod that connected before its account moved to another cluster keeps the former one until it reconnects.
+- When the account of a pod moves to another cluster, the control plane closes its connection at the next publication. The pod comes back under its new cluster.
