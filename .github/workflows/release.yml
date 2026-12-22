@@ -21,7 +21,7 @@ jobs:
   images:
     needs: ci
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
     environment: release
     permissions:
       contents: read
@@ -30,13 +30,13 @@ jobs:
       matrix:
         image: [gateway, control-plane]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The images that the job "ci" has just tested.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          platforms: arm64
+          pattern: images-*
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ltoinel
@@ -48,25 +48,22 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: build
-        with:
-          context: .
-          file: docker/${{ matrix.image }}.Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: mode=max
-          sbom: true
-          no-cache: true
-          tags: ${{ steps.metadata.outputs.tags }}
-          labels: ${{ steps.metadata.outputs.labels }}
-          build-args: VERSION=${{ steps.metadata.outputs.version }}
+      - name: Publish
+        id: publish
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          docker buildx imagetools create "${tags[@]/#/--tag=}" --metadata-file result.json \
+            "oci-layout://images-amd64/$IMAGE" "oci-layout://images-arm64/$IMAGE"
+          echo "digest=$(jq -er '."containerimage.descriptor".digest' result.json)" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE: ${{ matrix.image }}
+          TAGS: ${{ steps.metadata.outputs.tags }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign
         run: cosign sign --yes "ltoinel/soaig-${IMAGE}@${DIGEST}"
         env:
           IMAGE: ${{ matrix.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
 
   soaigctl:
     needs: images
