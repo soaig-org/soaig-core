@@ -98,5 +98,17 @@ func compile(ctx context.Context, tx pgx.Tx, entities []config.Entity) (*config.
 	if err := tx.QueryRow(ctx, "SELECT nextval('snapshot_version')").Scan(&version); err != nil {
 		return nil, err
 	}
-	return config.Compile(entities, version)
+	snapshot, err := config.Compile(entities, version)
+	if err != nil {
+		return nil, err
+	}
+	clusters, err := listClusters(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	snapshot.Clusters = make(map[string]config.SnapshotCluster, len(clusters))
+	for _, cluster := range clusters {
+		snapshot.Clusters[cluster.Name] = cluster.SnapshotCluster
+	}
+	return snapshot, nil
 }

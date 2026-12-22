@@ -83,6 +83,19 @@ curl "http://localhost:8001/v1/audit?workspace=default" -H "Authorization: Beare
 
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
+## Share a control plane between projects
+
+One control plane can serve the gateways of a whole company. Each project names its cluster of gateways, and an administrator chooses the workspaces that it serves:
+
+```bash
+curl -X PUT http://localhost:8001/v1/clusters/payments \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"workspaces": ["payments"]}'
+soaigctl certs --dir tls --cluster payments # beside the authority of the control plane
+```
+
+The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
+
 ## How it works
 
 ```mermaid
@@ -107,7 +120,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | REST API, workspaces, declarative files, state of the gateways, users with a role by workspace, audit log | Portal, single sign-on |
+| Administration | REST API, workspaces, declarative files, state of the gateways, clusters that receive only their workspaces, users with a role by workspace, audit log | Portal, single sign-on |
 
 ## Settings
 
@@ -117,6 +130,7 @@ Gateway:
 | --- | --- | --- |
 | `SOAIG_CONTROL_PLANE` | | Address of the control plane, such as `control-plane:8005` |
 | `SOAIG_TOKEN_FILE` | | Token of the Kubernetes pod, presented to the control plane in place of a certificate |
+| `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
 | `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |

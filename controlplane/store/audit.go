@@ -47,7 +47,7 @@ type AuditEntry struct {
 // AuditFilter chooses entries. An empty field accepts everything.
 type AuditFilter struct {
 	Workspace, Kind, Name, Author string
-	// WorkspacesOnly leaves out what belongs to no workspace: the users.
+	// WorkspacesOnly leaves out what belongs to no workspace: users and clusters.
 	WorkspacesOnly bool
 	// Before is the identifier where the previous page ended.
 	Before int64

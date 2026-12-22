@@ -29,9 +29,10 @@ const (
 
 type agent struct {
 	Config
-	logger  *slog.Logger
-	key     ed25519.PublicKey
-	gateway *gateway
+	logger   *slog.Logger
+	key      ed25519.PublicKey
+	gateway  *gateway
+	instance instance
 }
 
 // dial prepares the connection. The agent proves who it is with the token of its
@@ -69,7 +70,12 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	}
 	defer func() { _ = conn.Close() }()
 
-	a := &agent{Config: c, logger: logger, key: key, gateway: newGateway(c.ControlSocket)}
+	self, err := loadInstance(filepath.Dir(c.Snapshot), c.Cluster)
+	if err != nil {
+		return fmt.Errorf("reading the identifier of this gateway: %w", err)
+	}
+
+	a := &agent{Config: c, logger: logger, key: key, gateway: newGateway(c.ControlSocket), instance: self}
 	client := syncpb.NewConfigSyncClient(conn)
 	backoff := c.MinBackoff
 	for {

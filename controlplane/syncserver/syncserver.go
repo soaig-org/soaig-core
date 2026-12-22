@@ -4,6 +4,7 @@ package syncserver
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"io"
 	"log/slog"
@@ -34,31 +35,40 @@ type Store interface {
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	Listen(ctx context.Context, notify func()) error
 	SaveDataPlane(context.Context, store.DataPlane) error
+	RegisterCluster(ctx context.Context, name string) error
 	ForgetEphemeral(ctx context.Context, silence time.Duration) error
+}
+
+// Options configures the server.
+type Options struct {
+	Store Store
+	// Signer checks the published snapshots, and signs the part of a cluster.
+	Signer ed25519.PrivateKey
+	// Pods is nil when every data plane needs a certificate.
+	Pods PodVerifier
+	// ServiceAccounts are the accounts whose pods receive the whole configuration.
+	ServiceAccounts []string
+	Logger          *slog.Logger
 }
 
 // Server implements the ConfigSync service.
 type Server struct {
 	syncpb.UnimplementedConfigSyncServer
-	store  Store
-	pods   PodVerifier
-	logger *slog.Logger
+	Options
 	// retryListen is the shortest delay before listening to the database again.
 	retryListen time.Duration
 	// refreshPeriod is the delay between two readings of the latest snapshot.
 	refreshPeriod time.Duration
 
 	mu      sync.Mutex
-	latest  *syncpb.Snapshot
+	latest  *publication
 	changed chan struct{} // closed when latest is replaced
 }
 
-// New returns a server. Run must be started for it to follow publications. Without
-// pods, every data plane needs a certificate.
-func New(s Store, pods PodVerifier, logger *slog.Logger) *Server {
+// New returns a server. Run must be started for it to follow publications.
+func New(options Options) *Server {
 	return &Server{
-		store: s, pods: pods, logger: logger,
-		retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
+		Options: options, retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
 		changed: make(chan struct{}),
 	}
 }
@@ -71,7 +81,7 @@ func (s *Server) Run(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
-			s.logger.Error("cannot read the latest snapshot", "error", err)
+			s.Logger.Error("cannot read the latest snapshot", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -85,8 +95,8 @@ func (s *Server) Run(ctx context.Context) {
 
 // forget removes the pods that left. Every instance does it, which is harmless.
 func (s *Server) forget(ctx context.Context) {
-	if err := s.store.ForgetEphemeral(ctx, ephemeralRetention); err != nil && ctx.Err() == nil {
-		s.logger.Error("cannot forget the data planes that left", "error", err)
+	if err := s.Store.ForgetEphemeral(ctx, ephemeralRetention); err != nil && ctx.Err() == nil {
+		s.Logger.Error("cannot forget the data planes that left", "error", err)
 	}
 }
 
@@ -99,9 +109,9 @@ func (s *Server) listen(ctx context.Context, wake chan<- struct{}) {
 		}
 	}
 	for ctx.Err() == nil {
-		err := s.store.Listen(ctx, notify)
+		err := s.Store.Listen(ctx, notify)
 		if ctx.Err() == nil {
-			s.logger.Warn("lost the notifications of the database", "error", err)
+			s.Logger.Warn("lost the notifications of the database", "error", err)
 			sleep(ctx, s.retryListen+rand.N(s.retryListen)) // #nosec G404 -- not a secret
 		}
 	}
@@ -116,24 +126,28 @@ func sleep(ctx context.Context, d time.Duration) {
 
 // refresh replaces the latest snapshot and wakes up the connections.
 func (s *Server) refresh(ctx context.Context) error {
-	snapshot, err := s.store.LatestSnapshot(ctx)
+	snapshot, err := s.Store.LatestSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	if latest, _ := s.current(); latest != nil && latest.version() == snapshot.Version {
+		return nil
+	}
+	latest, err := newPublication(snapshot, s.Signer)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.latest != nil && s.latest.GetVersion() == snapshot.Version {
-		return nil
-	}
-	s.latest = &syncpb.Snapshot{Version: snapshot.Version, Body: snapshot.Body, Signature: snapshot.Signature}
+	s.latest = latest
 	close(s.changed)
 	s.changed = make(chan struct{})
-	s.logger.Info("snapshot published", "version", snapshot.Version, "bytes", len(snapshot.Body))
+	s.Logger.Info("snapshot published", "version", snapshot.Version, "bytes", len(snapshot.Body))
 	return nil
 }
 
 // current returns the latest snapshot, and a channel closed when it is replaced.
-func (s *Server) current() (*syncpb.Snapshot, <-chan struct{}) {
+func (s *Server) current() (*publication, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.latest, s.changed
@@ -141,7 +155,7 @@ func (s *Server) current() (*syncpb.Snapshot, <-chan struct{}) {
 
 // Connect serves one data plane.
 func (s *Server) Connect(stream stream) error {
-	node, err := s.identify(stream.Context())
+	identity, err := s.identify(stream.Context())
 	if err != nil {
 		return err
 	}
@@ -153,7 +167,14 @@ func (s *Server) Connect(stream stream) error {
 	if hello == nil {
 		return status.Error(codes.InvalidArgument, "the first message must be hello")
 	}
-	logger := s.logger.With("data_plane", node.Name)
+	node, err := identity.join(hello)
+	if err != nil {
+		return err
+	}
+	if err := s.register(stream.Context(), node.Cluster); err != nil {
+		return err
+	}
+	logger := s.Logger.With("data_plane", node.Name)
 	logger.Info("data plane connected", "agent_version", hello.GetAgentVersion(), "snapshot", hello.GetSnapshotVersion())
 	defer logger.Info("data plane disconnected")
 	// The agent waits for this answer. Without it, one that already has the last
@@ -165,20 +186,32 @@ func (s *Server) Connect(stream stream) error {
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
 	go func() { received <- s.receive(stream, node, logger) }()
-	return s.send(stream, hello.GetSnapshotVersion(), received)
+	return s.send(stream, node.Cluster, hello.GetSnapshotVersion(), received)
+}
+
+// register makes a cluster that nobody declared visible to the administrators.
+func (s *Server) register(ctx context.Context, cluster string) error {
+	if latest, _ := s.current(); cluster == "" || latest != nil && latest.declares(cluster) {
+		return nil
+	}
+	if err := s.Store.RegisterCluster(ctx, cluster); err != nil {
+		s.Logger.Error("cannot register the cluster", "cluster", cluster, "error", err)
+		return status.Error(codes.Unavailable, "the cluster cannot be registered now")
+	}
+	return nil
 }
 
 // send pushes each new snapshot until the data plane leaves. known is the version
 // that the data plane already has.
-func (s *Server) send(stream stream, known uint64, received <-chan error) error {
+func (s *Server) send(stream stream, cluster string, known uint64, received <-chan error) error {
 	for {
-		snapshot, changed := s.current()
-		if snapshot != nil && snapshot.GetVersion() != known {
-			message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}
+		latest, changed := s.current()
+		if latest != nil && latest.version() != known {
+			message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: latest.of(cluster)}}
 			if err := stream.Send(message); err != nil {
 				return err
 			}
-			known = snapshot.GetVersion()
+			known = latest.version()
 		}
 		select {
 		case err := <-received:
@@ -192,7 +225,7 @@ func (s *Server) send(stream stream, known uint64, received <-chan error) error 
 func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logger) error {
 	ctx := stream.Context()
 	for {
-		if err := s.store.SaveDataPlane(ctx, node); err != nil && ctx.Err() == nil {
+		if err := s.Store.SaveDataPlane(ctx, node); err != nil && ctx.Err() == nil {
 			logger.Error("cannot record the state of the data plane", "error", err)
 		}
 		message, err := stream.Recv()

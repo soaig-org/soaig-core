@@ -192,8 +192,13 @@ type Hello struct {
 	AgentVersion string                 `protobuf:"bytes,1,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
 	// Version already on disk, 0 when there is none.
 	SnapshotVersion uint64 `protobuf:"varint,2,opt,name=snapshot_version,json=snapshotVersion,proto3" json:"snapshot_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Cluster that the project gave to the gateway, if any. It is only a claim:
+	// the identity of the connection must prove it.
+	Cluster string `protobuf:"bytes,3,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// Drawn at random by the agent, to tell the gateways of a cluster apart.
+	InstanceId    string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -238,6 +243,20 @@ func (x *Hello) GetSnapshotVersion() uint64 {
 		return x.SnapshotVersion
 	}
 	return 0
+}
+
+func (x *Hello) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *Hello) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
 }
 
 // A complete configuration.
@@ -431,10 +450,13 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\amessage\"R\n" +
 	"\x0eControlMessage\x125\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x17.soaig.sync.v1.SnapshotH\x00R\bsnapshotB\t\n" +
-	"\amessage\"W\n" +
+	"\amessage\"\x92\x01\n" +
 	"\x05Hello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12)\n" +
-	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\"V\n" +
+	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x18\n" +
+	"\acluster\x18\x03 \x01(\tR\acluster\x12\x1f\n" +
+	"\vinstance_id\x18\x04 \x01(\tR\n" +
+	"instanceId\"V\n" +
 	"\bSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body\x12\x1c\n" +

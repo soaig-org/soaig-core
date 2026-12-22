@@ -265,7 +265,7 @@ func TestPlugins(t *testing.T) {
 // fakeStore has a fixed fleet, and fails on demand.
 type fakeStore struct {
 	adminapi.Store
-	nodesError, snapshotError, listError error
+	nodesError, snapshotError, listError, clustersError error
 }
 
 var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -278,6 +278,8 @@ func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
 		{Name: "gone", SnapshotVersion: 5, Status: status, LastSeenAt: now.Add(-time.Minute)},
 	}, f.nodesError
 }
+
+func (f fakeStore) Clusters(context.Context) ([]store.Cluster, error) { return nil, f.clustersError }
 
 func (f fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	return store.Snapshot{Version: 5}, f.snapshotError
@@ -311,7 +313,7 @@ func TestDataPlanes(t *testing.T) {
 		}
 	}
 	broken := errors.New("broken")
-	for _, s := range []fakeStore{{nodesError: broken}, {snapshotError: broken}} {
+	for _, s := range []fakeStore{{nodesError: broken}, {snapshotError: broken}, {clustersError: broken}} {
 		client{t: t, handler: handler(t, s, clock)}.do("GET", "/v1/data-planes", "", http.StatusInternalServerError)
 	}
 	c = client{t: t, handler: handler(t, fakeStore{snapshotError: broken, listError: broken}, clock)}

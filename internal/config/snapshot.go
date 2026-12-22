@@ -1,6 +1,10 @@
 package config
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+)
 
 // SnapshotFormat is the version of the document read by the gateway. It must
 // match FORMAT in dataplane/soaig/snapshot.lua.
@@ -21,6 +25,50 @@ type Snapshot struct {
 	Consumers     map[string]SnapshotConsumer            `json:"consumers"`
 	Credentials   map[string]map[string]SnapshotIdentity `json:"credentials"`
 	GlobalPlugins []SnapshotPlugin                       `json:"global_plugins"`
+	// Clusters tells the control plane what each cluster may receive. Restrict
+	// removes it.
+	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
+}
+
+// SnapshotCluster is a group of gateways that serve some workspaces.
+type SnapshotCluster struct {
+	Workspaces []string `json:"workspaces"`
+	// ServiceAccounts are the Kubernetes accounts of its pods, as "namespace:name".
+	ServiceAccounts []string `json:"service_accounts,omitempty"`
+}
+
+// Restrict returns what a cluster may receive: the content of its workspaces and
+// nothing else. A cluster that nobody declared receives an empty configuration.
+func (s *Snapshot) Restrict(cluster string) *Snapshot {
+	workspaces := s.Clusters[cluster].Workspaces
+	foreign := func(workspace string) bool { return !slices.Contains(workspaces, workspace) }
+	restricted := &Snapshot{
+		Format:        s.Format,
+		Version:       s.Version,
+		Services:      slices.DeleteFunc(slices.Clone(s.Services), func(v SnapshotService) bool { return foreign(v.Workspace) }),
+		Upstreams:     map[string]UpstreamSpec{},
+		Routes:        slices.DeleteFunc(slices.Clone(s.Routes), func(v SnapshotRoute) bool { return foreign(v.Workspace) }),
+		Consumers:     maps.Clone(s.Consumers),
+		Credentials:   map[string]map[string]SnapshotIdentity{},
+		GlobalPlugins: s.GlobalPlugins,
+	}
+	for _, service := range restricted.Services {
+		if upstream, used := s.Upstreams[service.Upstream]; used {
+			restricted.Upstreams[service.Upstream] = upstream
+		}
+	}
+	maps.DeleteFunc(restricted.Consumers, func(_ string, v SnapshotConsumer) bool { return foreign(v.Workspace) })
+	for plugin, credentials := range s.Credentials {
+		restricted.Credentials[plugin] = maps.Clone(credentials)
+		maps.DeleteFunc(restricted.Credentials[plugin], func(_ string, v SnapshotIdentity) bool {
+			_, found := restricted.Consumers[v.Consumer]
+			return !found
+		})
+	}
+	if foreign(DefaultWorkspace) {
+		restricted.GlobalPlugins = []SnapshotPlugin{}
+	}
+	return restricted
 }
 
 // SnapshotService is a service in a snapshot. Upstream is an identifier.

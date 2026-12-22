@@ -32,7 +32,10 @@ func (a *agent) apply(ctx context.Context, s *syncpb.Snapshot) error {
 		}
 		return errors.Join(err, writeAtomic(a.Snapshot, previous))
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return a.instance.settle(filepath.Dir(a.Snapshot), a.Cluster)
 }
 
 // writeAtomic never leaves a partial file, even after a power loss.

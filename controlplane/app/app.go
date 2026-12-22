@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ const (
 type dependencies struct {
 	catalog *config.Catalog
 	tls     *tls.Config
+	signer  ed25519.PrivateKey
 	pods    syncserver.PodVerifier
 	store   *store.Store
 }
@@ -54,7 +56,9 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	admin := newAdminServer(c, deps, logger)
-	configSync := syncserver.New(deps.store, deps.pods, logger)
+	configSync := syncserver.New(syncserver.Options{
+		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts, Logger: logger,
+	})
 	rpc := newSyncServer(deps.tls, configSync)
 
 	// The first server that fails stops the others.
@@ -107,7 +111,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &dependencies{catalog: catalog, tls: tlsConfig, pods: pods, store: db}, nil
+	return &dependencies{catalog: catalog, tls: tlsConfig, signer: signer, pods: pods, store: db}, nil
 }
 
 // podVerifier returns nil when every data plane needs a certificate.
@@ -119,7 +123,7 @@ func podVerifier(c Config) (syncserver.PodVerifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &kubernetes.PodVerifier{Client: client, Audience: tokenAudience, ServiceAccounts: c.ServiceAccounts}, nil
+	return &kubernetes.PodVerifier{Client: client, Audience: tokenAudience}, nil
 }
 
 func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error) {

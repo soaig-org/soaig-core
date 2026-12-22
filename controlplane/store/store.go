@@ -33,6 +33,7 @@ var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("already exists")
 	ErrNotEmpty = errors.New("the workspace is not empty")
+	ErrInUse    = errors.New("the cluster still has gateways")
 )
 
 // Store gives access to the database.

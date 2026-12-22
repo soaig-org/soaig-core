@@ -61,7 +61,9 @@ func toAPIError(err error) *apiError {
 	case errors.Is(err, store.ErrConflict):
 		return &apiError{http.StatusConflict, "already_exists", "An object with this name already exists."}
 	case errors.Is(err, store.ErrNotEmpty):
-		return &apiError{http.StatusConflict, "not_empty", "Delete the content of the workspace first."}
+		return &apiError{http.StatusConflict, "not_empty", "The workspace has content, or a cluster serves it."}
+	case errors.Is(err, store.ErrInUse):
+		return &apiError{http.StatusConflict, "in_use", "Gateways of this cluster reported in the last hour. Stop them first."}
 	default:
 		return nil
 	}
