@@ -21,24 +21,35 @@ type Caller struct {
 	ExpiresAt time.Time
 	// Session tells a session from a named token.
 	Session bool
+	// External is true when the identity provider vouches for the user.
+	External bool
 }
 
 // Authenticate finds the user of a session or a token that has not expired.
 func (s *Store) Authenticate(ctx context.Context, hash string) (Caller, error) {
 	var c Caller
-	err := s.pool.QueryRow(ctx, `SELECT users.name, administrator, roles, expires_at, tokens.name IS NULL
+	err := s.pool.QueryRow(ctx, `SELECT users.name, administrator, roles, expires_at, tokens.name IS NULL, subject IS NOT NULL
 		FROM tokens JOIN users ON users.name = user_name WHERE hash = $1 AND expires_at > now()`, hash).
-		Scan(&c.Name, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session)
+		Scan(&c.Name, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External)
 	return one(c, err)
 }
 
 // OpenSession starts a session, and forgets what has expired.
 func (s *Store) OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error {
+	return openSession(ctx, s.pool, user, hash, expiresAt)
+}
+
+// batcher is a pool or a transaction.
+type batcher interface {
+	SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults
+}
+
+func openSession(ctx context.Context, b batcher, user, hash string, expiresAt time.Time) error {
 	batch := &pgx.Batch{}
 	batch.Queue("DELETE FROM tokens WHERE expires_at <= now()")
 	batch.Queue("UPDATE users SET last_seen_at = now() WHERE name = $1", user)
 	batch.Queue("INSERT INTO tokens (hash, user_name, expires_at) VALUES ($1, $2, $3)", hash, user, expiresAt)
-	return s.pool.SendBatch(ctx, batch).Close()
+	return b.SendBatch(ctx, batch).Close()
 }
 
 // CloseSession ends a session.

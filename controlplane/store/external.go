@@ -1,0 +1,127 @@
+package store
+
+import (
+	"context"
+	"maps"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/soaig-org/soaig-core/internal/config"
+)
+
+// ExternalUser is a person that the OpenID Connect provider recognized.
+type ExternalUser struct {
+	// Subject identifies the person for ever. Name is only the one of the first
+	// sign in.
+	Subject, Name string
+	Groups        []string
+}
+
+// SignInCode is what a person exchanges for a session, once.
+type SignInCode struct {
+	Hash, Challenge string
+	ExpiresAt       time.Time
+}
+
+// AcceptExternalUser saves a person with the rights of their groups, and the code
+// that opens their session. It returns ErrNoRole when the groups give no right,
+// and ErrConflict when another user has the name.
+func (s *Store) AcceptExternalUser(ctx context.Context, person ExternalUser, code SignInCode) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A group that changes now waits, then closes this session.
+		groups, err := queryGroups(ctx, tx, selectGroups+" WHERE name = ANY($1) FOR SHARE", person.Groups)
+		if err != nil {
+			return err
+		}
+		rights := sum(groups)
+		if !rights.Administrator && len(rights.Roles) == 0 {
+			return ErrNoRole
+		}
+		name, err := saveExternalUser(ctx, tx, person, rights)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM sign_in_codes WHERE expires_at <= now()"); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO sign_in_codes (hash, user_name, challenge, expires_at) VALUES ($1, $2, $3, $4)",
+			code.Hash, name, code.Challenge, code.ExpiresAt)
+		return err
+	})
+	if sqlState(err) == uniqueViolation {
+		return ErrConflict
+	}
+	return err
+}
+
+// saveExternalUser records in the audit log what changed. It returns the name of
+// the user, which stays the first one when the provider changes it.
+func saveExternalUser(ctx context.Context, tx pgx.Tx, person ExternalUser, rights Rights) (string, error) {
+	rows, err := tx.Query(ctx, "SELECT "+userColumns+" FROM users WHERE subject = $1 FOR UPDATE", person.Subject)
+	if err != nil {
+		return "", err
+	}
+	found, err := pgx.CollectRows(rows, scanUser)
+	if err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		_, err := tx.Exec(ctx, "INSERT INTO users (name, password_hash, administrator, roles, subject) VALUES ($1, '', $2, $3, $4)",
+			person.Name, rights.Administrator, rights.Roles, person.Subject)
+		if err != nil {
+			return "", err
+		}
+		return person.Name, record(WithAuthor(ctx, person.Name), tx, AuditEntry{
+			Action: config.ActionCreate, Kind: kindUser, Name: person.Name, After: describe(rights, false),
+		})
+	}
+	user := found[0]
+	if user.Administrator == rights.Administrator && maps.Equal(user.Roles, rights.Roles) {
+		return user.Name, nil
+	}
+	_, err = tx.Exec(ctx, "UPDATE users SET administrator = $2, roles = $3, updated_at = now() WHERE name = $1",
+		user.Name, rights.Administrator, rights.Roles)
+	if err != nil {
+		return "", err
+	}
+	return user.Name, record(WithAuthor(ctx, user.Name), tx, AuditEntry{
+		Action: config.ActionUpdate, Kind: kindUser, Name: user.Name,
+		Before: describe(user.Rights, false), After: describe(rights, false),
+	})
+}
+
+// RedeemCode exchanges a code for a session.
+func (s *Store) RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var user string
+		err := tx.QueryRow(ctx, `DELETE FROM sign_in_codes WHERE hash = $1 AND challenge = $2 AND expires_at > now()
+			RETURNING user_name`, hash, challenge).Scan(&user)
+		if _, err = one(user, err); err != nil {
+			return err
+		}
+		return openSession(ctx, tx, user, sessionHash, expiresAt)
+	})
+}
+
+// sum adds the rights of several groups: the strongest role wins.
+func sum(groups []Group) Rights {
+	total := Rights{Roles: map[string]Role{}}
+	workspaces := map[string]bool{}
+	for _, group := range groups {
+		total.Administrator = total.Administrator || group.Administrator
+		for workspace := range group.Roles {
+			workspaces[workspace] = true
+		}
+	}
+	for workspace := range workspaces {
+		for _, group := range groups {
+			// A role in a workspace hides the one of "*" within a group only.
+			role := Rights{Roles: group.Roles}.In(workspace)
+			if role == RoleEditor || total.Roles[workspace] == "" && role != "" {
+				total.Roles[workspace] = role
+			}
+		}
+	}
+	return total
+}

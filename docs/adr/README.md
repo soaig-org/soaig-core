@@ -13,3 +13,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0007](0007-pods-identified-by-kubernetes.md) | Let Kubernetes identify the gateways that run in it |
 | [0008](0008-users-and-roles.md) | Give people an account, a role by workspace, and keep a trace |
 | [0009](0009-clusters.md) | Group gateways in clusters that serve some workspaces |
+| [0010](0010-openid-connect.md) | Sign people in with an OpenID Connect provider |

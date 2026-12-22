@@ -102,21 +102,14 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
-		Password      *string               `json:"password"`
-		Administrator *bool                 `json:"administrator"`
-		Roles         map[string]store.Role `json:"roles"`
+		Password *string `json:"password"`
+		rightsDocument
 	}
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	// A missing right must not be read as a right to remove.
-	if body.Administrator == nil {
-		return invalidField("administrator", "is required")
-	}
-	if body.Roles == nil {
-		return invalidField("roles", "is required")
-	}
-	if err := s.checkRoles(r.Context(), body.Roles); err != nil {
+	rights, err := s.checkRights(r.Context(), body.rightsDocument)
+	if err != nil {
 		return err
 	}
 	var hash string
@@ -126,7 +119,6 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		hash = password.Hash(*body.Password)
 	}
-	rights := store.Rights{Administrator: *body.Administrator, Roles: body.Roles}
 	updated, err := s.Store.UpdateUser(r.Context(), r.PathValue("name"), rights, hash)
 	if err != nil {
 		return err

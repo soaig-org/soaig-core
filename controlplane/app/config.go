@@ -29,6 +29,8 @@ type Config struct {
 	AccountDir    string
 	// Addresses limits who may reach the Admin API.
 	Addresses adminapi.Addresses
+	// OIDC is nil when people only sign in with a password.
+	OIDC *OIDCConfig
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -61,6 +63,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		return c, err
 	}
 	if c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv); err != nil {
+		return c, err
+	}
+	if c.OIDC, err = oidcFromEnv(getenv, or); err != nil {
 		return c, err
 	}
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))

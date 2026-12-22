@@ -50,6 +50,13 @@ type Store interface {
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
 	DeleteUser(ctx context.Context, name string) error
 
+	AcceptExternalUser(context.Context, store.ExternalUser, store.SignInCode) error
+	RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) error
+	Groups(context.Context) ([]store.Group, error)
+	Group(ctx context.Context, name string) (store.Group, error)
+	PutGroup(ctx context.Context, name string, rights store.Rights) (store.Group, error)
+	DeleteGroup(ctx context.Context, name string) error
+
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
 }
 
@@ -64,8 +71,10 @@ type Options struct {
 	Schemas fs.FS
 	// Addresses limits who may reach all of the above.
 	Addresses Addresses
-	Logger    *slog.Logger
-	Now       func() time.Time
+	// SingleSignOn is nil when people only sign in with a password.
+	SingleSignOn *SingleSignOn
+	Logger       *slog.Logger
+	Now          func() time.Time
 }
 
 type server struct {
@@ -85,16 +94,20 @@ func (s *server) routes() []route {
 	return []route{
 		{"DELETE /v1/session", signedIn, s.closeSession},
 		{"GET /v1/me", signedIn, s.getMe},
-		{"PUT /v1/me/password", user, s.changePassword},
-		{"GET /v1/me/tokens", user, s.listTokens},
-		{"POST /v1/me/tokens", user, s.createToken},
-		{"DELETE /v1/me/tokens/{name}", user, s.deleteToken},
+		{"PUT /v1/me/password", localUser, s.changePassword},
+		{"GET /v1/me/tokens", localUser, s.listTokens},
+		{"POST /v1/me/tokens", localUser, s.createToken},
+		{"DELETE /v1/me/tokens/{name}", localUser, s.deleteToken},
 
 		{"GET /v1/users", administrator, s.listUsers},
 		{"POST /v1/users", administrator, s.createUser},
 		{"GET /v1/users/{name}", administrator, s.getUser},
 		{"PUT /v1/users/{name}", administrator, s.updateUser},
 		{"DELETE /v1/users/{name}", administrator, s.deleteUser},
+		{"GET /v1/groups", administrator, s.listGroups},
+		{"GET /v1/groups/{name}", administrator, s.getGroup},
+		{"PUT /v1/groups/{name}", administrator, s.putGroup},
+		{"DELETE /v1/groups/{name}", administrator, s.deleteGroup},
 
 		// These only show what the caller may read.
 		{"GET /v1/clusters", signedIn, s.listClusters},
@@ -143,6 +156,9 @@ func New(options Options) http.Handler {
 	})
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
 	root.Handle("POST /v1/session", s.handler(s.openSession))
+	root.Handle("GET /v1/session/methods", s.handler(s.listMethods))
+	root.Handle("GET /v1/session/oidc", s.handler(s.beginSignIn))
+	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))
 	root.Handle("/v1/", s.authenticate(api))
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		replyError(w, notFound("There is nothing here."))

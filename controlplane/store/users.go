@@ -43,16 +43,19 @@ func (r Rights) In(workspace string) Role {
 type User struct {
 	Name string `json:"name"`
 	Rights
+	// External is true when the identity provider vouches for the user, who then
+	// has no password, and the rights of their groups.
+	External   bool       `json:"external"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 }
 
-const userColumns = "name, administrator, roles, created_at, updated_at, last_seen_at"
+const userColumns = "name, administrator, roles, created_at, updated_at, last_seen_at, subject IS NOT NULL"
 
 func scanUser(row pgx.CollectableRow) (User, error) {
 	var u User
-	err := row.Scan(&u.Name, &u.Administrator, &u.Roles, &u.CreatedAt, &u.UpdatedAt, &u.LastSeenAt)
+	err := row.Scan(&u.Name, &u.Administrator, &u.Roles, &u.CreatedAt, &u.UpdatedAt, &u.LastSeenAt, &u.External)
 	return u, err
 }
 
@@ -110,6 +113,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, rights Rights, pass
 		before, err := lockUser(ctx, tx, name)
 		if err != nil {
 			return err
+		}
+		if before.External {
+			return ErrExternal
 		}
 		rows, err := tx.Query(ctx, `UPDATE users SET administrator = $2, roles = COALESCE($3::jsonb, '{}'), updated_at = now()
 			WHERE name = $1 RETURNING `+userColumns, name, rights.Administrator, rights.Roles)

@@ -34,6 +34,8 @@ var (
 	ErrConflict = errors.New("already exists")
 	ErrNotEmpty = errors.New("the workspace is not empty")
 	ErrInUse    = errors.New("the cluster still has gateways")
+	ErrExternal = errors.New("the identity provider manages this user")
+	ErrNoRole   = errors.New("no group of this person has a role")
 )
 
 // Store gives access to the database.

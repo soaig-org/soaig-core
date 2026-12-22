@@ -44,14 +44,21 @@ func handler(t *testing.T, s adminapi.Store, now func() time.Time) http.Handler 
 
 func newHandler(t *testing.T, s adminapi.Store, now func() time.Time, addresses adminapi.Addresses) http.Handler {
 	t.Helper()
+	return handlerWith(t, s, func(o *adminapi.Options) { o.Now, o.Addresses = now, addresses })
+}
+
+func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options)) http.Handler {
+	t.Helper()
 	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return adminapi.New(adminapi.Options{
-		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas, Addresses: addresses,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now,
-	})
+	options := adminapi.Options{
+		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	change(&options)
+	return adminapi.New(options)
 }
 
 func newClient(t *testing.T) (client, *store.Store) {

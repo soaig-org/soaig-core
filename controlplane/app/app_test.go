@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -247,6 +248,37 @@ func TestRunRefusesBadSettings(t *testing.T) {
 		change(&config)
 		if err := app.Run(t.Context(), config, logger, nil); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestOIDCFromEnv(t *testing.T) {
+	with := func(changes map[string]string) (app.Config, error) {
+		values := map[string]string{
+			"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_OIDC_ISSUER": "https://id.example.com",
+			"SOAIG_OIDC_CLIENT_ID": "soaig", "SOAIG_OIDC_CLIENT_SECRET": "x", "SOAIG_PUBLIC_URL": "https://soaig.example.com/",
+		}
+		maps.Copy(values, changes)
+		return app.ConfigFromEnv(environment(values))
+	}
+	c, err := with(nil)
+	want := app.OIDCConfig{
+		Issuer: "https://id.example.com", ClientID: "soaig", ClientSecret: "x", Name: "SSO", GroupsClaim: "groups", PublicURL: "https://soaig.example.com",
+	}
+	if err != nil || c.OIDC == nil || *c.OIDC != want {
+		t.Errorf("%+v, %v", c.OIDC, err)
+	}
+	if _, err := with(map[string]string{"SOAIG_PUBLIC_URL": "http://localhost:8001"}); err != nil {
+		t.Error(err)
+	}
+	if c, err := with(map[string]string{"SOAIG_OIDC_ISSUER": ""}); err != nil || c.OIDC != nil {
+		t.Errorf("%+v, %v", c.OIDC, err)
+	}
+	for name, value := range map[string]string{
+		"SOAIG_OIDC_CLIENT_ID": "", "SOAIG_OIDC_CLIENT_SECRET": "", "SOAIG_PUBLIC_URL": "", "SOAIG_OIDC_ISSUER": "http://id.example.com",
+	} {
+		if _, err := with(map[string]string{name: value}); err == nil {
+			t.Errorf("%s=%q is accepted", name, value)
 		}
 	}
 }
