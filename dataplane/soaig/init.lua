@@ -8,6 +8,7 @@ local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
 local queue = require "soaig.queue"
 local random_bytes = require("resty.random").bytes
+local secrets = require "soaig.secrets"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
 local uri = require "soaig.uri"
@@ -29,6 +30,8 @@ local soaig = {
   http = { request = http.request, post = http.post },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
+  secrets = {},
+  llm = {},
 }
 
 local function context()
@@ -177,14 +180,16 @@ function soaig.request.body_size()
   return size
 end
 
---- First bytes of the body, and whether there are more. For the access phase: it
--- waits for the whole body, as nginx does before it calls the upstream. Returns
--- nil when there is no body, or when the gateway will refuse it for its size.
+--- First bytes of the body, and whether there are more. Without a limit, all of
+-- it. For the access phase: it waits for the whole body, as nginx does before it
+-- calls the upstream. Returns nil when there is no body, or when the gateway will
+-- refuse it for its size.
 function soaig.request.body(limit)
   local size = soaig.request.body_size()
   if not size or size == 0 or size > context().max_body_size then
     return nil
   end
+  limit = limit or size
   ngx.req.read_body()
   local body = ngx.req.get_body_data()
   if not body then
@@ -199,12 +204,41 @@ function soaig.request.body(limit)
   return body:sub(1, limit), #body > limit
 end
 
+--- Replaces the body sent to the upstream. Only after soaig.request.body().
+function soaig.request.set_body(body)
+  ngx.req.set_body_data(body)
+end
+
+--- Stops telling the upstream who the client is: no address and no consumer. For
+-- the services of third parties.
+function soaig.request.hide_client()
+  ngx.var.soaig_hide_client = "1"
+end
+
 --- Encodes the bytes that a URI cannot hold: they may not be valid text, and
 -- the logs that hold them would be refused.
 local function printable(path)
   return path and (path:gsub("[\128-\255]", function(c)
     return ("%%%02X"):format(c:byte())
   end))
+end
+
+--- What a model consumed, under the names of the logs.
+local function consumption(call)
+  if not call or not call.operation then
+    return nil
+  end
+  local usage = call.usage or {}
+  return {
+    operation = call.operation,
+    format = call.format,
+    model = call.model,
+    first_chunk = call.first_chunk,
+    input_tokens = usage.input,
+    cached_input_tokens = usage.cached_input,
+    cache_write_tokens = usage.cache_write,
+    output_tokens = usage.output,
+  }
 end
 
 --- What happened to the request, for the log phase. It holds no header and no
@@ -231,6 +265,7 @@ function soaig.request.summary()
     -- The last ones, when the request was tried on several targets.
     upstream = (var.upstream_addr or ""):match("([^%s,]+)$"),
     upstream_duration = tonumber((var.upstream_response_time or ""):match("([%d.]+)$")),
+    llm = consumption(ctx.llm),
   }
 end
 
@@ -268,9 +303,9 @@ function soaig.response.set_chunk(text)
   ngx.arg[1] = text
 end
 
---- True for the last part of the body, which may be empty.
+--- True for the last part, which is often empty.
 function soaig.response.last_chunk()
-  return ngx.arg[2]
+  return ngx.arg[2] == true
 end
 
 function soaig.response.status()
@@ -378,6 +413,48 @@ end
 function soaig.credentials.find(kind, identifier)
   local credentials = context().snapshot.credentials[kind]
   return credentials and credentials[identifier]
+end
+
+--- Value of a secret of the workspace, see soaig.secrets. Read it for each
+-- request: it may change. Returns nil when the gateway does not have it.
+function soaig.secrets.get(name)
+  return secrets.get(context().route.workspace, name)
+end
+
+-- models --------------------------------------------------------------------
+
+--- Tells the other plugins what the request asks a model. `call` holds:
+--   operation    "chat", "responses", "messages" or "embeddings", or nil when the
+--                request consumes no token
+--   format       format of the provider, "openai" or "anthropic"
+--   model        name of the model, as the provider knows it
+--   request      document sent by the client, to be read only
+--   usage        once known: input (all of it), cached_input and cache_write (parts
+--                of input) and output, in tokens
+--   complete     true when `usage` is final
+--   events       events received so far, when the answer is a stream
+--   first_chunk  seconds before the first part of a stream
+function soaig.llm.start(call)
+  context().llm = call
+end
+
+--- What the request asks a model, or nil when no plugin called soaig.llm.start.
+function soaig.llm.call()
+  return context().llm
+end
+
+local ERROR_TYPES = {
+  [400] = "invalid_request_error", [403] = "permission_error", [404] = "not_found_error",
+  [413] = "request_too_large", [429] = "rate_limit_error",
+}
+
+--- Ends the request with an error that the clients of OpenAI and of Anthropic both
+-- understand. They would send it again by themselves, which is of no use here.
+function soaig.llm.refuse(status, code, message, headers)
+  headers = headers or {}
+  headers["X-Should-Retry"] = "false"
+  local kind = ERROR_TYPES[status] or "api_error"
+  return soaig.response.exit(status, { type = "error", error = { type = kind, code = code, message = message } }, headers)
 end
 
 -- crypto --------------------------------------------------------------------

@@ -29,6 +29,7 @@ describe("opentelemetry", function()
       headers = { traceparent = traceparent }, status = options.status, path = "/a",
       var = { request_time = "0.25", upstream_response_time = "0.125" }, start_time = 1700000000.5,
     })
+    request.ctx.soaig.llm = options.llm
     if options.unrouted then
       request.ctx.soaig.route = nil
     else
@@ -82,5 +83,26 @@ describe("opentelemetry", function()
   it("records requests that match no route", function()
     local span = call(nil, { unrouted = true, status = 404 })
     assert.equal("GET", span.name)
+  end)
+
+  it("describes a call to a model", function()
+    local function names(llm)
+      local found = {}
+      for _, item in ipairs(call(nil, { llm = llm }).attributes) do
+        found[item.key] = item.value.stringValue or item.value.intValue
+      end
+      return found
+    end
+    local found = names({
+      operation = "messages", format = "anthropic", model = "m",
+      usage = { input = 10, cached_input = 4, cache_write = 1, output = 3 },
+    })
+    assert.equal("chat", found["gen_ai.operation.name"])
+    assert.equal("anthropic", found["gen_ai.provider.name"])
+    assert.equal("m", found["gen_ai.request.model"])
+    assert.equal("10", found["gen_ai.usage.input_tokens"])
+    assert.equal("4", found["gen_ai.usage.cache_read.input_tokens"])
+    assert.equal("3", found["gen_ai.usage.output_tokens"])
+    assert.equal("embeddings", names({ operation = "embeddings" })["gen_ai.operation.name"])
   end)
 end)

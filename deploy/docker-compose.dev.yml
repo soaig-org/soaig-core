@@ -23,6 +23,7 @@ services:
       SOAIG_TLS_CERTIFICATE: /etc/soaig/tls/tls.crt
       SOAIG_TLS_KEY: /etc/soaig/tls/tls.key
       SOAIG_CERTIFICATES_DIR: /etc/soaig/certificates
+      SOAIG_SECRETS_DIR: /etc/soaig/secrets
       SOAIG_REDIS_URL: redis://valkey:6379
       SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
     volumes:
@@ -30,6 +31,7 @@ services:
       - ../plugins:/opt/soaig/plugins:ro
       - ./dev/tls/gateway-1:/etc/soaig/tls:ro
       - ./dev/certificates:/etc/soaig/certificates:ro
+      - ./dev/secrets:/etc/soaig/secrets:ro
       - ./dev/state:/var/lib/soaig
     tmpfs: [/tmp]
 
@@ -146,8 +148,9 @@ services:
       SOAIG_HTTPS_ADDRESS: gateway:8443
       SOAIG_REDIS_ADDRESS: valkey:6379
       SOAIG_CERTIFICATES_DIR: /certificates
+      SOAIG_SECRETS_DIR: /secrets
       GOFLAGS: -buildvcs=false
-    volumes: ["..:/src:ro", "./dev/certificates:/certificates", "go-cache:/root/.cache/go-build"]
+    volumes: ["..:/src:ro", "./dev/certificates:/certificates", "./dev/secrets:/secrets", "go-cache:/root/.cache/go-build"]
 
 volumes:
   postgres:

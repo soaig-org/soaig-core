@@ -1,7 +1,6 @@
 --- Certificates by host name, read from a folder of the gateway.
 -- Each subfolder holds tls.crt and tls.key, as Kubernetes mounts them. The names
 -- come from the certificate itself. Changes are picked up without a restart.
-local ffi = require "ffi"
 local file = require "soaig.file"
 local ssl = require "ngx.ssl"
 local pkey = require "resty.openssl.pkey"
@@ -11,28 +10,10 @@ local _M = {}
 
 local SCAN_SECONDS = 10
 
-ffi.cdef [[
-typedef struct { size_t count; char **paths; char reserved[128]; } soaig_glob_t;
-int glob(const char *pattern, int flags, void *on_error, soaig_glob_t *result);
-void globfree(soaig_glob_t *result);
-]]
-
 -- By folder: { source, chain, key, names }.
 local loaded = {}
 -- By host name, with wildcards written "*.example.com".
 local by_name = {}
-
-local function folders(root)
-  local result = ffi.new("soaig_glob_t")
-  local found = {}
-  if ffi.C.glob(root .. "/*/tls.crt", 0, nil, result) == 0 then
-    for i = 0, tonumber(result.count) - 1 do
-      found[#found + 1] = ffi.string(result.paths[i]):match("^(.*)/tls%.crt$")
-    end
-  end
-  ffi.C.globfree(result)
-  return found
-end
 
 local function names_of(certificate)
   local names = {}
@@ -113,7 +94,8 @@ end
 --- Reads the folder again. A broken certificate never replaces a good one.
 function _M.scan(root)
   local seen, names = {}, {}
-  for _, folder in ipairs(folders(root)) do
+  for _, path in ipairs(file.glob(root .. "/*/tls.crt")) do
+    local folder = path:match("^(.*)/tls%.crt$")
     local entry = load_folder(folder, loaded[folder])
     seen[folder] = entry
     for _, name in ipairs(entry and entry.names or {}) do

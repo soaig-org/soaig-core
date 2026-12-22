@@ -77,6 +77,55 @@ describe("soaig SDK", function()
     os.remove(empty)
   end)
 
+  it("reads and replaces the whole body", function()
+    helpers.context({ var = { http_content_length = "4" }, body = "abcd" })
+    assert.equal("abcd", soaig.request.body())
+    soaig.request.set_body("other")
+    assert.equal("other", ngx.req.get_body_data())
+  end)
+
+  it("hides the client from the upstream", function()
+    local request = helpers.context()
+    soaig.request.hide_client()
+    assert.equal("1", request.var.soaig_hide_client)
+  end)
+
+  it("reads the secrets of the workspace of the route", function()
+    local secrets = require "soaig.secrets"
+    helpers.context()
+    stub(secrets, "get", function(workspace, name) return workspace .. "/" .. name end)
+    assert.equal("default/openai", soaig.secrets.get("openai"))
+    secrets.get:revert()
+  end)
+
+  it("tells what the request asks a model", function()
+    helpers.context()
+    assert.is_nil(soaig.llm.call())
+    soaig.llm.start({ operation = "chat", format = "openai", model = "m" })
+    assert.equal("m", soaig.llm.call().model)
+    assert.same({ operation = "chat", format = "openai", model = "m" }, soaig.request.summary().llm)
+    soaig.llm.call().usage = { input = 5, cached_input = 2, cache_write = 1, output = 3 }
+    assert.same({
+      operation = "chat", format = "openai", model = "m",
+      input_tokens = 5, cached_input_tokens = 2, cache_write_tokens = 1, output_tokens = 3,
+    }, soaig.request.summary().llm)
+    soaig.llm.start({})
+    assert.is_nil(soaig.request.summary().llm)
+  end)
+
+  it("refuses a call to a model as the providers do", function()
+    local request = helpers.context()
+    soaig.llm.refuse(429, "too_much", "No.", { ["Retry-After"] = 5 })
+    assert.equal(429, request.exited)
+    assert.equal("false", request.header["X-Should-Retry"])
+    assert.equal(5, request.header["Retry-After"])
+    assert.same({ type = "error", error = { type = "rate_limit_error", code = "too_much", message = "No." } },
+      cjson.decode(request.body()))
+    request = helpers.context()
+    soaig.llm.refuse(503, "none", "No.")
+    assert.equal("api_error", cjson.decode(request.body()).error.type)
+  end)
+
   it("gives the whole message", function()
     local request = helpers.context({ headers = { ["X-A"] = "1" }, args = { b = "2" }, response_headers = { ["X-C"] = "3" } })
     request.arg[1] = "part"
@@ -84,6 +133,11 @@ describe("soaig SDK", function()
     assert.same({ b = "2" }, soaig.request.queries())
     assert.equal("3", soaig.response.headers()["x-c"])
     assert.equal("part", soaig.response.chunk())
+    assert.is_false(soaig.response.last_chunk())
+    soaig.response.set_chunk("other")
+    request.arg[2] = true
+    assert.equal("other", request.arg[1])
+    assert.is_true(soaig.response.last_chunk())
   end)
 
   it("adds response headers", function()

@@ -1,0 +1,8 @@
+name: agent-guard
+version: 0.1.0
+summary: Stops an AI agent that loops, or whose session is too long.
+category: AI
+priority: 770
+phases: [access, log]
+scopes: [service, route, consumer]
+soaig: ">=0.3.0 <1.0.0"

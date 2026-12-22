@@ -1,0 +1,8 @@
+name: llm-proxy
+version: 0.1.0
+summary: Calls an LLM provider with the key of the gateway and counts the tokens.
+category: AI
+priority: 780
+phases: [access, header_filter, body_filter]
+scopes: [service, route, consumer]
+soaig: ">=0.3.0 <1.0.0"

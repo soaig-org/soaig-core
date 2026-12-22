@@ -1,0 +1,162 @@
+//go:build integration
+
+package integration
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// secret gives a random secret to a workspace of the gateway, and returns it.
+func secret(t *testing.T, workspace, name string) string {
+	t.Helper()
+	folder := filepath.Join(os.Getenv("SOAIG_SECRETS_DIR"), workspace)
+	if err := os.MkdirAll(folder, 0o755); err != nil { // #nosec G301 -- the gateway is another user
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(folder) })
+	value := rand.Text()
+	if err := os.WriteFile(filepath.Join(folder, name), []byte(value+"\n"), 0o644); err != nil { // #nosec G306 -- the same
+		t.Fatal(err)
+	}
+	return value
+}
+
+// received finds the request that a false model puts in the text of its answer.
+func received(t *testing.T, answer string) (headers map[string]string, body string) {
+	t.Helper()
+	text := regexp.MustCompile(`"(?:content|text)":("\{(?:[^"\\]|\\.)*")`).FindStringSubmatch(answer)
+	if text == nil {
+		t.Fatalf("no text in %s", answer)
+	}
+	var document string
+	var request struct {
+		Headers map[string]string
+		Body    string
+	}
+	if err := json.Unmarshal([]byte(text[1]), &document); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(document), &request); err != nil {
+		t.Fatal(err)
+	}
+	return request.Headers, request.Body
+}
+
+const models = `
+services: [{name: llm, host: echo, port: 8080, path: /llm/v1}]
+routes:
+  - {name: openai, service: llm, hosts: [HOST], paths: [/openai]}
+  - {name: anthropic, service: llm, hosts: [HOST], paths: [/anthropic]}
+consumers: [{name: ann}, {name: bob}]
+plugins:
+  - {name: key, plugin: key-auth, config: {header_names: [Authorization, X-API-Key]}}
+  - {name: metrics, plugin: prometheus, config: {per_consumer: true}}
+  - {name: openai, plugin: llm-proxy, route: openai, config: {format: openai, secret: provider, aliases: {fast: small-1}}}
+  - {name: anthropic, plugin: llm-proxy, route: anthropic, config: {format: anthropic, secret: provider}}
+  - {name: guard, plugin: agent-guard, service: llm, config: {max_repeats: 2, max_calls: 1}}
+  - name: budget
+    plugin: token-budget
+    service: llm
+    config: {budgets: [{window: month, tokens: 250}], weights: {cached_input: 0.5}, expected_output: 0}
+`
+
+func TestModels(t *testing.T) {
+	providerKey := secret(t, "testmodels", "provider")
+	host := workspace(t, models)
+	keys := map[string]string{}
+	for _, consumer := range []string{"ann", "bob"} {
+		created := manage(t, "POST", "/v1/workspaces/testmodels/keys", `{"name":"`+consumer+`","consumer":"`+consumer+`"}`, 201)
+		keys[consumer] = created["key"].(string)
+	}
+	settle(t)
+	ask := func(consumer, path, body, session string) (*http.Response, string) {
+		return send(t, host, "POST", path, body, map[string]string{"Authorization": "Bearer " + keys[consumer], "X-Session-ID": session})
+	}
+
+	// The gateway reads its secrets again every 10 seconds.
+	deadline := time.Now().Add(20 * time.Second)
+	response, body := ask("ann", "/openai/chat/completions", `{"tools":[],"model":"fast","stream":true}`, "")
+	for response.StatusCode == http.StatusServiceUnavailable && time.Now().Before(deadline) {
+		time.Sleep(250 * time.Millisecond)
+		response, body = ask("ann", "/openai/chat/completions", `{"tools":[],"model":"fast","stream":true}`, "")
+	}
+	headers, sent := received(t, body)
+	if headers["Authorization"] != "Bearer "+providerKey {
+		t.Errorf("the provider received %v", headers)
+	}
+	for _, name := range []string{"X-Forwarded-For", "X-Real-Ip", "X-Consumer-Id", "X-Consumer-Name"} {
+		if value, found := headers[name]; found {
+			t.Errorf("the provider received %s: %s", name, value)
+		}
+	}
+	if want := `{"stream_options":{"include_usage":true},"tools":[],"model":"small-1","stream":true}`; sent != want {
+		t.Errorf("the provider received %s", sent)
+	}
+	if strings.Contains(body, "prompt_tokens") || !strings.HasSuffix(body, "data: [DONE]\n\n") {
+		t.Errorf("the client received %s", body)
+	}
+
+	// Each call counts 60 new tokens, 40 cached ones for half and 10 written: 90.
+	for _, path := range []string{"/anthropic/messages", "/openai/chat/completions"} {
+		if response, body := ask("ann", path, `{"model":"large-1","stream":true}`, ""); response.StatusCode != http.StatusOK {
+			t.Fatalf("%s: got %d %s", path, response.StatusCode, body)
+		} else if headers, _ := received(t, body); path == "/anthropic/messages" && headers["X-Api-Key"] != providerKey {
+			t.Errorf("the provider received %v", headers)
+		}
+	}
+	response, body = ask("ann", "/anthropic/messages", `{"model":"large-1"}`, "")
+	if response.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "token_budget_exceeded") || response.Header.Get("X-Should-Retry") != "false" {
+		t.Errorf("got %d %s", response.StatusCode, body)
+	}
+
+	// The budget of ann is not the one of bob, whose session is short.
+	for _, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		if response, body := ask("bob", "/openai/chat/completions", `{"model":"large-1"}`, "s1"); response.StatusCode != want {
+			t.Errorf("got %d %s, want %d", response.StatusCode, body, want)
+		}
+	}
+	toolCall := `{"role":"assistant","content":[{"type":"tool_use","id":"1","name":"search","input":{"q":"x"}}]}`
+	response, body = ask("bob", "/anthropic/messages", `{"model":"large-1","messages":[`+toolCall+`,`+toolCall+`]}`, "")
+	if response.StatusCode != http.StatusBadRequest || !strings.Contains(body, "agent_loop_detected") {
+		t.Errorf("got %d %s", response.StatusCode, body)
+	}
+	if response, body := send(t, host, "GET", "/openai/files", "", map[string]string{"X-API-Key": keys["bob"]}); response.StatusCode != http.StatusNotFound {
+		t.Errorf("got %d %s", response.StatusCode, body)
+	}
+
+	want := `soaig_llm_tokens_total{workspace="testmodels",service="llm",route="anthropic",consumer="ann",model="large-1",type="cached_input"} 40`
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if _, body := call(t, "GET", status+"/metrics", "", nil); strings.Contains(body, want) {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("missing %s in:\n%s", want, body)
+		}
+	}
+}
+
+// An agent often sends more than the 16 KB that nginx keeps in memory by default.
+func TestLargePrompt(t *testing.T) {
+	host := workspace(t, `
+services: [{name: llm, host: echo, port: 8080, path: /llm/v1}]
+routes: [{name: all, service: llm, hosts: [HOST]}]
+plugins: [{name: llm, plugin: llm-proxy, service: llm, config: {format: openai, aliases: {fast: small-1}}}]
+`)
+	for _, size := range []int{100, 100 << 10, 3 << 20} {
+		text := strings.Repeat("a", size)
+		response, body := send(t, host, "POST", "/chat/completions", `{"messages":["`+text+`"],"model":"fast"}`, nil)
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%d bytes: got %d %.200s", size, response.StatusCode, body)
+		}
+		if _, sent := received(t, body); sent != `{"messages":["`+text+`"],"model":"small-1"}` {
+			t.Errorf("%d bytes: the provider received %.200s", size, sent)
+		}
+	}
+}

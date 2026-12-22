@@ -9,6 +9,8 @@ local metrics = soaig.metrics
 metrics.define("soaig_http_requests_total", "counter", "Requests by route and status.")
 metrics.define("soaig_http_request_duration_seconds", "histogram", "Total time to serve a request.")
 metrics.define("soaig_http_upstream_duration_seconds", "histogram", "Time spent waiting for the upstream.")
+metrics.define("soaig_llm_tokens_total", "counter", "Tokens by model. The cached_input and cache_write are parts of the input.")
+metrics.define("soaig_llm_first_chunk_seconds", "histogram", "Time before the first part of a stream of a model.")
 
 local function labels_of(conf)
   local route = soaig.route.get()
@@ -36,6 +38,24 @@ local function total_time(value)
   return total
 end
 
+local TOKENS = { "input", "cached_input", "cache_write", "output" }
+
+--- Counts what a model consumed, when llm-proxy runs on the route. The name of
+-- the model comes from the client: it is only kept when the provider knew it.
+local function log_model(base)
+  local call = soaig.llm.call()
+  if not call or not call.usage then
+    return
+  end
+  local model = base .. "," .. metrics.labels({ { "model", call.model } })
+  for _, kind in ipairs(TOKENS) do
+    metrics.inc("soaig_llm_tokens_total", model .. ',type="' .. kind .. '"', call.usage[kind])
+  end
+  if call.first_chunk then
+    metrics.observe("soaig_llm_first_chunk_seconds", model, call.first_chunk)
+  end
+end
+
 function _M.log(conf)
   local labels = labels_of(conf)
   local base = metrics.labels(labels)
@@ -45,6 +65,7 @@ function _M.log(conf)
   if upstream then
     metrics.observe("soaig_http_upstream_duration_seconds", base, upstream)
   end
+  log_model(base)
 end
 
 return _M
