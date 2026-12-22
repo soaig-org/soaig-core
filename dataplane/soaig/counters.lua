@@ -15,6 +15,7 @@ local BATCH = 1000
 
 local WAITING = "!waiting"
 local PENDING = "!pending:"
+local LISTED = "!listed:"
 local PREFIX = "soaig:"
 
 local settings
@@ -46,17 +47,22 @@ function _M.get(key)
   return ngx.shared.soaig_counters:get(key) or 0
 end
 
+--- Keeps a change for the next exchange. The mark puts a counter only once on
+-- the list, whatever the sign of the changes.
+local function postpone(dict, key, amount, ttl)
+  dict:incr(PENDING .. key, amount, 0, ttl)
+  if dict:add(LISTED .. key, true, ttl) and not dict:rpush(WAITING, ttl .. " " .. key) then
+    dict:delete(LISTED .. key)
+  end
+end
+
 --- Adds to a counter and returns its value, or nil and a message. `ttl` is in
 -- seconds and applies when the counter is created.
 function _M.add(key, amount, ttl, shared)
   local dict = ngx.shared.soaig_counters
   local value, err = dict:incr(key, amount, 0, ttl)
   if value and shared and settings then
-    local pending = dict:incr(PENDING .. key, amount, 0, ttl)
-    -- The first change since the last exchange puts the counter on the list.
-    if pending == amount and amount > 0 then
-      dict:rpush(WAITING, ttl .. " " .. key)
-    end
+    postpone(dict, key, amount, ttl)
   end
   return value, err
 end
@@ -121,6 +127,8 @@ local function take(dict)
       break
     end
     local ttl, key = item:match("^(%d+) (.*)$")
+    -- In this order, a change made meanwhile puts the counter on the list again.
+    dict:delete(LISTED .. key)
     local amount = dict:get(PENDING .. key)
     if amount then
       dict:incr(PENDING .. key, -amount)
@@ -141,9 +149,7 @@ function _M.sync()
   if not totals then
     -- Count alone in the meantime, and try again with the same changes.
     for _, change in ipairs(changes) do
-      if dict:incr(PENDING .. change.key, change.amount, 0, change.ttl) == change.amount then
-        dict:rpush(WAITING, change.ttl .. " " .. change.key)
-      end
+      postpone(dict, change.key, change.amount, change.ttl)
     end
     return nil, err
   end
