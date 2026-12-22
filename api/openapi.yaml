@@ -78,11 +78,14 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required:
               - name
               properties:
                 name:
                   $ref: '#/components/schemas/Name'
+                hosts:
+                  $ref: '#/components/schemas/WorkspaceHosts'
       responses:
         '201':
           description: The new workspace.
@@ -121,6 +124,45 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Workspaces
+      operationId: putWorkspace
+      summary: Limit the hosts of a workspace
+      description: Only an administrator may do this. Refused when a route already breaks the new limit, in this
+        workspace or in another one, with the list of these routes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - hosts
+              properties:
+                name:
+                  type: string
+                  description: Optional. It must be the one of the URL.
+                hosts:
+                  $ref: '#/components/schemas/WorkspaceHosts'
+      responses:
+        '200':
+          description: The workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
     delete:
       tags:
       - Workspaces
@@ -2541,14 +2583,27 @@ components:
     Time:
       type: string
       format: date-time
+    WorkspaceHosts:
+      description: Exact hosts, or `*.example.com` for all those under it. Each route of the workspace must then name
+        its hosts, among these ones. The other workspaces cannot use them, unless they list them too. An empty
+        list allows no route. Null means no limit.
+      type:
+      - array
+      - 'null'
+      uniqueItems: true
+      items:
+        $ref: schemas/route.json#/properties/hosts/items
     Workspace:
       type: object
       required:
       - name
+      - hosts
       - created_at
       properties:
         name:
           $ref: '#/components/schemas/Name'
+        hosts:
+          $ref: '#/components/schemas/WorkspaceHosts'
         created_at:
           $ref: '#/components/schemas/Time'
     Declaration:

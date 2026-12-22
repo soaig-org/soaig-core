@@ -40,20 +40,54 @@ func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
-		Name string `json:"name"`
+		Name  string   `json:"name"`
+		Hosts []string `json:"hosts"`
 	}
-	content, err := io.ReadAll(r.Body)
-	if err != nil {
+	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if err := json.Unmarshal(content, &body); err != nil || !config.ValidName(body.Name) {
+	if !config.ValidName(body.Name) {
 		return invalidField("name", "is not a valid name")
 	}
-	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name)
+	if err := s.Catalog.ValidateHosts(body.Hosts); err != nil {
+		return err
+	}
+	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Hosts)
 	if err != nil {
 		return err
 	}
 	reply(w, http.StatusCreated, workspace)
+	return nil
+}
+
+func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
+	name := r.PathValue("workspace")
+	var body struct {
+		Name string `json:"name"`
+		// Raw, because a missing list must not be read as the end of the limit.
+		Hosts json.RawMessage `json:"hosts"`
+	}
+	if err := decode(r, &body); err != nil {
+		return err
+	}
+	if body.Name != "" && body.Name != name {
+		return invalidField("name", "does not match the URL")
+	}
+	if body.Hosts == nil {
+		return invalidField("hosts", "is required: a list of hosts, or null for no limit")
+	}
+	var hosts []string
+	if err := json.Unmarshal(body.Hosts, &hosts); err != nil {
+		return invalidField("hosts", "must be a list of hosts, or null for no limit")
+	}
+	if err := s.Catalog.ValidateHosts(hosts); err != nil {
+		return err
+	}
+	workspace, err := s.Store.LimitWorkspace(r.Context(), name, hosts)
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, workspace)
 	return nil
 }
 

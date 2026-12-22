@@ -23,7 +23,7 @@ The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside
 
 1. [`controlplane/adminapi`](../controlplane/adminapi) receives it, and checks in [`access.go`](../controlplane/adminapi/access.go) that the caller may do it. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
 2. [`controlplane/store`](../controlplane/store) opens a transaction, applies the change and records its author in the audit log.
-3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction.
+3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction. So does a route on a host that its workspace may not serve, see [`hosts.go`](../internal/config/hosts.go).
 4. [`controlplane/syncserver`](../controlplane/syncserver) sends the signed snapshot to every gateway.
 5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
 6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.

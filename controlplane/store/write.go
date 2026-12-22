@@ -102,6 +102,9 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err != nil {
 		return nil, err
 	}
+	if err := checkHosts(ctx, tx, entities); err != nil {
+		return nil, err
+	}
 	clusters, err := listClusters(ctx, tx)
 	if err != nil {
 		return nil, err

@@ -20,7 +20,8 @@ type Store interface {
 	Ping(context.Context) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
-	CreateWorkspace(context.Context, string) (store.Workspace, error)
+	CreateWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
+	LimitWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
 	Get(ctx context.Context, workspace string, kind config.Kind, ref string) (config.Entity, error)
@@ -126,6 +127,7 @@ func (s *server) routes() []route {
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
+		{"PUT /v1/workspaces/{workspace}", administrator, s.putWorkspace},
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},

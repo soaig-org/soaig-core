@@ -95,7 +95,7 @@ curl -X POST http://localhost:8001/v1/workspaces/default/services \
 
 Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigctl apply soaig.yaml`.
 
-Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what. Workspaces share the hosts and the paths of the gateways: the route of an `editor` can take the traffic of another workspace, so only give this role to people that you trust with the whole gateway.
+Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
 ```bash
 curl -X POST http://localhost:8001/v1/users \
@@ -111,6 +111,16 @@ curl -X PUT http://localhost:8001/v1/groups/platform-team \
   -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
   -d '{"administrator": false, "roles": {"default": "editor"}}'
 ```
+
+Workspaces share the hosts and the paths of the gateways. Without a limit, the route of an `editor` can take the traffic of another workspace. An administrator reserves hosts for a workspace, in the portal or through the API:
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/default \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"hosts": ["shop.example.com", "*.shop.example.com"]}'
+```
+
+Each route of this workspace must then name its hosts, among these ones, and the other workspaces cannot use them. A list that an existing route breaks is refused. `null` removes the limit. A workspace without list still receives the requests that no other route matches, if it has a route without host: for a complete separation, give a list to every workspace.
 
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
@@ -186,7 +196,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on | |
 
 ## Settings
 

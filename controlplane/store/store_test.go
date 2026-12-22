@@ -115,10 +115,10 @@ func TestInstancesStartTogether(t *testing.T) {
 
 func TestWorkspaces(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "team"); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "team", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateWorkspace(ctx, "team"); !errors.Is(err, store.ErrConflict) {
+	if _, err := s.CreateWorkspace(ctx, "team", nil); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
 	list, err := s.Workspaces(ctx)
@@ -383,7 +383,8 @@ func TestLostDatabase(t *testing.T) {
 		"Ping":            func() error { return s.Ping(ctx) },
 		"Workspaces":      func() error { _, err := s.Workspaces(ctx); return err },
 		"Workspace":       func() error { _, err := s.Workspace(ctx, "default"); return err },
-		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "x"); return err },
+		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "x", nil); return err },
+		"LimitWorkspace":  func() error { _, err := s.LimitWorkspace(ctx, "x", nil); return err },
 		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "x") },
 		"List":            func() error { _, err := s.List(ctx, "default", config.KindKey, "", 1); return err },
 		"Get":             func() error { _, err := s.Get(ctx, "default", config.KindKey, "x"); return err },
