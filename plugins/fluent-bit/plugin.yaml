@@ -5,4 +5,4 @@ category: observability
 priority: 20
 phases: [access, body_filter, log]
 scopes: [global, service, route]
-soaig: ">=0.1.0 <1.0.0"
+soaig: ">=0.2.0 <1.0.0"

@@ -67,3 +67,5 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 **Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
 **Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes. The previous version runs beside the new one during a deployment: a migration adds, it does not remove or rename what that version uses.
+
+**Publish a version.** Write its number in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test, publishes the signed images and attaches `soaigctl`.
