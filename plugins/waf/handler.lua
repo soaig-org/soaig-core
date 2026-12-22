@@ -70,9 +70,18 @@ local function inspect(conf, labels, body)
   return cjson.decode(response.body)
 end
 
---- Tells the logs what was found. It never holds a value sent by the client.
-local function report(finding, refused, verdict)
+--- Tells the metrics, the portal and the logs what was found. The last two never hold a
+-- value sent by the client.
+local function report(conf, labels, finding, refused, verdict)
+  soaig.metrics.inc(REQUESTS, labels .. ',finding="' .. (finding or "none") .. '",refused="' .. tostring(refused) .. '"')
+  if not finding then
+    return
+  end
+  if not verdict then
+    return soaig.findings.record(conf, { finding = finding, refused = refused })
+  end
   local entry = { finding = finding, refused = refused, score = verdict.score, rules = list(verdict.rules) }
+  soaig.findings.record(conf, entry)
   soaig.request.annotate("waf", entry)
   local request = soaig.request.summary()
   soaig.log.warn("waf: ", cjson.encode({
@@ -118,11 +127,8 @@ function _M.access(conf)
   else
     soaig.log.error("waf: the request was not inspected: ", err)
   end
-  local refused = finding and refuses(conf, finding)
-  soaig.metrics.inc(REQUESTS, labels .. ',finding="' .. (finding or "none") .. '",refused="' .. tostring(refused or false) .. '"')
-  if verdict and finding then
-    report(finding, refused, verdict)
-  end
+  local refused = finding ~= nil and refuses(conf, finding)
+  report(conf, labels, finding, refused, verdict)
   if refused then
     return soaig.response.error(unpack(REFUSALS[finding]))
   end
