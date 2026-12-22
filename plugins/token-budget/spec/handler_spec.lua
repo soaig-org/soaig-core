@@ -113,6 +113,14 @@ describe("token-budget", function()
     end
   end)
 
+  it("holds the largest of the limits, and counts the events of an answer that does not tell", function()
+    local conf = prepare({ { window = "day", tokens = 100 } }, { expected_output = 30 })
+    start(conf, { request = { max_completion_tokens = 1, max_tokens = 20 } })
+    assert.equal(80, left())
+    finish(conf, nil, { events = 50 })
+    assert.equal(50, soaig.counters.get("b1:consumer:c1:1:2026-12-29"))
+  end)
+
   it("never gives tokens back for an answer that says to have read more from the cache than it received", function()
     local conf = prepare({ { window = "day", tokens = 100 } }, { weights = { cached_input = 0 } })
     start(conf)

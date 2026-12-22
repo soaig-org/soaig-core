@@ -47,16 +47,23 @@ local function estimate(value)
   return #value / BYTES_PER_TOKEN
 end
 
+local LIMITS = { "max_completion_tokens", "max_output_tokens", "max_tokens" }
+
+--- Output to hold. A provider may read only one of the limits: the largest counts.
 local function expected_output(conf, call)
   if call.operation == "embeddings" then
     return 0
   end
-  local request = call.request
-  local limit = request.max_completion_tokens or request.max_output_tokens or request.max_tokens
-  -- JSON can hold a negative number, and the parser accepts NaN: neither may give
-  -- tokens back.
-  local valid = type(limit) == "number" and limit >= 0
-  return valid and math.min(conf.expected_output, limit) or conf.expected_output
+  local largest
+  for _, name in ipairs(LIMITS) do
+    local limit = call.request[name]
+    -- JSON can hold a negative number, and the parser accepts NaN: neither may give
+    -- tokens back.
+    if type(limit) == "number" and limit >= 0 then
+      largest = math.max(largest or 0, limit)
+    end
+  end
+  return math.min(conf.expected_output, largest or math.huge)
 end
 
 local function identity()
@@ -144,8 +151,8 @@ local function cost(conf, call, state)
     usage = { input = state.input, cached_input = 0, cache_write = 0, output = state.output }
   end
   local output = usage.output
-  if not call.complete then
-    -- The stream was cut. Each event held one token or more.
+  if not (call.usage and call.complete) then
+    -- The stream was cut, or did not tell. Each event held one token or more.
     output = math.max(output, state.output, call.events or 0)
   end
   return ceil(math.max(0, usage.input - usage.cached_input - usage.cache_write) * weights.input
