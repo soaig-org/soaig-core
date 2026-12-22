@@ -5,6 +5,8 @@ import (
 	"slices"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
@@ -36,6 +38,8 @@ func (s *server) listPlugins(w http.ResponseWriter, _ *http.Request) error {
 type dataPlane struct {
 	store.DataPlane
 	State string `json:"state"`
+	// UpgradeNeeded is about the software, State about the configuration.
+	UpgradeNeeded bool `json:"upgrade_needed"`
 }
 
 // silent tells whether a data plane missed its last reports.
@@ -53,8 +57,32 @@ func (s *server) state(node store.DataPlane, published uint64) string {
 	}
 }
 
-func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
+// upgradeNeeded tells whether a data plane runs an older Soaig than this control
+// plane. A silent one may be gone, or already replaced.
+func (s *server) upgradeNeeded(node store.DataPlane) bool {
+	// A version that cannot be read, such as the name of a branch, is not compared.
+	running, wanted := "v"+node.AgentVersion, "v"+s.Version
+	return !s.silent(node.LastSeenAt) && semver.IsValid(running) && semver.Compare(running, wanted) < 0
+}
+
+// visibleDataPlanes lists the data planes that the caller may know.
+func (s *server) visibleDataPlanes(r *http.Request) ([]store.DataPlane, error) {
 	nodes, err := s.Store.DataPlanes(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	clusters, err := s.visibleClusters(r)
+	if err != nil {
+		return nil, err
+	}
+	hidden := func(node store.DataPlane) bool {
+		return node.Cluster != "" && !slices.ContainsFunc(clusters, func(c store.Cluster) bool { return c.Name == node.Cluster })
+	}
+	return slices.DeleteFunc(nodes, hidden), nil
+}
+
+func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
+	nodes, err := s.visibleDataPlanes(r)
 	if err != nil {
 		return err
 	}
@@ -62,21 +90,18 @@ func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	clusters, err := s.visibleClusters(r)
-	if err != nil {
-		return err
-	}
-	hidden := func(cluster string) bool {
-		return cluster != "" && !slices.ContainsFunc(clusters, func(c store.Cluster) bool { return c.Name == cluster })
-	}
 	wanted := r.URL.Query().Get("cluster")
 	items := []dataPlane{}
 	for _, node := range nodes {
-		if hidden(node.Cluster) || wanted != "" && node.Cluster != wanted {
+		if wanted != "" && node.Cluster != wanted {
 			continue
 		}
-		items = append(items, dataPlane{DataPlane: node, State: s.state(node, snapshot.Version)})
+		items = append(items, dataPlane{
+			DataPlane: node, State: s.state(node, snapshot.Version), UpgradeNeeded: s.upgradeNeeded(node),
+		})
 	}
-	reply(w, http.StatusOK, map[string]any{"items": items, "snapshot_version": snapshot.Version})
+	reply(w, http.StatusOK, map[string]any{
+		"items": items, "snapshot_version": snapshot.Version, "control_plane_version": s.Version,
+	})
 	return nil
 }

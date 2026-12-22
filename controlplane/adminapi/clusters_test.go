@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -53,6 +54,9 @@ func TestClusters(t *testing.T) {
 	}
 	if got := names(viewer.do("GET", "/v1/data-planes", "", http.StatusOK)); !slices.Equal(got, []string{"node", "shared.1"}) {
 		t.Errorf("a viewer sees %v", got)
+	}
+	if got := viewer.scrape().Body.String(); !strings.Contains(got, `cluster="shared"`) || strings.Contains(got, "orders") {
+		t.Errorf("the metrics of a viewer show %s", got)
 	}
 	admin.do("DELETE", path, "", http.StatusConflict)
 	admin.do("DELETE", "/v1/clusters/none", "", http.StatusNotFound)

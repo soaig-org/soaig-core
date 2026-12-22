@@ -59,6 +59,27 @@ Start the images of the new version, the control plane first. It updates the sch
 
 Save the database before, for example with `pg_dump`: going back to an older version is not supported once the schema has changed.
 
+The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user. It counts the gateways without cluster, and the ones of the clusters where this user reads a workspace. The role `viewer` in one workspace of each cluster is enough, but it also reads the settings of the plugins: keep the token secret.
+
+```yaml
+scrape_configs:
+  - job_name: soaig-control-plane
+    authorization: { credentials_file: /etc/prometheus/soaig-token }
+    static_configs:
+      - targets: [control-plane:8001]
+```
+
+`soaig_gateways_to_upgrade` counts these gateways by cluster. This rule leaves an hour to update them:
+
+```yaml
+groups:
+  - name: soaig
+    rules:
+      - alert: SoaigGatewaysToUpgrade
+        expr: max by (cluster) (soaig_gateways_to_upgrade) > 0
+        for: 1h
+```
+
 ## Change the configuration
 
 In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. To create the first users, sign in with the administrator token: `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
@@ -165,7 +186,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
 
 ## Settings
 

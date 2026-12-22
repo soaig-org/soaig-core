@@ -64,7 +64,9 @@ type Store interface {
 
 // Options configures the API.
 type Options struct {
-	Store   Store
+	Store Store
+	// Version of this control plane, that the gateways should run too.
+	Version string
 	Catalog *config.Catalog
 	// Token opens everything, without a user. It creates the first one.
 	Token   string
@@ -133,6 +135,7 @@ func (s *server) routes() []route {
 		{"PUT /v1/workspaces/{workspace}/{collection}/{name}", editor, s.putEntity},
 		{"DELETE /v1/workspaces/{workspace}/{collection}/{name}", editor, s.deleteEntity},
 
+		{"GET /metrics", signedIn, s.getMetrics},
 		{"GET /v1/snapshot", signedIn, s.getSnapshot},
 		{"GET /v1/plugins", signedIn, s.listPlugins},
 		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
@@ -166,6 +169,7 @@ func New(options Options) http.Handler {
 	root.Handle("GET /v1/session/oidc", s.handler(s.beginSignIn))
 	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))
 	root.Handle("/v1/", s.authenticate(api))
+	root.Handle("GET /metrics", s.authenticate(api))
 	if options.Portal != nil {
 		root.Handle("GET "+portal.Path, options.Portal)
 		root.Handle("GET /{$}", http.RedirectHandler(portal.Path, http.StatusFound))

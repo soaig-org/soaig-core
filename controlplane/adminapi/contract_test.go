@@ -156,8 +156,9 @@ func exists(h http.Handler, method, path string) (found bool) {
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	h.ServeHTTP(response, request)
-	plain := !strings.Contains(response.Header().Get("Content-Type"), "text/plain")
-	return plain && response.Code != http.StatusMethodNotAllowed
+	// The errors of the API are in JSON, unlike the ones of the routing.
+	unrouted := response.Code == http.StatusNotFound && strings.Contains(response.Header().Get("Content-Type"), "text/plain")
+	return !unrouted && response.Code != http.StatusMethodNotAllowed
 }
 
 // Generated clients need one name for each operation.

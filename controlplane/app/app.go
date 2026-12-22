@@ -24,6 +24,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
+	"github.com/soaig-org/soaig-core/internal"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -143,7 +144,7 @@ func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error)
 func newAdminServer(c Config, deps *dependencies, logger *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler: adminapi.New(adminapi.Options{
-			Store: deps.store, Catalog: deps.catalog, Token: c.AdminToken,
+			Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
 			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
 			Addresses: c.Addresses, SingleSignOn: singleSignOn(c), Logger: logger,
 		}),
