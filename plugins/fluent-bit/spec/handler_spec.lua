@@ -27,6 +27,8 @@ describe("fluent-bit", function()
 
   --- Runs the phases of a request, and leaves its entry in the queue.
   local function serve(conf, options)
+    options.var = options.var or {}
+    options.var.http_content_length = tostring(#(options.body or ""))
     local request = helpers.context(options)
     plugin.access(conf)
     for _, chunk in ipairs(options.chunks or {}) do

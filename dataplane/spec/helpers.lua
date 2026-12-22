@@ -115,6 +115,7 @@ function _M.context(options)
       credentials = options and options.credentials or {},
     },
     consumer = options and options.consumer,
+    max_body_size = 1000,
   }
   return request
 end

@@ -53,7 +53,8 @@ describe("soaig SDK", function()
   end)
 
   it("reads the start of the body", function()
-    local function read(options)
+    local function read(options, length)
+      options.var = { http_content_length = length or "6" }
       helpers.context(options)
       return { soaig.request.body(3) }
     end
@@ -64,7 +65,9 @@ describe("soaig SDK", function()
     assert.same({ "", false }, read({ body_file = empty }))
     assert.same({}, read({ body_file = "/does/not/exist" }))
     assert.same({}, read({}))
-    assert.same({}, read({ body = "abc", read_body = function() error("unknown length") end }))
+    local function forbidden() error("the body must not be read") end
+    assert.same({}, read({ body = "abc", read_body = forbidden }, "1001"))
+    assert.same({}, read({ read_body = forbidden }, "0"))
     os.remove(file)
     os.remove(empty)
   end)

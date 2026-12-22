@@ -712,7 +712,7 @@ func TestExchangesToFluentBit(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := workspace(t, `
-services: [{name: answer, host: `+target.Hostname()+`, port: `+target.Port()+`}]
+services: [{name: answer, host: `+target.Hostname()+`, port: `+target.Port()+`, max_body_size: 200000}]
 routes: [{name: all, service: answer, hosts: [HOST]}]
 plugins:
   - {name: exchanges, plugin: fluent-bit, config: {url: "`+receiver+`/soaig", max_body_bytes: 50000}}
@@ -750,6 +750,10 @@ plugins:
 	got = exchangeOf("/large", strings.Repeat("x", 100000))
 	if len(got.Request.Body) != 50000 || !got.Request.Truncated {
 		t.Errorf("got %d bytes, truncated: %v", len(got.Request.Body), got.Request.Truncated)
+	}
+	got = exchangeOf("/refused", strings.Repeat("x", 200001))
+	if got.Status != 413 || got.Request.Body != "" {
+		t.Errorf("got status %d and %d bytes", got.Status, len(got.Request.Body))
 	}
 	got = exchangeOf("/binary", "\xff\x00")
 	if got.Request.Body != "/wA=" || got.Request.Encoding != "base64" {

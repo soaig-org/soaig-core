@@ -119,12 +119,6 @@ function soaig.request.clear_query(name)
   soaig.request.change_query({ name })
 end
 
---- Returns false for an HTTP/2 body of unknown length: nginx cannot read it from
--- here.
-local function read_body()
-  return (pcall(ngx.req.read_body))
-end
-
 --- Size of the request body, in bytes. A body sent without its length is read
 -- first, up to SOAIG_BODY_SIZE_CEILING. Returns nil when it cannot be known.
 function soaig.request.body_size()
@@ -136,7 +130,8 @@ function soaig.request.body_size()
   if not ngx.var.http_transfer_encoding and ngx.req.http_version() < 2 then
     return 0
   end
-  if not read_body() then
+  -- nginx cannot read an HTTP/2 body of unknown length from here.
+  if not pcall(ngx.req.read_body) then
     return nil
   end
   local body = ngx.req.get_body_data()
@@ -155,11 +150,13 @@ end
 
 --- First bytes of the body, and whether there are more. For the access phase: it
 -- waits for the whole body, as nginx does before it calls the upstream. Returns
--- nil when there is no body, or when nginx cannot read it from here.
+-- nil when there is no body, or when the gateway will refuse it for its size.
 function soaig.request.body(limit)
-  if not read_body() then
+  local size = soaig.request.body_size()
+  if not size or size == 0 or size > context().max_body_size then
     return nil
   end
+  ngx.req.read_body()
   local body = ngx.req.get_body_data()
   if not body then
     local name = ngx.req.get_body_file()
