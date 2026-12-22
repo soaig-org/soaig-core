@@ -84,6 +84,29 @@ describe("queue", function()
     assert.equal(2, #request.logs)
   end)
 
+  it("limits the bytes sent together and kept in memory", function()
+    local q = queue.new({
+      name = "test", size = 10, batch_bytes = 4, interval = 1,
+      send = function(entries) sent[#sent + 1] = table.concat(entries, ",") return true end,
+    })
+    for _, entry in ipairs({ "aa", "bb", "c", "too long", "d" }) do
+      q:push(entry)
+    end
+    run()
+    assert.same({ "aa,bb", "c", "too long", "d" }, sent)
+
+    local megabyte = ("x"):rep(1024 * 1024)
+    for _ = 1, 32 do
+      q:push(megabyte)
+    end
+    assert.same({}, request.logs)
+    q:push("y")
+    assert.matches("the queue is full", request.logs[1].message)
+    run()
+    q:push("z")
+    assert.equal(1, #request.logs)
+  end)
+
   it("waits for the next entry when no timer is available", function()
     request.timer.at = function() return nil, "too many timers" end
     local q = new()
