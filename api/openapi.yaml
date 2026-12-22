@@ -2776,6 +2776,13 @@ components:
             - service
             - route
             - consumer
+        protocols:
+          type: array
+          description: Protocols of the services that it works with. Without it, HTTP only.
+          items:
+            enum:
+            - http
+            - grpc
         soaig:
           type: string
           description: Compatible versions.

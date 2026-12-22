@@ -68,7 +68,7 @@ local function compile_service(service, upstreams)
     targets = { { host = service.host, port = service.port, weight = 1 } }
   end
 
-  local tls = service.protocol == "https"
+  local tls = service.protocol == "https" or service.protocol == "grpcs"
   local default_port = tls and 443 or 80
   local host_header = service.host
   if service.port ~= default_port then
@@ -79,6 +79,7 @@ local function compile_service(service, upstreams)
     name = service.name,
     workspace = service.workspace,
     scheme = service.protocol,
+    grpc = service.protocol == "grpc" or service.protocol == "grpcs",
     tls = tls,
     host = service.host,
     host_header = host_header,

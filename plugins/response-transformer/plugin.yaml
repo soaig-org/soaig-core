@@ -5,4 +5,5 @@ category: transformation
 priority: 750
 phases: [header_filter]
 scopes: [global, service, route, consumer]
+protocols: [http, grpc]
 soaig: ">=0.1.0 <1.0.0"

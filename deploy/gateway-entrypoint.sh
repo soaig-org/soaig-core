@@ -57,7 +57,6 @@ if [ -n "${SOAIG_TLS_CERTIFICATE:-}" ]; then
   setting x "$SOAIG_TLS_CERTIFICATE$SOAIG_TLS_KEY${SOAIG_HTTPS_PORT:-8443}" > /dev/null
   cat > "$run/tls.conf" <<EOF
 listen ${SOAIG_HTTPS_PORT:-8443} ssl reuseport backlog=16384;
-http2 on;
 ssl_certificate $SOAIG_TLS_CERTIFICATE;
 ssl_certificate_key $SOAIG_TLS_KEY;
 ssl_protocols TLSv1.2 TLSv1.3;

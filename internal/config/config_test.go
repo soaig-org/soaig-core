@@ -56,7 +56,7 @@ func entities(declarations ...*config.Declaration) []config.Entity {
 
 func compile(t *testing.T, declarations ...*config.Declaration) *config.Snapshot {
 	t.Helper()
-	s, err := config.Compile(entities(declarations...), 7)
+	s, err := catalog(t).Compile(entities(declarations...), 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +132,46 @@ routes:
 	}
 }
 
+func TestCompileGRPC(t *testing.T) {
+	s := compile(t, parse(t, `
+services: [{name: s, protocol: grpcs, host: a.b}, {name: web, host: a.b}]
+routes: [{name: r, service: s, paths: [/shop.v1.Orders]}, {name: web, service: web, paths: [/web]}]
+plugins:
+  - {name: key, plugin: key-auth}
+  - {name: firewall, plugin: waf, service: web}
+  - {name: "off", plugin: waf, route: r, enabled: false}
+`))
+	if s.Services[0].Port != 443 || len(s.Routes[0].Plugins) != 1 {
+		t.Errorf("got port %d and plugins %+v", s.Services[0].Port, s.Routes[0].Plugins)
+	}
+
+	_, err := catalog(t).Compile(entities(parse(t, `
+services: [{name: s, protocol: grpc, host: a.b, path: /v1, max_body_size: 10}]
+routes: [{name: r, service: s, paths: [/]}]
+consumers: [{name: c}]
+plugins:
+  - {name: firewall, plugin: waf}
+  - {name: size, plugin: request-size-limiting, consumer: c, config: {max_bytes: 1}}
+`)), 1)
+	got := problems(t, err)
+	for _, want := range []string{
+		"service/s: path: a gRPC service has no path",
+		"service/s: max_body_size: a gRPC call is a stream",
+		"route/r: service: plugin waf does not work with gRPC",
+		"route/r: service: plugin request-size-limiting does not work with gRPC",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
 func TestCompileIsDeterministic(t *testing.T) {
 	d := parse(t, complete)
 	reversed := entities(d)
 	slices.Reverse(reversed)
 	first, _ := json.Marshal(compile(t, d))
-	other, err := config.Compile(reversed, 7)
+	other, err := catalog(t).Compile(reversed, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +192,7 @@ plugins:
   - {name: a, plugin: prometheus}
   - {name: b, plugin: prometheus}
 `)
-	_, err := config.Compile(entities(d, d), 1)
+	_, err := catalog(t).Compile(entities(d, d), 1)
 	got := problems(t, err)
 	for _, want := range []string{
 		`service/s: upstream: upstream "none" does not exist`,
@@ -175,7 +209,7 @@ plugins:
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if _, err := config.Compile([]config.Entity{{Kind: config.KindRoute, Name: "x", Spec: []byte("[]")}}, 1); !strings.Contains(problems(t, err), "unreadable") {
+	if _, err := catalog(t).Compile([]config.Entity{{Kind: config.KindRoute, Name: "x", Spec: []byte("[]")}}, 1); !strings.Contains(problems(t, err), "unreadable") {
 		t.Error(err)
 	}
 }

@@ -47,14 +47,19 @@ func newHandler(t *testing.T, s adminapi.Store, now func() time.Time, addresses 
 	return handlerWith(t, s, func(o *adminapi.Options) { o.Now, o.Addresses = now, addresses })
 }
 
-func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options)) http.Handler {
+func newCatalog(t *testing.T) *config.Catalog {
 	t.Helper()
 	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return catalog
+}
+
+func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options)) http.Handler {
+	t.Helper()
 	options := adminapi.Options{
-		Store: s, Catalog: catalog, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
+		Store: s, Catalog: newCatalog(t), Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
 		Portal: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
@@ -64,7 +69,7 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 
 func newClient(t *testing.T) (client, *store.Store) {
 	t.Helper()
-	s, err := store.Open(t.Context(), testdb.New(t), make([]byte, 64))
+	s, err := store.Open(t.Context(), testdb.New(t), newCatalog(t), make([]byte, 64))
 	if err != nil {
 		t.Fatal(err)
 	}

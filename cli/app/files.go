@@ -55,7 +55,7 @@ func compileFiles(files []string, env Env) (*config.Snapshot, error) {
 		}
 	}
 	// The version only has to change when the files do.
-	snapshot, err := config.Compile(entities, uint64(time.Now().Unix())) // #nosec G115 -- positive until year 292 billion
+	snapshot, err := catalog.Compile(entities, uint64(time.Now().Unix())) // #nosec G115 -- positive until year 292 billion
 	if err != nil {
 		return nil, fmt.Errorf("the configuration is not valid:\n%w", err)
 	}

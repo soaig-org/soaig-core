@@ -5,4 +5,5 @@ category: observability
 priority: 3000
 phases: [access, header_filter]
 scopes: [global, service, route]
+protocols: [http, grpc]
 soaig: ">=0.1.0 <1.0.0"

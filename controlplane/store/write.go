@@ -29,7 +29,7 @@ func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entit
 		if err := recordChanges(ctx, tx, entities, changes); err != nil {
 			return err
 		}
-		snapshot, err := compile(ctx, tx, config.ApplyChanges(entities, changes))
+		snapshot, err := s.compile(ctx, tx, config.ApplyChanges(entities, changes))
 		if err != nil {
 			return err
 		}
@@ -93,12 +93,12 @@ func saveChanges(ctx context.Context, tx pgx.Tx, changes []config.Change) error 
 	return nil
 }
 
-func compile(ctx context.Context, tx pgx.Tx, entities []config.Entity) (*config.Snapshot, error) {
+func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity) (*config.Snapshot, error) {
 	var version uint64
 	if err := tx.QueryRow(ctx, "SELECT nextval('snapshot_version')").Scan(&version); err != nil {
 		return nil, err
 	}
-	snapshot, err := config.Compile(entities, version)
+	snapshot, err := s.catalog.Compile(entities, version)
 	if err != nil {
 		return nil, err
 	}

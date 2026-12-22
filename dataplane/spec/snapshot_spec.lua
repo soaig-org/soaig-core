@@ -84,7 +84,10 @@ describe("snapshot.build", function()
   end)
 
   it("omits default ports from the host header", function()
-    for _, case in ipairs({ { "http", 80, "orders.local" }, { "https", 443, "orders.local" }, { "https", 80, "orders.local:80" } }) do
+    for _, case in ipairs({
+      { "http", 80, "orders.local" }, { "https", 443, "orders.local" }, { "https", 80, "orders.local:80" },
+      { "grpc", 443, "orders.local:443" }, { "grpcs", 443, "orders.local" },
+    }) do
       local built = snapshot.build({
         format = 1, version = 1, services = { service({ protocol = case[1], port = case[2] }) }, routes = { route() },
       })

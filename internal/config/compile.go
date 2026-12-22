@@ -8,19 +8,23 @@ import (
 	"strings"
 )
 
-var defaultPorts = map[string]int{"http": 80, "https": 443}
+var defaultPorts = map[string]int{"http": 80, "https": 443, "grpc": 80, "grpcs": 443}
 
 type compiler struct {
+	catalog  *Catalog
 	problems []Problem
 	ids      map[string]string  // identifiers of the entities, by refKey
 	seen     map[string]Entity  // owners of the values that must be unique
 	bindings map[string]*scopes // by workspace
 }
 
-// Compile resolves entities into a snapshot. Entities must come from
-// Catalog.Normalize. The error is a *ValidationError.
-func Compile(entities []Entity, version uint64) (*Snapshot, error) {
-	c := &compiler{ids: map[string]string{}, seen: map[string]Entity{}, bindings: map[string]*scopes{}}
+// Compile resolves entities into a snapshot. Entities must come from Normalize.
+// The error is a *ValidationError.
+func (c *Catalog) Compile(entities []Entity, version uint64) (*Snapshot, error) {
+	return (&compiler{catalog: c, ids: map[string]string{}, seen: map[string]Entity{}, bindings: map[string]*scopes{}}).compile(entities, version)
+}
+
+func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error) {
 	entities = slices.Clone(entities)
 	slices.SortFunc(entities, func(a, b Entity) int {
 		return cmp.Or(strings.Compare(a.Workspace, b.Workspace), strings.Compare(string(a.Kind), string(b.Kind)), strings.Compare(a.Name, b.Name))
@@ -49,6 +53,7 @@ func Compile(entities []Entity, version uint64) (*Snapshot, error) {
 	for i, route := range s.Routes {
 		s.Routes[i].Plugins = resolve(c.bindings[route.Workspace], route.Service, route.ID)
 	}
+	c.checkCalls(s)
 	s.GlobalPlugins = append(s.GlobalPlugins, resolve(c.bindings[DefaultWorkspace], "", "")...)
 
 	if len(c.problems) > 0 {
@@ -108,6 +113,9 @@ func (c *compiler) service(e Entity) SnapshotService {
 	c.checkPath(e, "path", spec.Path)
 	if spec.Port == 0 {
 		spec.Port = defaultPorts[spec.Protocol]
+	}
+	if spec.gRPC() {
+		c.checkCallee(e, spec)
 	}
 	return SnapshotService{ID: e.ID, Workspace: e.Workspace, ServiceSpec: spec}
 }
