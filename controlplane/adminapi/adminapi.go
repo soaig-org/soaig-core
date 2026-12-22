@@ -31,6 +31,11 @@ type Store interface {
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	DataPlanes(context.Context) ([]store.DataPlane, error)
 
+	Clusters(context.Context) ([]store.Cluster, error)
+	Cluster(ctx context.Context, name string) (store.Cluster, error)
+	PutCluster(ctx context.Context, name string, document config.SnapshotCluster) (store.Cluster, error)
+	DeleteCluster(ctx context.Context, name string) error
+
 	Authenticate(ctx context.Context, hash string) (store.Caller, error)
 	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
 	CloseSession(ctx context.Context, hash string) error
@@ -94,7 +99,12 @@ func (s *server) routes() []route {
 		{"PUT /v1/users/{name}", administrator, s.updateUser},
 		{"DELETE /v1/users/{name}", administrator, s.deleteUser},
 
-		// These two only show what the caller may read.
+		// These only show what the caller may read.
+		{"GET /v1/clusters", signedIn, s.listClusters},
+		{"GET /v1/clusters/{name}", signedIn, s.getCluster},
+		{"PUT /v1/clusters/{name}", administrator, s.putCluster},
+		{"DELETE /v1/clusters/{name}", administrator, s.deleteCluster},
+		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
@@ -108,7 +118,6 @@ func (s *server) routes() []route {
 		{"PUT /v1/workspaces/{workspace}/{collection}/{name}", editor, s.putEntity},
 		{"DELETE /v1/workspaces/{workspace}/{collection}/{name}", editor, s.deleteEntity},
 
-		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
 		{"GET /v1/snapshot", signedIn, s.getSnapshot},
 		{"GET /v1/plugins", signedIn, s.listPlugins},
 	}

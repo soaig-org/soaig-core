@@ -14,23 +14,30 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
-// fakePods maps tokens to names.
-type fakePods map[string]string
+// fakePods maps tokens to pods.
+type fakePods map[string]kubernetes.Pod
 
-func (f fakePods) Verify(_ context.Context, token string) (string, error) {
-	if name, ok := f[token]; ok {
-		return name, nil
+func (f fakePods) Verify(_ context.Context, token string) (kubernetes.Pod, error) {
+	if pod, ok := f[token]; ok {
+		return pod, nil
 	}
-	return "", errors.New("the token is not valid")
+	return kubernetes.Pod{}, errors.New("the token is not valid")
 }
 
 // connectAs opens a stream with an authorization header, and with the
 // certificate of a node unless it is empty.
 func (f fixture) connectAs(t *testing.T, authorization, node string) stream {
+	t.Helper()
+	return f.join(t, authorization, node, "", "")
+}
+
+// join does the same, and says that it belongs to a cluster.
+func (f fixture) join(t *testing.T, authorization, node, cluster, instance string) stream {
 	t.Helper()
 	config, err := pki.AnonymousTLS(filepath.Join(f.dir, "node-1"))
 	if node != "" {
@@ -49,19 +56,23 @@ func (f fixture) connectAs(t *testing.T, authorization, node string) stream {
 	if err != nil {
 		t.Fatal(err)
 	}
-	send(t, s, hello(0))
+	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Hello{Hello: &syncpb.Hello{Cluster: cluster, InstanceId: instance}}})
 	return s
 }
 
 func TestPodsAreNamedByKubernetes(t *testing.T) {
-	pods := fakePods{"valid": "soaig.gateway-x", "strange": "not a name"}
+	pods := fakePods{
+		"valid":    {Name: "soaig.gateway-x", ServiceAccount: "soaig:gateway"},
+		"strange":  {Name: "not a name", ServiceAccount: "soaig:gateway"},
+		"stranger": {Name: "soaig.other", ServiceAccount: "soaig:default"},
+	}
 	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)}, pods, true)
 
 	receive(t, f.connectAs(t, "Bearer valid", ""))
 	if got := <-f.store.saved; got.Name != "soaig.gateway-x" || !got.Ephemeral {
 		t.Errorf("%+v", got)
 	}
-	for _, authorization := range []string{"", "Bearer ", "Bearer other", "Bearer strange", "Basic valid"} {
+	for _, authorization := range []string{"", "Bearer ", "Bearer other", "Bearer strange", "Bearer stranger", "Basic valid"} {
 		if _, err := f.connectAs(t, authorization, "").Recv(); status.Code(err) != codes.Unauthenticated {
 			t.Errorf("%q: got %v", authorization, err)
 		}
@@ -69,7 +80,7 @@ func TestPodsAreNamedByKubernetes(t *testing.T) {
 }
 
 func TestCertificateWinsOverToken(t *testing.T) {
-	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)}, fakePods{"valid": "soaig.gateway-x"}, true)
+	f := startWith(t, &fakeStore{saved: make(chan store.DataPlane, 100)}, fakePods{"valid": {Name: "soaig.gateway-x", ServiceAccount: "soaig:gateway"}}, true)
 	receive(t, f.connectAs(t, "Bearer valid", "node-1"))
 	if got := <-f.store.saved; got.Name != "node-1" || got.Ephemeral {
 		t.Errorf("%+v", got)

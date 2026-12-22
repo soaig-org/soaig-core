@@ -32,6 +32,11 @@ message Hello {
   string agent_version = 1;
   // Version already on disk, 0 when there is none.
   uint64 snapshot_version = 2;
+  // Cluster that the project gave to the gateway, if any. It is only a claim:
+  // the identity of the connection must prove it.
+  string cluster = 3;
+  // Drawn at random by the agent, to tell the gateways of a cluster apart.
+  string instance_id = 4;
 }
 
 // A complete configuration.

@@ -2,7 +2,9 @@ package syncserver_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -20,9 +22,12 @@ import (
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
+	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
+
+var signer = ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 
 type fakeStore struct {
 	mu       sync.Mutex
@@ -30,7 +35,11 @@ type fakeStore struct {
 	err      error
 	notify   func()
 	forgets  int
-	saved    chan store.DataPlane
+	// clusters go into the next publications.
+	clusters   map[string]config.SnapshotCluster
+	registered []string
+	refused    error // answer of RegisterCluster
+	saved      chan store.DataPlane
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -70,6 +79,13 @@ func (f *fakeStore) ForgetEphemeral(_ context.Context, silence time.Duration) er
 	return errors.New("the disk is full") // logged, never fatal
 }
 
+func (f *fakeStore) RegisterCluster(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.registered = append(f.registered, name)
+	return f.refused
+}
+
 func (f *fakeStore) forgotten() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -84,7 +100,11 @@ func (f *fakeStore) failuresLeft() int {
 
 func (f *fakeStore) publish(version uint64) {
 	f.mu.Lock()
-	f.snapshot = store.Snapshot{Version: version, Body: []byte("body"), Signature: []byte("signature")}
+	body, _ := json.Marshal(config.Snapshot{
+		Version: version, Clusters: f.clusters,
+		Services: []config.SnapshotService{{ID: "1", Workspace: "payments"}, {ID: "2", Workspace: "orders"}},
+	})
+	f.snapshot = store.Snapshot{Version: version, Body: body, Signature: ed25519.Sign(signer, body)}
 	notify := f.notify
 	f.mu.Unlock()
 	if notify != nil {
@@ -109,19 +129,24 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1", "not a name"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := pki.GenerateClusters(dir, []string{"payments", "new"}); err != nil {
+		t.Fatal(err)
+	}
 	creds := insecure.NewCredentials()
 	if secure {
-		config, err := pki.ServerTLS(filepath.Join(dir, "control-plane"))
+		tlsConfig, err := pki.ServerTLS(filepath.Join(dir, "control-plane"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if pods != nil {
-			config.ClientAuth = tls.VerifyClientCertIfGiven
+			tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
 		}
-		creds = credentials.NewTLS(config)
+		creds = credentials.NewTLS(tlsConfig)
 	}
 	f.publish(1)
-	server := syncserver.New(f, pods, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server := syncserver.New(syncserver.Options{
+		Store: f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

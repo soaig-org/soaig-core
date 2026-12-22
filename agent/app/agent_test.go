@@ -371,3 +371,56 @@ func TestSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestClusterIdentity(t *testing.T) {
+	f := setup(t)
+	f.startGateway(t)
+	connect := func(cluster string, push bool) *syncpb.Hello {
+		t.Helper()
+		ctx, stop := context.WithCancel(t.Context())
+		config := f.config
+		config.Cluster = cluster
+		done := make(chan error, 1)
+		go func() { done <- app.Run(ctx, config, logger) }()
+		c := f.accept(t)
+		hello := c.hello(t)
+		if push {
+			if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() != "" {
+				t.Error(ack.GetError())
+			}
+		}
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		return hello
+	}
+	first := connect("payments", true)
+	if first.GetCluster() != "payments" || first.GetInstanceId() == "" {
+		t.Errorf("%+v", first)
+	}
+	if again := connect("payments", false); again.GetInstanceId() != first.GetInstanceId() || again.GetSnapshotVersion() != 9 {
+		t.Errorf("after a restart: %+v", again)
+	}
+	// The snapshot on disk belongs to another cluster: it must be replaced even if
+	// its version is the current one.
+	for range 2 {
+		if moved := connect("orders", false); moved.GetInstanceId() != first.GetInstanceId() || moved.GetSnapshotVersion() != 0 {
+			t.Errorf("in another cluster: %+v", moved)
+		}
+	}
+	connect("orders", true)
+	if settled := connect("orders", false); settled.GetSnapshotVersion() != 9 {
+		t.Errorf("after its snapshot: %+v", settled)
+	}
+}
+
+func TestUnreadableIdentity(t *testing.T) {
+	f := setup(t)
+	if err := os.Mkdir(filepath.Join(filepath.Dir(f.config.Snapshot), "instance"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Run(t.Context(), f.config, logger); err == nil {
+		t.Error("no error")
+	}
+}

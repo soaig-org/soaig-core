@@ -4,10 +4,12 @@ package pki
 
 import (
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -43,7 +45,7 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 	}
 
 	if len(hosts) > 0 {
-		cert, key, err := ca.issue("soaig-control-plane", x509.ExtKeyUsageServerAuth, hosts, now)
+		cert, key, err := ca.issue(pkix.Name{CommonName: "soaig-control-plane"}, x509.ExtKeyUsageServerAuth, hosts, now)
 		if err != nil {
 			return err
 		}
@@ -53,16 +55,45 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 		}
 	}
 	for _, name := range dataPlanes {
-		cert, key, err := ca.issue(name, x509.ExtKeyUsageClientAuth, nil, now)
-		if err != nil {
-			return err
-		}
-		files := map[string][]byte{CAFile: ca.pem, CertFile: cert, KeyFile: key, VerifyingFile: ca.verifying}
-		if err := writeAll(filepath.Join(dir, name), files); err != nil {
+		if err := ca.issueClient(filepath.Join(dir, name), pkix.Name{CommonName: name}, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// clusterUnit is the organizational unit of the certificates that belong to a
+// cluster. All its gateways share one.
+const clusterUnit = "cluster"
+
+// GenerateClusters writes one folder for each cluster, beside the ones of
+// Generate, which must have created the authority.
+func GenerateClusters(dir string, clusters []string) error {
+	ca, err := loadAuthority(filepath.Join(dir, AuthorityDir))
+	if err != nil {
+		return fmt.Errorf("loading the authority: %w", err)
+	}
+	for _, name := range clusters {
+		subject := pkix.Name{CommonName: name, OrganizationalUnit: []string{clusterUnit}}
+		if err := ca.issueClient(filepath.Join(dir, name), subject, time.Now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// IsCluster tells whether a certificate belongs to a cluster, and not to a
+// single gateway.
+func IsCluster(certificate *x509.Certificate) bool {
+	return slices.Contains(certificate.Subject.OrganizationalUnit, clusterUnit)
+}
+
+func (a *authority) issueClient(dir string, subject pkix.Name, now time.Time) error {
+	cert, key, err := a.issue(subject, x509.ExtKeyUsageClientAuth, nil, now)
+	if err != nil {
+		return err
+	}
+	return writeAll(dir, map[string][]byte{CAFile: a.pem, CertFile: cert, KeyFile: key, VerifyingFile: a.verifying})
 }
 
 // writeAll creates a folder. Only its owner can read the private keys.

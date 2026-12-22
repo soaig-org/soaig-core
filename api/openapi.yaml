@@ -37,6 +37,8 @@ tags:
   description: The people who may use this API, and their rights.
 - name: Audit
   description: Who changed what, and when.
+- name: Clusters
+  description: Gateways grouped by project, and the workspaces that they serve.
 - name: Operations
   description: State of the platform.
 paths:
@@ -1004,12 +1006,108 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/clusters:
+    get:
+      tags:
+      - Clusters
+      operationId: listClusters
+      summary: List the clusters of gateways
+      description: A cluster appears when its first gateway connects, or when an administrator declares it. A user
+        only sees the clusters and the workspaces that they may read.
+      responses:
+        '200':
+          description: The clusters, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Cluster'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/clusters/{name}:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    get:
+      tags:
+      - Clusters
+      operationId: getCluster
+      summary: Read a cluster
+      responses:
+        '200':
+          description: The cluster.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Clusters
+      operationId: putCluster
+      summary: Create or replace a cluster
+      description: Its gateways receive the configuration of these workspaces, and lose any other, within seconds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterDocument'
+      responses:
+        '200':
+          description: The cluster.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Clusters
+      operationId: deleteCluster
+      summary: Delete a cluster without gateway
+      description: Refused while gateways of this cluster reported in the last hour.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /v1/data-planes:
     get:
       tags:
       - Operations
       operationId: listDataPlanes
       summary: List the gateways and their state
+      description: A user sees the gateways of the clusters that they may read, and the ones without cluster.
+      parameters:
+      - name: cluster
+        in: query
+        description: Only the gateways of this cluster.
+        schema:
+          type: string
       responses:
         '200':
           description: The gateways, by name.
@@ -1356,7 +1454,7 @@ paths:
       - Audit
       operationId: listChanges
       summary: List what changed, the latest first
-      description: Only what the caller may read. Changes of users are for administrators.
+      description: Only what the caller may read. Changes of users and clusters are for administrators.
       parameters:
       - name: workspace
         in: query
@@ -1779,7 +1877,7 @@ components:
           - delete
         workspace:
           type: string
-          description: Absent when a user changed.
+          description: Absent when a user or a cluster changed.
         kind:
           enum:
           - upstream
@@ -1790,6 +1888,7 @@ components:
           - plugin
           - workspace
           - user
+          - cluster
         name:
           type: string
         before:
@@ -2171,6 +2270,53 @@ components:
           - plugin
         name:
           type: string
+    ClusterDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - workspaces
+      properties:
+        name:
+          type: string
+          description: Optional. It must be the one of the URL.
+        workspaces:
+          type: array
+          description: What the cluster serves. Without any, its gateways have an empty configuration.
+          items:
+            type: string
+        service_accounts:
+          type: array
+          description: Kubernetes accounts whose pods belong to the cluster, as `namespace:name`. The control plane
+            must run in the same Kubernetes. Elsewhere, use a certificate from `soaigctl certs --cluster`.
+          items:
+            type: string
+    Cluster:
+      type: object
+      required:
+      - name
+      - workspaces
+      - data_planes
+      - created_at
+      - updated_at
+      properties:
+        name:
+          type: string
+        workspaces:
+          type: array
+          items:
+            type: string
+        service_accounts:
+          type: array
+          description: Only shown to administrators.
+          items:
+            type: string
+        data_planes:
+          type: integer
+          description: Number of gateways that reported in the last hour.
+        created_at:
+          $ref: '#/components/schemas/Time'
+        updated_at:
+          $ref: '#/components/schemas/Time'
     DataPlane:
       type: object
       required:
@@ -2183,7 +2329,10 @@ components:
       properties:
         name:
           type: string
-          description: Common name of its certificate.
+          description: Common name of its certificate, `<namespace>.<pod>` in Kubernetes, or `<cluster>.<identifier>`.
+        cluster:
+          type: string
+          description: Missing for a gateway that receives every workspace.
         state:
           enum:
           - healthy

@@ -34,7 +34,12 @@ func (a *agent) session(ctx context.Context, client syncpb.ConfigSyncClient) (es
 	}
 	c := &connection{stream: stream}
 	status, version := a.gateway.status(ctx)
-	hello := &syncpb.Hello{AgentVersion: internal.Version, SnapshotVersion: version}
+	hello := &syncpb.Hello{
+		AgentVersion: internal.Version, SnapshotVersion: version, Cluster: a.Cluster, InstanceId: a.instance.id,
+	}
+	if a.instance.moved {
+		hello.SnapshotVersion = 0
+	}
 	if err := c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Hello{Hello: hello}}); err != nil {
 		return false, err
 	}

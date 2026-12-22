@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -58,9 +59,20 @@ func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	items := make([]dataPlane, len(nodes))
-	for i, node := range nodes {
-		items[i] = dataPlane{DataPlane: node, State: s.state(node, snapshot.Version)}
+	clusters, err := s.visibleClusters(r)
+	if err != nil {
+		return err
+	}
+	hidden := func(cluster string) bool {
+		return cluster != "" && !slices.ContainsFunc(clusters, func(c store.Cluster) bool { return c.Name == cluster })
+	}
+	wanted := r.URL.Query().Get("cluster")
+	items := []dataPlane{}
+	for _, node := range nodes {
+		if hidden(node.Cluster) || wanted != "" && node.Cluster != wanted {
+			continue
+		}
+		items = append(items, dataPlane{DataPlane: node, State: s.state(node, snapshot.Version)})
 	}
 	reply(w, http.StatusOK, map[string]any{"items": items, "snapshot_version": snapshot.Version})
 	return nil

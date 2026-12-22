@@ -15,14 +15,20 @@ const (
 	podNameKey    = "authentication.kubernetes.io/pod-name"
 )
 
-// PodVerifier recognizes the pods of some service accounts by their token.
+// PodVerifier recognizes pods by their token.
 type PodVerifier struct {
 	Client *Client
 	// Audience must be the one of the tokens: a token issued for another service
 	// is refused.
 	Audience string
-	// ServiceAccounts are the accepted accounts, as "namespace:name".
-	ServiceAccounts []string
+}
+
+// Pod is who presents a token.
+type Pod struct {
+	// Name is "namespace.pod".
+	Name string
+	// ServiceAccount is "namespace:name".
+	ServiceAccount string
 }
 
 type tokenReview struct {
@@ -46,9 +52,9 @@ type tokenReviewStatus struct {
 	} `json:"user"`
 }
 
-// Verify asks Kubernetes whose token it is, and returns "namespace.pod". Any
-// doubt, and any failure of the API, is an error.
-func (v *PodVerifier) Verify(ctx context.Context, token string) (string, error) {
+// Verify asks Kubernetes whose token it is, and returns the pod. Any doubt, and
+// any failure of the API, is an error. The caller decides which accounts it accepts.
+func (v *PodVerifier) Verify(ctx context.Context, token string) (Pod, error) {
 	review := tokenReview{
 		APIVersion: "authentication.k8s.io/v1", Kind: "TokenReview",
 		Spec: tokenReviewSpec{Token: token, Audiences: []string{v.Audience}},
@@ -56,21 +62,21 @@ func (v *PodVerifier) Verify(ctx context.Context, token string) (string, error) 
 	var answer tokenReview
 	err := v.Client.call(ctx, http.MethodPost, "/apis/authentication.k8s.io/v1/tokenreviews", review, &answer)
 	if err != nil {
-		return "", fmt.Errorf("reviewing the token: %w", err)
+		return Pod{}, fmt.Errorf("reviewing the token: %w", err)
 	}
 	status := answer.Status
 	// An API server that ignores audiences leaves them out of its answer.
 	if !status.Authenticated || !slices.Contains(status.Audiences, v.Audience) {
-		return "", errors.New("the token is not valid")
+		return Pod{}, errors.New("the token is not valid")
 	}
 	account, ok := strings.CutPrefix(status.User.Username, accountPrefix)
-	if !ok || !slices.Contains(v.ServiceAccounts, account) {
-		return "", fmt.Errorf("%q may not be a data plane", status.User.Username)
+	if !ok {
+		return Pod{}, fmt.Errorf("%q is not a service account", status.User.Username)
 	}
 	pods := status.User.Extra[podNameKey]
 	if len(pods) != 1 || pods[0] == "" {
-		return "", errors.New("the token does not belong to a pod")
+		return Pod{}, errors.New("the token does not belong to a pod")
 	}
 	namespace, _, _ := strings.Cut(account, ":")
-	return namespace + "." + pods[0], nil
+	return Pod{Name: namespace + "." + pods[0], ServiceAccount: account}, nil
 }

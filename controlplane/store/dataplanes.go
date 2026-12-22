@@ -10,7 +10,9 @@ import (
 
 // DataPlane is the last known state of a gateway.
 type DataPlane struct {
-	Name            string          `json:"name"`
+	Name string `json:"name"`
+	// Cluster is empty for a gateway that receives the whole configuration.
+	Cluster         string          `json:"cluster,omitempty"`
 	AgentVersion    string          `json:"agent_version"`
 	SnapshotVersion uint64          `json:"snapshot_version"`
 	LastError       string          `json:"last_error,omitempty"`
@@ -26,12 +28,12 @@ func (s *Store) SaveDataPlane(ctx context.Context, d DataPlane) error {
 	if len(d.Status) == 0 {
 		d.Status = json.RawMessage("{}")
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, agent_version, snapshot_version, last_error, status, ephemeral)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (name) DO UPDATE SET agent_version = excluded.agent_version,
+	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, cluster, agent_version, snapshot_version, last_error, status, ephemeral)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (name) DO UPDATE SET cluster = excluded.cluster, agent_version = excluded.agent_version,
 			snapshot_version = excluded.snapshot_version, last_error = excluded.last_error,
 			status = excluded.status, ephemeral = excluded.ephemeral, last_seen_at = now()`,
-		d.Name, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.Ephemeral)
+		d.Name, d.Cluster, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.Ephemeral)
 	return err
 }
 
@@ -44,7 +46,7 @@ func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) erro
 
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, agent_version, snapshot_version, last_error, status, first_seen_at, last_seen_at
+	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status, first_seen_at, last_seen_at
 		FROM data_planes ORDER BY name`)
 	if err != nil {
 		return nil, err

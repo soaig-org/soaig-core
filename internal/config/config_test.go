@@ -164,6 +164,42 @@ plugins:
 	}
 }
 
+func TestRestrict(t *testing.T) {
+	workspace := func(name string) string {
+		return "workspace: " + name + "\nupstreams: [{name: u, targets: [{host: " + name + ", port: 1}]}, {name: unused, targets: [{host: x, port: 1}]}]\n" +
+			"services: [{name: s, host: a.b, upstream: u}]\nroutes: [{name: r, service: s, paths: [/" + name + "]}]\n" +
+			"consumers: [{name: c}]\nkeys: [{name: k, consumer: c, sha256: " + strings.Repeat(name[:1], 64) + "}]\n" +
+			"plugins: [{name: metrics, plugin: prometheus}]\n"
+	}
+	whole := compile(t, parse(t, workspace("default")), parse(t, workspace("a-team")), parse(t, workspace("b-team")))
+	whole.Clusters = map[string]config.SnapshotCluster{
+		"one": {Workspaces: []string{"a-team"}}, "two": {Workspaces: []string{"b-team", "default"}}, "none": {},
+	}
+	for cluster, want := range map[string][2]int{"one": {1, 0}, "two": {2, 1}, "none": {0, 0}, "unknown": {0, 0}} {
+		part := whole.Restrict(cluster)
+		for what, got := range map[string]int{
+			"services": len(part.Services), "routes": len(part.Routes), "upstreams": len(part.Upstreams),
+			"consumers": len(part.Consumers), "keys": len(part.Credentials["key-auth"]),
+		} {
+			if got != want[0] {
+				t.Errorf("%s: %d %s, want %d", cluster, got, what, want[0])
+			}
+		}
+		if len(part.GlobalPlugins) != want[1] || part.Clusters != nil || part.Version != whole.Version {
+			t.Errorf("%s: %+v", cluster, part)
+		}
+		content, err := json.Marshal(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"default", "a-team", "b-team"} {
+			if strings.Contains(string(content), `"workspace":"`+name+`"`) != slices.Contains(whole.Clusters[cluster].Workspaces, name) {
+				t.Errorf("%s: %s in %s", cluster, name, content)
+			}
+		}
+	}
+}
+
 func TestPluginResolution(t *testing.T) {
 	limit := func(name, scope string, n int) string {
 		return "  - {name: " + name + ", plugin: rate-limiting, " + scope + "config: {limits: [{window: day, limit: " + strconv.Itoa(n) + "}]}}\n"

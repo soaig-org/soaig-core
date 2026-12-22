@@ -27,32 +27,31 @@ func TestVerify(t *testing.T) {
 	const pod = `"extra":{"authentication.kubernetes.io/pod-name":["gateway-x"]}`
 	const audiences = `"authenticated":true,"audiences":["soaig"]`
 	api := testkube.New(t)
-	verifier := &kubernetes.PodVerifier{Client: client(t, api), Audience: "soaig", ServiceAccounts: []string{"soaig:gateway"}}
+	verifier := &kubernetes.PodVerifier{Client: client(t, api), Audience: "soaig"}
 	api.Review("valid", `{`+audiences+`,"user":{"username":"system:serviceaccount:soaig:gateway",`+pod+`}}`)
-	if name, err := verifier.Verify(t.Context(), "valid"); err != nil || name != "soaig.gateway-x" {
-		t.Errorf("got %q, %v", name, err)
+	want := kubernetes.Pod{Name: "soaig.gateway-x", ServiceAccount: "soaig:gateway"}
+	if got, err := verifier.Verify(t.Context(), "valid"); err != nil || got != want {
+		t.Errorf("got %+v, %v", got, err)
 	}
 
 	for name, status := range map[string]string{
 		"refused by Kubernetes": `{"authenticated":false,"audiences":["soaig"],"user":{"username":"system:serviceaccount:soaig:gateway",` + pod + `}}`,
 		"another audience":      `{"authenticated":true,"audiences":["api"],"user":{"username":"system:serviceaccount:soaig:gateway",` + pod + `}}`,
 		"no audience":           `{"authenticated":true,"user":{"username":"system:serviceaccount:soaig:gateway",` + pod + `}}`,
-		"another account":       `{` + audiences + `,"user":{"username":"system:serviceaccount:soaig:default",` + pod + `}}`,
-		"another namespace":     `{` + audiences + `,"user":{"username":"system:serviceaccount:other:gateway",` + pod + `}}`,
 		"a user":                `{` + audiences + `,"user":{"username":"soaig:gateway",` + pod + `}}`,
 		"no pod":                `{` + audiences + `,"user":{"username":"system:serviceaccount:soaig:gateway"}}`,
 		"an empty pod":          `{` + audiences + `,"user":{"username":"system:serviceaccount:soaig:gateway","extra":{"authentication.kubernetes.io/pod-name":[""]}}}`,
 	} {
 		api.Review("doubtful", status)
 		if got, err := verifier.Verify(t.Context(), "doubtful"); err == nil {
-			t.Errorf("%s: accepted as %q", name, got)
+			t.Errorf("%s: accepted as %+v", name, got)
 		}
 	}
 }
 
 func TestVerifyRefusesWhenTheAPIFails(t *testing.T) {
 	api := testkube.New(t)
-	verifier := &kubernetes.PodVerifier{Client: client(t, api), Audience: "soaig", ServiceAccounts: []string{"soaig:gateway"}}
+	verifier := &kubernetes.PodVerifier{Client: client(t, api), Audience: "soaig"}
 	for want, answer := range map[string]http.HandlerFunc{
 		"403: not allowed": func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, `{"message":"not allowed"}`, http.StatusForbidden)

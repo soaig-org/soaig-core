@@ -143,6 +143,8 @@ test_stack() {
   compose run --rm test-integration
   # shellcheck source=tests/resilience.sh
   . tests/resilience.sh
+  # shellcheck source=tests/clusters.sh
+  . tests/clusters.sh
 }
 
 test_endurance() {

@@ -82,11 +82,11 @@ func loadAuthority(dir string) (*authority, error) {
 }
 
 // issue returns a certificate and its key, in PEM.
-func (a *authority) issue(name string, usage x509.ExtKeyUsage, hosts []string, now time.Time) (cert, key []byte, err error) {
+func (a *authority) issue(subject pkix.Name, usage x509.ExtKeyUsage, hosts []string, now time.Time) (cert, key []byte, err error) {
 	private := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	template := &x509.Certificate{
 		SerialNumber: serial(),
-		Subject:      pkix.Name{CommonName: name},
+		Subject:      subject,
 		NotBefore:    now.Add(-time.Minute),
 		NotAfter:     now.Add(validity),
 		KeyUsage:     x509.KeyUsageDigitalSignature,

@@ -380,6 +380,11 @@ func TestLostDatabase(t *testing.T) {
 		"Tokens":          func() error { _, err := s.Tokens(ctx, "x"); return err },
 		"CreateToken":     func() error { _, err := s.CreateToken(ctx, "x", "t", "h", time.Now()); return err },
 		"DeleteToken":     func() error { return s.DeleteToken(ctx, "x", "t") },
+		"Clusters":        func() error { _, err := s.Clusters(ctx); return err },
+		"Cluster":         func() error { _, err := s.Cluster(ctx, "x"); return err },
+		"RegisterCluster": func() error { return s.RegisterCluster(ctx, "x") },
+		"PutCluster":      func() error { _, err := s.PutCluster(ctx, "x", config.SnapshotCluster{}); return err },
+		"DeleteCluster":   func() error { return s.DeleteCluster(ctx, "x") },
 		"Audit":           func() error { _, err := s.Audit(ctx, store.AuditFilter{Limit: 1}); return err },
 	}
 	for name, call := range calls {
@@ -421,6 +426,7 @@ func TestWritesAreAtomic(t *testing.T) {
 		"saving an entity":     "ALTER TABLE entities ADD CHECK (name <> 's')",
 		"taking a version":     "DROP SEQUENCE snapshot_version CASCADE",
 		"recording the change": "DROP TABLE audit_log",
+		"listing the clusters": "ALTER TABLE clusters RENAME TO other",
 		"publishing":           "ALTER TABLE snapshots ADD CHECK (version < 2)",
 	} {
 		url := testdb.New(t)
