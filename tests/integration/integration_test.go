@@ -259,6 +259,37 @@ func TestMetricsOfTheControlPlane(t *testing.T) {
 	}
 }
 
+func TestLoadOfTheWorkers(t *testing.T) {
+	type fleet struct {
+		Items []struct {
+			Status struct {
+				Workers          int   `json:"workers"`
+				ConnectionsLimit int   `json:"connections_limit"`
+				Saturated        *bool `json:"saturated"`
+				WorkerLoad       []struct {
+					CPU float64 `json:"cpu"`
+				} `json:"worker_load"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	told := func() bool {
+		_, body := call(t, http.MethodGet, admin+"/v1/data-planes", "", map[string]string{"Authorization": "Bearer " + token})
+		var nodes fleet
+		if json.Unmarshal([]byte(body), &nodes) != nil || len(nodes.Items) == 0 {
+			return false
+		}
+		status := nodes.Items[0].Status
+		return status.Saturated != nil && status.ConnectionsLimit > 0 && len(status.WorkerLoad) == status.Workers &&
+			status.WorkerLoad[0].CPU > 0
+	}
+	// The gateway sends its status every 10 seconds.
+	for deadline := time.Now().Add(30 * time.Second); !told(); time.Sleep(500 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the load of a worker is missing")
+		}
+	}
+}
+
 func TestProxy(t *testing.T) {
 	host := workspace(t, `
 services: [{name: echo, host: echo, port: 8080, path: /base}]

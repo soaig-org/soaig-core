@@ -7,6 +7,7 @@ set -eu
 root=/opt/soaig
 run=/tmp/soaig
 export SOAIG_SNAPSHOT="${SOAIG_SNAPSHOT:-/var/lib/soaig/snapshot.json}"
+export SOAIG_WORKER_CONNECTIONS="${SOAIG_WORKER_CONNECTIONS:-16384}"
 
 die() {
   echo "soaig-gateway: $*" >&2
@@ -34,7 +35,7 @@ setting() {
 {
   setting SOAIG_WORKERS "${SOAIG_WORKERS:-auto}"
   setting SOAIG_LOG_LEVEL "${SOAIG_LOG_LEVEL:-notice}"
-  setting SOAIG_WORKER_CONNECTIONS "${SOAIG_WORKER_CONNECTIONS:-16384}"
+  setting SOAIG_WORKER_CONNECTIONS "$SOAIG_WORKER_CONNECTIONS"
   setting SOAIG_UPSTREAM_KEEPALIVE "${SOAIG_UPSTREAM_KEEPALIVE:-1024}"
   setting SOAIG_COUNTERS_SIZE "${SOAIG_COUNTERS_SIZE:-64m}"
   setting SOAIG_METRICS_SIZE "${SOAIG_METRICS_SIZE:-16m}"
