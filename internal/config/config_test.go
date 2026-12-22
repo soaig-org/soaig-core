@@ -116,6 +116,22 @@ func TestCompileResolvesReferences(t *testing.T) {
 	}
 }
 
+// 0 turns the retries of the service off, so it must not vanish on the way.
+func TestCompileKeepsTheLimitsOfARoute(t *testing.T) {
+	s := compile(t, parse(t, `
+services: [{name: s, host: a.b}]
+routes:
+  - {name: inherits, service: s, paths: [/a]}
+  - {name: replaces, service: s, paths: [/b], retries: 0, connect_timeout: 1, write_timeout: 2, read_timeout: 3}
+`))
+	for i, want := range []string{"", `,"retries":0,"connect_timeout":1,"write_timeout":2,"read_timeout":3`} {
+		got, err := json.Marshal(s.Routes[i].RouteSpec)
+		if err != nil || !strings.HasSuffix(string(got), `"preserve_host":false`+want+"}") {
+			t.Errorf("%s, %v", got, err)
+		}
+	}
+}
+
 func TestCompileIsDeterministic(t *testing.T) {
 	d := parse(t, complete)
 	reversed := entities(d)

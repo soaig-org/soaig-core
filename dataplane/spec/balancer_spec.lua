@@ -7,15 +7,12 @@ describe("balancer", function()
     return { host = host, port = 80, weight = 1 }
   end
 
-  local function service(targets, options)
-    local s = {
-      host = "api.local", tls = false, retries = 2, targets = targets, distinct_targets = targets,
-      connect_timeout = 1, write_timeout = 2, read_timeout = 3,
-    }
-    for key, value in pairs(options or {}) do
-      s[key] = value
-    end
-    return s
+  local function service(targets, tls)
+    return { host = "api.local", tls = tls or false, targets = targets, distinct_targets = targets }
+  end
+
+  local function context(to, retries)
+    return { service = to, route = { retries = retries or 2, connect_timeout = 1, write_timeout = 2, read_timeout = 3 } }
   end
 
   before_each(function()
@@ -42,7 +39,7 @@ describe("balancer", function()
 
   it("connects to the chosen target", function()
     local request = helpers.request()
-    local ctx = { service = service({ target("a") }) }
+    local ctx = context(service({ target("a") }))
     request.ctx.soaig = ctx
     assert.is_true(balancer.prepare(ctx))
     balancer.run()
@@ -54,7 +51,7 @@ describe("balancer", function()
 
   it("leaves out unhealthy targets, unless they all are", function()
     local a, b = target("a"), target("b")
-    local ctx = { service = service({ a, b, a }) }
+    local ctx = context(service({ a, b, a }))
     b.down = true
     for _ = 1, 4 do
       balancer.prepare(ctx)
@@ -71,7 +68,7 @@ describe("balancer", function()
 
   it("separates the connections of TLS services", function()
     local request = helpers.request()
-    local ctx = { service = service({ target("a") }, { tls = true, retries = 0 }) }
+    local ctx = context(service({ target("a") }, true), 0)
     request.ctx.soaig = ctx
     balancer.prepare(ctx)
     balancer.run()
@@ -83,7 +80,7 @@ describe("balancer", function()
     local s = service({ target("a"), target("b") })
     local seen = {}
     for i = 1, 4 do
-      local ctx = { service = s }
+      local ctx = context(s)
       balancer.prepare(ctx)
       seen[i] = ctx.address
     end
@@ -94,7 +91,7 @@ describe("balancer", function()
 
   it("retries on another target", function()
     local request = helpers.request()
-    local ctx = { service = service({ target("a"), target("b") }) }
+    local ctx = context(service({ target("a"), target("b") }))
     request.ctx.soaig = ctx
     balancer.prepare(ctx)
     balancer.run()
@@ -106,7 +103,7 @@ describe("balancer", function()
 
   it("retries on the same target when it is the only one", function()
     local request = helpers.request()
-    local ctx = { service = service({ target("a") }) }
+    local ctx = context(service({ target("a") }))
     request.ctx.soaig = ctx
     balancer.prepare(ctx)
     balancer.run()
@@ -115,13 +112,13 @@ describe("balancer", function()
   end)
 
   it("explains why no target can be used", function()
-    assert.same({ nil, "no target available" }, { balancer.prepare({ service = service({}) }) })
-    assert.same({ nil, "cannot resolve z: unknown" }, { balancer.prepare({ service = service({ target("z") }) }) })
+    assert.same({ nil, "no target available" }, { balancer.prepare(context(service({}))) })
+    assert.same({ nil, "cannot resolve z: unknown" }, { balancer.prepare(context(service({ target("z") }))) })
   end)
 
   it("reports errors of nginx", function()
     local request = helpers.request()
-    local ctx = { service = service({ target("a") }) }
+    local ctx = context(service({ target("a") }))
     request.ctx.soaig = ctx
     balancer.prepare(ctx)
     keepalive_error = "no pool"

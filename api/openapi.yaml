@@ -2252,6 +2252,14 @@ components:
           $ref: schemas/route.json#/properties/strip_path
         preserve_host:
           $ref: schemas/route.json#/properties/preserve_host
+        retries:
+          $ref: schemas/route.json#/properties/retries
+        connect_timeout:
+          $ref: schemas/route.json#/properties/connect_timeout
+        write_timeout:
+          $ref: schemas/route.json#/properties/write_timeout
+        read_timeout:
+          $ref: schemas/route.json#/properties/read_timeout
     RouteDocument:
       $ref: schemas/route.json
     Consumer:
