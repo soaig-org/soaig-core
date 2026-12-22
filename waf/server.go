@@ -56,13 +56,11 @@ func Handler(logger *slog.Logger) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		case <-r.Context().Done():
-			// The gateway no longer waits for the answer.
+		if !enter(r.Context(), slots, settings) {
+			http.Error(w, "too many requests to inspect", http.StatusServiceUnavailable)
 			return
 		}
+		defer func() { <-slots }()
 		verdict, err := inspect(engine, request, settings)
 		if err != nil {
 			logger.Error("inspection failed", "error", err)
@@ -72,6 +70,19 @@ func Handler(logger *slog.Logger) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(verdict)
 	})
+}
+
+// enter waits for a slot during half of the timeout at most. An inspection that starts
+// later could end after the gateway gave up, and only delay the ones that follow.
+func enter(ctx context.Context, slots chan<- struct{}, settings Settings) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(settings.Timeout)*time.Millisecond/2)
+	defer cancel()
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func inspect(engine func() (*Engine, error), request *Request, settings Settings) (Verdict, error) {

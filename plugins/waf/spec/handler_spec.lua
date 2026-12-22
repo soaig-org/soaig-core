@@ -64,8 +64,10 @@ describe("waf", function()
     assert.equal("a\n\nb", body)
     assert.equal("/tmp/soaig/waf.sock", sent.socket)
     assert.equal(2000, sent.timeout)
-    assert.same({ paranoia_level = 1, threshold = 5, exceptions = { { rule = 942100, field = "ARGS:a" } } },
-      cjson.decode(sent.headers["Soaig-Settings"]))
+    assert.same(
+      { paranoia_level = 1, threshold = 5, timeout = 2000, exceptions = { { rule = 942100, field = "ARGS:a" } } },
+      cjson.decode(sent.headers["Soaig-Settings"])
+    )
     assert.same({ "none", "false" }, { result() })
     access()
     assert.is_nil(sent.headers["Soaig-Settings"]:find("exceptions"))

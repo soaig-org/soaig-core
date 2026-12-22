@@ -57,6 +57,8 @@ The plugins `http-log` and `fluent-bit` send the same finding with the request, 
 
 ## Limits
 
+- The rules read some places less than others. Attacks may pass in the attributes of an XML document, in the content of an uploaded file, and in a JSON body that is announced as a form.
+- An inspection costs processor time, and much more for a large body. When too many arrive, the engine refuses the ones that waited for half of the `timeout`, and `on_failure` applies. The routes with this plugin share the engine, across all the workspaces: put `rate-limiting` on them, and lower `max_body_size` to what they need.
 - The answers of your services are not inspected.
 - The plugin runs after the authentication and the quotas, and before the plugins that change the request.
 - Messages for a language model often speak of code and commands, which look like attacks. Leave these routes out.
