@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#4f289733d7bbc37fc231e78b425e54550daa4325 .
+ADD https://github.com/soaig-org/soaig-portal.git#a9831ec6bcb75ddcc0037e373fda6e35897a56de .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 # Rebuilds and restarts when a mounted Go file changes.
