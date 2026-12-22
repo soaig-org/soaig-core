@@ -129,6 +129,22 @@ describe("llm-proxy", function()
     assert.same({ 400, "bad_request" }, { code(call(conf, '{"model":"large","model":"small"}')) })
   end)
 
+  it("refuses a field that some providers would read under another spelling", function()
+    local conf = prepare({ models = { "small" } })
+    for _, field in ipairs({ '"Model":"big"', '"BACKGROUND":true', '"max_to\226\132\170ens":9', '"\197\191tream":true' }) do
+      assert.same({ 400, "bad_request" }, { code(call(conf, '{"model":"small",' .. field .. "}")) })
+    end
+    assert.is_nil(call(conf, '{"model":"small","myOption":1}').exited)
+  end)
+
+  it("ignores a consumption that is not a number of tokens", function()
+    local request = call(prepare(), CHAT)
+    answer(request, "application/json", { '{"usage":{"prompt_tokens":-5,"completion_tokens":NaN}}' })
+    assert.same({ input = 0, cached_input = 0, cache_write = 0, output = 0 }, soaig.llm.call().usage)
+    answer(request, "application/json", { '{"usage":{"prompt_tokens":1e999,"completion_tokens":7}}' })
+    assert.same({ input = 0, cached_input = 0, cache_write = 0, output = 7 }, soaig.llm.call().usage)
+  end)
+
   it("asks for the consumption of a stream", function()
     local function options(body, conf)
       return cjson.decode(call(conf or prepare(), body).sent).stream_options

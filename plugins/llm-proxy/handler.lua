@@ -26,6 +26,15 @@ local ENDPOINTS = {
 
 local CREDENTIALS = { "Authorization", "X-API-Key", "API-Key" }
 
+-- Fields that decide what a call may do and how many tokens it consumes.
+local CHECKED = {}
+for _, name in ipairs({
+  "model", "stream", "stream_options", "background", "max_tokens", "max_completion_tokens", "max_output_tokens",
+  "messages", "input",
+}) do
+  CHECKED[name] = true
+end
+
 function _M.prepare(config)
   local allowed
   for _, model in ipairs(config.models) do
@@ -56,6 +65,17 @@ local function endpoint(conf)
   return method == "GET" and (path:find("/models$") or path:find("/models/[^/]+$")) and "models" or nil
 end
 
+--- A checked field under another spelling, such as `Model`, or nil. Servers written
+-- in Go, such as Ollama, ignore the case, also of the letters "ſ" and "K" (Kelvin).
+local function misspelled(document)
+  for name in pairs(document) do
+    local folded = name:lower():gsub("\197\191", "s"):gsub("\226\132\170", "k")
+    if folded ~= name and CHECKED[folded] then
+      return folded
+    end
+  end
+end
+
 --- Reads the document sent by the client. Returns nil once it has been refused.
 local function read_request()
   local size = soaig.request.body_size()
@@ -67,6 +87,11 @@ local function read_request()
   local document = cjson.decode(body or "")
   if type(document) ~= "table" or type(document.model) ~= "string" then
     soaig.llm.refuse(400, "bad_request", "The body must be a JSON document, not compressed, with a model.")
+    return nil
+  end
+  local field = misspelled(document)
+  if field then
+    soaig.llm.refuse(400, "bad_request", "The field " .. field .. " must be written exactly like this.")
     return nil
   end
   if document.background == true then

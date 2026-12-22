@@ -66,6 +66,7 @@ Only the calls whose tokens can be counted, and the ones that consume none: `/ch
 
 - A background call of Responses is refused: its consumption never comes back through the gateway.
 - `models` lists the models that clients may call. A plugin on a consumer replaces the one of the service, for instance with a longer list.
+- A field such as `Model` in place of `model` gets a 400: some providers ignore the case, and would read what the gateway did not check.
 - The provider does not receive the address of the client, nor the name of the consumer.
 
 ## Tokens
