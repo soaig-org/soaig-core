@@ -27,6 +27,11 @@ describe("soaig SDK", function()
     assert.is_nil(soaig.request.query("flag"))
   end)
 
+  it("summarizes the request with a path that is always text", function()
+    helpers.context({ path = "/caf\255/%2F" })
+    assert.equal("/caf%FF/%2F", soaig.request.summary().path)
+  end)
+
   it("changes the request", function()
     local request = helpers.context({ headers = { A = "1" }, args = { key = "s", other = "o" } })
     soaig.request.set_header("B", "2")

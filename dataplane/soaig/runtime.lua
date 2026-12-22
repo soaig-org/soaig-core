@@ -13,7 +13,9 @@ local soaig = require "soaig"
 local node_status = require "soaig.status"
 local uri = require "soaig.uri"
 
+local gsub = string.gsub
 local lower = string.lower
+local match = string.match
 local sub = string.sub
 local traceback = debug.traceback
 
@@ -124,7 +126,18 @@ local function forward(ctx, prefix_length)
   var.soaig_scheme = service.scheme
   var.soaig_uri = target
   var.soaig_upstream_name = service.host
-  var.soaig_upstream_host = route.preserve_host and var.http_host or service.host_header
+  local client_host = var.http_host
+  var.soaig_upstream_host = route.preserve_host and client_host and client_host ~= "" and client_host or service.host_header
+end
+
+--- True when the Host header names the host that nginx read. The request line can
+-- hold another one: RFC 9112 forbids it, and nginx refuses it in HTTP/2.
+local function same_host(host, header)
+  if not header or header == "" or header == host then
+    return true
+  end
+  local name = match(header, "^%b[]") or match(header, "^[^:]*")
+  return lower((gsub(name, "%.$", ""))) == host
 end
 
 --- Finds the route, runs the plugins and chooses the target.
@@ -136,13 +149,17 @@ function _M.access()
     return fail(503, "no_configuration", "The gateway has no configuration yet.")
   end
 
+  local host = lower(ngx.var.host or "")
+  if not same_host(host, ngx.var.http_host) then
+    return fail(400)
+  end
+
   ctx.path = uri.normalize(ngx.var.request_uri)
   run(snapshot.global_plan, "rewrite", ctx, true)
   if ctx.exited then
     return
   end
 
-  local host = lower(ngx.var.host or "")
   local route, prefix_length = snapshot.router:match(host, ctx.path, ngx.req.get_method(), soaig.request.header)
   if not route then
     return fail(404)
