@@ -9,6 +9,7 @@ env SOAIG_SNAPSHOT;
 env SOAIG_PLUGINS;
 env SOAIG_CERTIFICATES_DIR;
 env SOAIG_REDIS_URL;
+env SOAIG_SECRETS_DIR;
 env SOAIG_MAX_BODY_SIZE;
 env SOAIG_BODY_SIZE_CEILING;
 
@@ -51,6 +52,9 @@ http {
     keepalive_requests 10000;
     client_header_timeout 10s;
     client_body_timeout 60s;
+    # Above it, a body goes through a file. Plugins read the prompts of agents,
+    # which often weigh hundreds of kilobytes.
+    client_body_buffer_size 1m;
     send_timeout 60s;
     large_client_header_buffers 4 16k;
     # The limit of each service, in soaig/body.lua, comes after this one.
@@ -71,6 +75,14 @@ http {
         default "$http_x_forwarded_for, $realip_remote_addr";
         ""      $realip_remote_addr;
     }
+
+    # Who the client is, unless a plugin hides it from the service. nginx does not
+    # send an empty header.
+    map $soaig_hide_client $soaig_sent_address { "" $remote_addr; default ""; }
+    map $soaig_hide_client $soaig_sent_forwarded_for { "" $soaig_forwarded_for; default ""; }
+    map $soaig_hide_client $soaig_sent_consumer_id { "" $soaig_consumer_id; default ""; }
+    map $soaig_hide_client $soaig_sent_consumer_name { "" $soaig_consumer_name; default ""; }
+    map $soaig_hide_client $soaig_sent_consumer_groups { "" $soaig_consumer_groups; default ""; }
 
     upstream soaig_upstream {
         server 0.0.0.1;
@@ -98,6 +110,7 @@ http {
             set $soaig_consumer_id "";
             set $soaig_consumer_name "";
             set $soaig_consumer_groups "";
+            set $soaig_hide_client "";
 
             access_by_lua_block { require("soaig.runtime").access() }
             header_filter_by_lua_block { require("soaig.runtime").header_filter() }
@@ -108,15 +121,15 @@ http {
             proxy_set_header Host $soaig_upstream_host;
             proxy_set_header Connection $soaig_connection;
             proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $soaig_forwarded_for;
+            proxy_set_header X-Real-IP $soaig_sent_address;
+            proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-Host $http_host;
             proxy_set_header X-Forwarded-Port $server_port;
             # Always written by the gateway: a client cannot forge its identity.
-            proxy_set_header X-Consumer-ID $soaig_consumer_id;
-            proxy_set_header X-Consumer-Name $soaig_consumer_name;
-            proxy_set_header X-Consumer-Groups $soaig_consumer_groups;
+            proxy_set_header X-Consumer-ID $soaig_sent_consumer_id;
+            proxy_set_header X-Consumer-Name $soaig_sent_consumer_name;
+            proxy_set_header X-Consumer-Groups $soaig_sent_consumer_groups;
 
             # Streams (SSE, LLM answers) are relayed as they arrive.
             proxy_buffering off;

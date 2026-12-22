@@ -41,6 +41,7 @@ local function fake_req(options, headers)
     http_version = function() return options.http_version or 1.1 end,
     read_body = options.read_body or function() end,
     get_body_data = function() return options.body end,
+    set_body_data = function(value) options.body = value end,
     get_body_file = function() return options.body_file end,
   }
 end
