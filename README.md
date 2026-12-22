@@ -131,7 +131,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on through the API | Single sign-on in the portal |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state of the gateways, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
 
 ## Settings
 

@@ -329,6 +329,26 @@ func TestDataPlanes(t *testing.T) {
 	}
 }
 
+func TestActivities(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	for _, node := range []store.DataPlane{
+		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[]}}`)},
+		{Name: "older-version", Status: json.RawMessage(`{"workers":4}`)},
+	} {
+		if err := s.SaveDataPlane(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Activities(ctx)
+	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Report) != `{"services": []}` || got[0].LastSeenAt.IsZero() {
+		t.Errorf("%+v, %v", got, err)
+	}
+	nodes, err := s.DataPlanes(ctx)
+	if err != nil || strings.Contains(string(nodes[0].Status), "activity") {
+		t.Errorf("the list of the gateways shows %s, %v", nodes[0].Status, err)
+	}
+}
+
 func TestOldSnapshotsAreRemoved(t *testing.T) {
 	url := testdb.New(t)
 	s, ctx := open(t, url), t.Context()
@@ -366,6 +386,7 @@ func TestLostDatabase(t *testing.T) {
 		"LatestSnapshot":  func() error { _, err := s.LatestSnapshot(ctx); return err },
 		"Listen":          func() error { return s.Listen(ctx, func() {}) },
 		"SaveDataPlane":   func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
+		"Activities":      func() error { _, err := s.Activities(ctx); return err },
 		"DataPlanes":      func() error { _, err := s.DataPlanes(ctx); return err },
 		"Users":           func() error { _, err := s.Users(ctx, "", 1); return err },
 		"User":            func() error { _, err := s.User(ctx, "x"); return err },
