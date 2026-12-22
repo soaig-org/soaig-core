@@ -127,6 +127,23 @@ soaigctl certs --dir tls --cluster payments # beside the authority of the contro
 
 The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with that certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
 
+## Publish a gRPC service
+
+Give the service the protocol `grpc`, or `grpcs` with TLS. A route takes a whole gRPC service, or one method:
+
+```yaml
+format: soaig/v1
+services:
+  - { name: orders, protocol: grpc, host: orders.internal, port: 50051 }
+routes:
+  - { name: orders, service: orders, paths: [/shop.v1.Orders] }
+  - { name: cancel, service: orders, paths: [/shop.v1.Orders/Cancel] }
+```
+
+Clients connect to the port of the gateway, with or without TLS. Streams work in both directions. The keys, the tokens, the groups, the quotas, the logs and the metrics apply, and the refusals are errors of gRPC. The plugins that read or write a body, such as `waf` or `request-size-limiting`, do not work with gRPC: the control plane refuses them on these routes.
+
+`read_timeout` ends a stream when the service sends nothing for 60 seconds. Raise it for the streams that stay silent longer, up to an hour. A health check with `protocol: grpc` calls the standard service `grpc.health.v1.Health`.
+
 ## Offer an API to AI agents
 
 The plugin [`mcp`](plugins/mcp) turns the operations of an API into tools for AI agents, over the [Model Context Protocol](https://modelcontextprotocol.io). `soaigctl tools` writes its configuration from an OpenAPI 3 document:
@@ -161,8 +178,8 @@ The gateway serves from memory. When the control plane or the database is down, 
 
 | Area | Available | Not yet |
 | --- | --- | --- |
-| Routing | Hosts, wildcards, path prefixes, methods, headers | gRPC and TCP services |
-| Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket | Circuit breaker |
+| Routing | Hosts, wildcards, path prefixes, methods, headers, gRPC services and methods | TCP services |
+| Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket, gRPC | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field | Inspection of the answers |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
@@ -190,7 +207,7 @@ Gateway:
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
-| `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused |
+| `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused. A gRPC call only meets it when it announces its length |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output |
 | `SOAIG_HTTP_PORT`, `SOAIG_HTTPS_PORT`, `SOAIG_STATUS_PORT` | `8000`, `8443`, `8100` | Ports. The status port serves `/health`, `/ready`, `/status` and `/metrics`: keep it private |
 

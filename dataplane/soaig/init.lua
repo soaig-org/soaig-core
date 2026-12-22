@@ -3,6 +3,7 @@
 -- number of `soaig.version`.
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
+local grpc = require "soaig.grpc"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
@@ -157,8 +158,12 @@ function soaig.request.rewrite(request)
 end
 
 --- Size of the request body, in bytes. A body sent without its length is read
--- first, up to SOAIG_BODY_SIZE_CEILING. Returns nil when it cannot be known.
+-- first, up to SOAIG_BODY_SIZE_CEILING. Returns nil when it cannot be known, as for
+-- a gRPC call: it is a stream, which goes on after the access phase.
 function soaig.request.body_size()
+  if grpc.is_call() then
+    return nil
+  end
   local declared = tonumber(ngx.var.http_content_length)
   if declared then
     return declared
@@ -187,8 +192,8 @@ end
 
 --- First bytes of the body, and whether there are more. Without a limit, all of
 -- it. For the access phase: it waits for the whole body, as nginx does before it
--- calls the upstream. Returns nil when there is no body, or when the gateway will
--- refuse it for its size.
+-- calls the upstream. Returns nil when there is no body, when the gateway will
+-- refuse it for its size, and for a gRPC call.
 function soaig.request.body(limit)
   local size = soaig.request.body_size()
   if not size or size == 0 or size > context().max_body_size then
@@ -268,7 +273,9 @@ function soaig.request.summary()
     method = ngx.req.get_method(),
     host = var.host,
     path = printable(ctx.path),
-    status = ngx.status,
+    status = soaig.response.status(),
+    -- Result of a gRPC call, 0 when it succeeded.
+    grpc_status = ctx.grpc_status,
     bytes_received = tonumber(var.request_length),
     bytes_sent = tonumber(var.bytes_sent),
     workspace = route and route.workspace,
@@ -325,8 +332,10 @@ function soaig.response.last_chunk()
   return ngx.arg[2] == true
 end
 
+--- Status of the response. A gRPC call always answers 200: once it is over, in the
+-- log phase, this is the status that its result stands for.
 function soaig.response.status()
-  return ngx.status
+  return context().status or ngx.status
 end
 
 --- Changes the status, for the header_filter phase.
@@ -335,12 +344,18 @@ function soaig.response.set_status(status)
 end
 
 --- Ends the request with a response from the gateway.
--- `body` is sent as JSON when it is a table.
+-- `body` is sent as JSON when it is a table. A gRPC client gets an error of gRPC,
+-- with the message of the document.
 function soaig.response.exit(status, body, headers)
   context().exited = true
   ngx.status = status
   for name, value in pairs(headers or {}) do
     ngx.header[name] = value
+  end
+  if status >= 400 and grpc.is_call() then
+    grpc.set_error(status, type(body) == "table" and body.error and body.error.message)
+    ngx.send_headers()
+    return ngx.exit(200)
   end
   if type(body) == "table" then
     ngx.header["Content-Type"] = "application/json; charset=utf-8"

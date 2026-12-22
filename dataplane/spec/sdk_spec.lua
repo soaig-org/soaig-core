@@ -72,6 +72,27 @@ describe("soaig SDK", function()
     os.remove(file)
   end)
 
+  it("cannot tell the size of a gRPC call, nor read it", function()
+    helpers.context({ http_version = 2, var = { http_content_type = "application/grpc", http_content_length = "7" }, body = "abc" })
+    assert.is_nil(soaig.request.body_size())
+    assert.is_nil(soaig.request.body())
+  end)
+
+  it("ends a gRPC call with an error of the protocol", function()
+    local function exit(...)
+      local request = helpers.context({ http_version = 2, var = { http_content_type = "application/grpc" } })
+      soaig.response.exit(...)
+      return request
+    end
+    local request = exit(401, { error = { code = "unauthorized", message = "No." } }, { ["WWW-Authenticate"] = "Key" })
+    assert.equal(200, request.exited)
+    assert.is_true(request.headers_sent)
+    assert.equal("No.", request.header["grpc-message"])
+    assert.equal("Key", request.header["WWW-Authenticate"])
+    assert.equal(14, exit(503, "text").header["grpc-status"])
+    assert.equal(204, exit(204).exited)
+  end)
+
   it("reads the start of the body", function()
     local function read(options, length)
       options.var = { http_content_length = length or "6" }

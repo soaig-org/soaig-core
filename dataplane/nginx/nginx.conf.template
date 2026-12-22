@@ -42,7 +42,7 @@ http {
     log_format soaig escape=json
         '{"time":"$time_iso8601","client":"$remote_addr","method":"$request_method","host":"$host",'
         '"path":"$uri","status":$status,"bytes":$bytes_sent,"duration":$request_time,'
-        '"upstream":"$upstream_addr","upstream_duration":"$upstream_response_time",'
+        '"grpc_status":"$upstream_trailer_grpc_status$sent_http_grpc_status","upstream":"$upstream_addr","upstream_duration":"$upstream_response_time",'
         '"consumer":"$soaig_consumer_name","request_id":"$request_id"}';
 
     sendfile on;
@@ -97,8 +97,25 @@ http {
         keepalive 0;
     }
 
+    # The same, apart: a connection of HTTP/1.1 cannot carry a gRPC call to a server
+    # that speaks both on one port.
+    upstream soaig_grpc_upstream {
+        server 0.0.0.1;
+        balancer_by_lua_block { require("soaig.runtime").balancer() }
+        balancer_keepalive @SOAIG_UPSTREAM_KEEPALIVE@;
+        keepalive 0;
+    }
+
+    grpc_ssl_server_name on;
+    grpc_ssl_verify on;
+    grpc_ssl_verify_depth 5;
+    grpc_ssl_protocols TLSv1.2 TLSv1.3;
+    grpc_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
     server {
         listen @SOAIG_HTTP_PORT@ reuseport backlog=16384;
+        # Without TLS too: a gRPC client then speaks HTTP/2 from the first byte.
+        http2 on;
         include /tmp/soaig/tls.conf;
         server_name _;
         access_log @SOAIG_ACCESS_LOG@;
@@ -145,6 +162,34 @@ http {
             proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
+
+        # Services that speak gRPC. The location above has done all the work of the
+        # access phase before it sends a call here.
+        location @grpc {
+            rewrite_by_lua_block { require("soaig.runtime").resume() }
+            header_filter_by_lua_block { require("soaig.runtime").header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").body_filter() }
+            log_by_lua_block { require("soaig.runtime").log() }
+
+            # A call may be a stream without end, which nginx never stores. The client
+            # may stay silent as long as the largest read_timeout lets the service.
+            client_max_body_size 0;
+            client_body_timeout 1h;
+
+            grpc_set_header Host $soaig_upstream_host;
+            grpc_set_header X-Real-IP $soaig_sent_address;
+            grpc_set_header X-Forwarded-For $soaig_sent_forwarded_for;
+            grpc_set_header X-Forwarded-Proto $scheme;
+            grpc_set_header X-Forwarded-Host $http_host;
+            grpc_set_header X-Forwarded-Port $server_port;
+            grpc_set_header X-Consumer-ID $soaig_sent_consumer_id;
+            grpc_set_header X-Consumer-Name $soaig_sent_consumer_name;
+            grpc_set_header X-Consumer-Groups $soaig_sent_consumer_groups;
+
+            grpc_next_upstream error timeout;
+            grpc_ssl_name $soaig_upstream_name;
+            grpc_pass $soaig_scheme://soaig_grpc_upstream;
+        }
     }
 
     # Read-only status of the node. Keep this port off the public network.
@@ -164,6 +209,13 @@ http {
         access_log off;
         location = /reload { content_by_lua_block { require("soaig.status").reload() } }
         location = /status { content_by_lua_block { require("soaig.status").report() } }
+        # Lua cannot speak HTTP/2: soaig/health.lua asks nginx to call the target.
+        location = /grpc.health.v1.Health/Check {
+            grpc_set_header Host $http_host;
+            grpc_set_header X-Soaig-Target "";
+            grpc_ssl_name $host;
+            grpc_pass $http_x_soaig_target;
+        }
         location / { return 404; }
     }
 }

@@ -138,7 +138,7 @@ func (s *Store) changeClusters(ctx context.Context, change func(pgx.Tx, []Cluste
 		if err := change(tx, clusters); err != nil {
 			return err
 		}
-		snapshot, err := compile(ctx, tx, entities)
+		snapshot, err := s.compile(ctx, tx, entities)
 		if err != nil {
 			return err
 		}

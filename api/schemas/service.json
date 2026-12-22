@@ -17,9 +17,12 @@
     "protocol": {
       "enum": [
         "http",
-        "https"
+        "https",
+        "grpc",
+        "grpcs"
       ],
-      "default": "http"
+      "default": "http",
+      "description": "How the gateway calls the API. The ones that end in s use TLS. WebSocket works with http and https."
     },
     "host": {
       "type": "string",
@@ -31,13 +34,13 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 65535,
-      "description": "Defaults to 80 for http and 443 for https."
+      "description": "Defaults to 80 for http and grpc, 443 for https and grpcs."
     },
     "path": {
       "type": "string",
       "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-F]{2})*$",
       "default": "/",
-      "description": "Prefix added to every request path."
+      "description": "Prefix added to every request path. A gRPC service has none."
     },
     "upstream": {
       "type": "string",
@@ -49,13 +52,13 @@
       "minimum": 0,
       "maximum": 10,
       "default": 2,
-      "description": "Other attempts when the API cannot be reached, does not answer in time or answers 502, 503 or 504. A POST or a PATCH that was already sent is never repeated."
+      "description": "Other attempts when the API cannot be reached, does not answer in time or answers 502, 503 or 504. A POST, a PATCH or a gRPC call that was already sent is never repeated."
     },
     "max_body_size": {
       "type": "integer",
       "minimum": 1,
       "maximum": 1099511627776,
-      "description": "Largest request body, in bytes. Without it, SOAIG_MAX_BODY_SIZE of the gateway applies. SOAIG_BODY_SIZE_CEILING applies in any case."
+      "description": "Largest request body, in bytes. Without it, SOAIG_MAX_BODY_SIZE of the gateway applies. SOAIG_BODY_SIZE_CEILING applies in any case. Not for gRPC, whose servers limit the size of the messages."
     },
     "connect_timeout": {
       "type": "integer",
@@ -76,7 +79,7 @@
       "minimum": 1,
       "maximum": 3600000,
       "default": 60000,
-      "description": "Milliseconds without any byte of the answer, for each attempt."
+      "description": "Milliseconds without any byte of the answer, for each attempt. Raise it for the gRPC streams and the WebSocket connections that stay silent."
     }
   }
 }

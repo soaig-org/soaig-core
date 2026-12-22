@@ -1,3 +1,4 @@
+local dns = require "soaig.dns"
 local health = require "soaig.health"
 local http = require "soaig.http"
 
@@ -75,6 +76,34 @@ describe("health checks", function()
     rounds(1)
     assert.is_false(targets[1].down)
     assert.matches("healthy again", request.logs[2].message)
+  end)
+
+  it("calls the health service of a gRPC target, through nginx", function()
+    local check = snapshot.checked_upstreams[1].health_check
+    check.protocol, check.host, check.unhealthy_after = "grpcs", "api.local", 1
+    targets[1].host = "192.0.2.7"
+    local bodies = { ["http://192.0.2.7:80/grpc.health.v1.Health/Check"] = "\0\0\0\0\2\8\2" }
+    http.request:revert()
+    stub(http, "request", function(url, options)
+      urls[url] = options
+      return bodies[url] ~= "refused" and { status = 200, body = bodies[url] or "\0\0\0\0\2\8\1" } or nil, "refused"
+    end)
+    health.check(snapshot)
+    rounds(1)
+    assert.is_true(targets[1].down)
+    assert.is_false(targets[2].down)
+    assert.matches("does not answer SERVING", request.logs[1].message)
+    local options = urls["http://[::1]:81/grpc.health.v1.Health/Check"]
+    assert.equal("grpcs://[::1]:81", options.headers["X-Soaig-Target"])
+    assert.equal("api.local", options.host)
+    assert.equal("/tmp/soaig/control.sock", options.socket)
+
+    bodies["http://192.0.2.7:80/grpc.health.v1.Health/Check"] = "refused"
+    targets[2].host = "unknown.invalid"
+    stub(dns, "resolve", function(host) return host ~= "unknown.invalid" and host or nil, "no address found" end)
+    rounds(2)
+    dns.resolve:revert()
+    assert.is_true(targets[2].down)
   end)
 
   it("counts a crash as a failure", function()

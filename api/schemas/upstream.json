@@ -54,9 +54,12 @@
         "protocol": {
           "enum": [
             "http",
-            "https"
+            "https",
+            "grpc",
+            "grpcs"
           ],
-          "default": "http"
+          "default": "http",
+          "description": "With grpc and grpcs, the targets must offer the service grpc.health.v1.Health of gRPC."
         },
         "host": {
           "type": "string",
@@ -68,7 +71,7 @@
           "type": "string",
           "pattern": "^/[^\\s#]*$",
           "default": "/",
-          "description": "Any status below 400 is a success."
+          "description": "Any status below 400 is a success. Not used for gRPC."
         },
         "interval": {
           "type": "integer",

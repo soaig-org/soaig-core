@@ -5,4 +5,5 @@ category: observability
 priority: 10
 phases: [log]
 scopes: [global, service, route]
+protocols: [http, grpc]
 soaig: ">=0.1.0 <1.0.0"

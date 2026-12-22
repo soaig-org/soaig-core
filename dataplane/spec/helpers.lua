@@ -44,6 +44,7 @@ local function fake_req(options, headers)
     get_body_data = function() return options.body end,
     get_body_file = function() return options.body_file end,
     set_body_data = function(value) options.body = value end,
+    set_uri = function(value) options.sent_uri = value end,
   }
 end
 
@@ -93,6 +94,7 @@ function _M.request(options)
     fake.exited = status
     return status
   end
+  fake.exec = function(location) fake.moved_to, fake.sent_uri = location, options.sent_uri end
   _G.ngx = setmetatable(fake, { __index = real })
   return fake
 end

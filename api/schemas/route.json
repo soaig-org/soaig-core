@@ -38,7 +38,7 @@
         "type": "string",
         "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-F]{2})*$"
       },
-      "description": "Path prefixes, matched on segment boundaries."
+      "description": "Path prefixes, matched on segment boundaries. For gRPC, /package.Service or /package.Service/Method."
     },
     "methods": {
       "type": "array",
@@ -72,7 +72,7 @@
     "strip_path": {
       "type": "boolean",
       "default": true,
-      "description": "Remove the matched prefix before calling the service."
+      "description": "Remove the matched prefix before calling the service. No effect on gRPC, whose paths name the methods."
     },
     "preserve_host": {
       "type": "boolean",

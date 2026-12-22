@@ -5,4 +5,5 @@ category: traffic
 priority: 900
 phases: [access, header_filter]
 scopes: [global, service, route, consumer]
+protocols: [http, grpc]
 soaig: ">=0.1.0 <1.0.0"

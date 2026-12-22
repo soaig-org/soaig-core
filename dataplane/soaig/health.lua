@@ -1,6 +1,7 @@
 --- Active health checks of upstream targets.
 -- One worker sends the checks and shares the results. Every worker copies them
 -- each second to its own targets, so that the balancer only reads a field.
+local dns = require "soaig.dns"
 local http = require "soaig.http"
 
 local _M = {}
@@ -9,6 +10,11 @@ local TICK_SECONDS = 1
 local CHECKING_WORKER = 0
 
 local UP, DOWN = 1, 0
+
+local CONTROL_SOCKET = "/tmp/soaig/control.sock"
+-- Messages of gRPC: a byte for the compression, four for the length, then protobuf.
+local EMPTY_MESSAGE = "\0\0\0\0\0"
+local SERVING = "\0\0\0\0\2\8\1"
 
 -- By target: { next, running, failures, successes }. Only in the checking worker.
 local checks = {}
@@ -33,8 +39,40 @@ function _M.sync(snapshot)
   end)
 end
 
+local function in_url(host)
+  return host:find(":", 1, true) and "[" .. host:gsub("[%[%]]", "") .. "]" or host
+end
+
+--- Calls the health service that gRPC servers offer, through nginx.
+local function passes_grpc(check, target)
+  local address, err = dns.resolve(target.host)
+  if not address then
+    return false, err
+  end
+  local response
+  response, err = http.request("http://" .. in_url(target.host) .. ":" .. target.port .. "/grpc.health.v1.Health/Check", {
+    timeout = check.timeout * 1000,
+    host = check.host,
+    keepalive = false,
+    socket = CONTROL_SOCKET,
+    method = "POST",
+    headers = {
+      ["Content-Type"] = "application/grpc",
+      ["X-Soaig-Target"] = check.protocol .. "://" .. in_url(address) .. ":" .. target.port,
+    },
+    body = EMPTY_MESSAGE,
+  })
+  if not response then
+    return false, err
+  end
+  return response.body == SERVING, "the health service of gRPC does not answer SERVING"
+end
+
 local function passes(check, target)
-  local address = target.host:find(":", 1, true) and "[" .. target.host .. "]" or target.host
+  if check.protocol == "grpc" or check.protocol == "grpcs" then
+    return passes_grpc(check, target)
+  end
+  local address = in_url(target.host)
   local response, err = http.request(check.protocol .. "://" .. address .. ":" .. target.port .. check.path, {
     timeout = check.timeout * 1000,
     host = check.host,
