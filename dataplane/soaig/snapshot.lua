@@ -57,13 +57,13 @@ local function seconds(milliseconds)
 end
 
 local function compile_service(service, upstreams)
-  local targets
+  local targets, checked
   if service.upstream then
     local upstream = upstreams[service.upstream]
     if not upstream then
       return nil, "service '" .. service.name .. "' uses an unknown upstream"
     end
-    targets = upstream.targets
+    targets, checked = upstream.targets, upstream.health_check ~= nil
   else
     targets = { { host = service.host, port = service.port, weight = 1 } }
   end
@@ -90,6 +90,7 @@ local function compile_service(service, upstreams)
     max_body_size = service.max_body_size,
     targets = _M.sequence(targets),
     distinct_targets = targets,
+    checked = checked,
   }
 end
 
@@ -197,6 +198,7 @@ function _M.build(document)
   return {
     version = document.version,
     routes = routes,
+    services = services,
     checked_upstreams = select_checked(document.upstreams or {}),
     router = router.new(routes),
     consumers = consumers,

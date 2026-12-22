@@ -38,10 +38,13 @@ type dataPlane struct {
 	State string `json:"state"`
 }
 
+// silent tells whether a data plane missed its last reports.
+func (s *server) silent(lastSeenAt time.Time) bool { return s.Now().Sub(lastSeenAt) > offlineAfter }
+
 // state compares a data plane with the published snapshot.
 func (s *server) state(node store.DataPlane, published uint64) string {
 	switch {
-	case s.Now().Sub(node.LastSeenAt) > offlineAfter:
+	case s.silent(node.LastSeenAt):
 		return "offline"
 	case node.SnapshotVersion != published:
 		return "outdated"

@@ -1,4 +1,5 @@
 --- Entry points called by nginx.conf, one per phase.
+local activity = require "soaig.activity"
 local balancer = require "soaig.balancer"
 local body = require "soaig.body"
 local certificates = require "soaig.certificates"
@@ -73,6 +74,7 @@ function _M.init_worker()
   math.randomseed(ngx.now() * 1000 + ngx.worker.pid())
   config.init_worker()
   metrics.init_worker()
+  activity.init_worker()
   counters.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
@@ -177,6 +179,7 @@ function _M.access()
     return fail(413)
   end
 
+  ctx.accepted = true
   local ok, err = balancer.prepare(ctx)
   if not ok then
     ngx.log(ngx.ERR, "service ", route.service.name, ": ", err)
@@ -244,6 +247,10 @@ function _M.log()
   metrics.inc("soaig_node_requests_total", CLASS_LABELS[math.floor(ngx.status / 100)] or CLASS_LABELS[5])
   local ctx = ngx.ctx.soaig
   if ctx then
+    -- What the gateway or a plugin refused says nothing of the service.
+    if ctx.accepted then
+      activity.record(ctx.service, ctx.consumer, ngx.status)
+    end
     run(plan_of(ctx), "log", ctx)
   end
 end

@@ -1129,6 +1129,38 @@ paths:
                     description: Version that every gateway should run.
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/activity:
+    get:
+      tags:
+      - Operations
+      operationId: getActivity
+      summary: Tell which services answer and which consumers use them
+      description: Joins what the gateways reported in the last 30 seconds, for the workspaces that the caller may read.
+        Each gateway reports every 10 seconds, 2000 services and 2000 pairs of a consumer and a service at most.
+      responses:
+        '200':
+          description: The activity, by workspace, then by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - services
+                - consumers
+                properties:
+                  services:
+                    type: array
+                    description: A service without recent request nor health check is missing, because nothing is known of it.
+                    items:
+                      $ref: '#/components/schemas/ServiceActivity'
+                  consumers:
+                    type: array
+                    description: The consumers that were authenticated and sent a request to a service in the last 5 minutes.
+                      HTTP has no lasting connection to show instead.
+                    items:
+                      $ref: '#/components/schemas/ConsumerActivity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -2583,6 +2615,60 @@ components:
           description: 'Last report: workers, connections, requests by status class, shared memory, plugins.'
         first_seen_at:
           $ref: '#/components/schemas/Time'
+        last_seen_at:
+          $ref: '#/components/schemas/Time'
+    ServiceActivity:
+      type: object
+      required:
+      - workspace
+      - name
+      - state
+      - requests
+      - errors
+      properties:
+        workspace:
+          type: string
+        name:
+          type: string
+        state:
+          enum:
+          - ok
+          - degraded
+          - error
+          description: '`error`: half of the requests at least ended with a 5xx status, or a gateway finds no healthy
+            target. `degraded`: some requests did, or some targets are unhealthy.'
+        requests:
+          type: integer
+          description: Requests sent to the service in the current minute and the one before.
+        errors:
+          type: integer
+          description: Those that ended with a 5xx status, from the service or because it did not answer.
+        last_error_status:
+          type: integer
+          description: Status of the last of these errors, such as 502.
+        targets:
+          type: integer
+          description: Targets under health checks. Missing without health checks.
+        unhealthy_targets:
+          type: integer
+          description: Targets that fail them, from the gateway that sees the most.
+    ConsumerActivity:
+      type: object
+      required:
+      - workspace
+      - name
+      - services
+      - last_seen_at
+      properties:
+        workspace:
+          type: string
+        name:
+          type: string
+        services:
+          type: array
+          description: Services that it used in the last 5 minutes.
+          items:
+            type: string
         last_seen_at:
           $ref: '#/components/schemas/Time'
     PluginManifest:
