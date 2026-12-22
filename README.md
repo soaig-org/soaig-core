@@ -47,7 +47,7 @@ services:
 routes:
   - { name: httpbin, service: httpbin, paths: [/httpbin] }
 EOF
-docker run --rm -p 8000:8000 -e SOAIG_CONFIG=/soaig.yaml -v "$PWD/soaig.yaml:/soaig.yaml:ro" ltoinel/soaig-gateway:0.1.0
+docker run --rm -p 8000:8000 -e SOAIG_CONFIG=/soaig.yaml -v "$PWD/soaig.yaml:/soaig.yaml:ro" ltoinel/soaig-gateway
 curl http://localhost:8000/httpbin/get # in another terminal
 ```
 
