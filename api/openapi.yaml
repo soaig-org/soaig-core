@@ -1126,7 +1126,10 @@ paths:
                       $ref: '#/components/schemas/DataPlane'
                   snapshot_version:
                     type: integer
-                    description: Version that every gateway should run.
+                    description: Version of the configuration that every gateway should run.
+                  control_plane_version:
+                    type: string
+                    description: Version of Soaig that the control plane runs.
         '401':
           $ref: '#/components/responses/Unauthorized'
   /v1/activity:
@@ -1814,6 +1817,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /metrics:
+    get:
+      tags:
+      - Operations
+      operationId: getMetrics
+      summary: Expose the metrics of the control plane to Prometheus
+      description: '`soaig_gateways_to_upgrade` counts, by cluster, the online gateways that run an older version of Soaig
+        than the control plane. The label is empty for the gateways without cluster. A user sees the same clusters as in
+        `/v1/data-planes`.'
+      responses:
+        '200':
+          description: The metrics, in the text format of Prometheus.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /openapi.yaml:
     get:
       tags:
@@ -2652,6 +2673,7 @@ components:
       required:
       - name
       - state
+      - upgrade_needed
       - snapshot_version
       - status
       - first_seen_at
@@ -2668,9 +2690,13 @@ components:
           - healthy
           - outdated
           - offline
-          description: '`outdated`: runs another version. `offline`: silent for 30 seconds.'
+          description: '`outdated`: runs another version of the configuration. `offline`: silent for 30 seconds.'
         agent_version:
           type: string
+          description: Version of Soaig that the gateway runs.
+        upgrade_needed:
+          type: boolean
+          description: The gateway runs an older version of Soaig than the control plane. Always false when it is offline.
         snapshot_version:
           type: integer
         last_error:
