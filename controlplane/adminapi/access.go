@@ -48,6 +48,15 @@ func user(c caller, _ *http.Request) error {
 	return nil
 }
 
+// localUser leaves out the people of the identity provider: their password is
+// not here, and a token would outlive their departure.
+func localUser(c caller, r *http.Request) error {
+	if c.External {
+		return forbidden("Your account belongs to the identity provider: it has no password and no tokens here.")
+	}
+	return user(c, r)
+}
+
 func administrator(c caller, _ *http.Request) error {
 	if !c.Administrator {
 		return forbidden("Only an administrator may do this.")

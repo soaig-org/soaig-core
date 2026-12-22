@@ -145,7 +145,7 @@ func newAdminServer(c Config, deps *dependencies, logger *slog.Logger) *http.Ser
 		Handler: adminapi.New(adminapi.Options{
 			Store: deps.store, Catalog: deps.catalog, Token: c.AdminToken,
 			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
-			Addresses: c.Addresses, Logger: logger,
+			Addresses: c.Addresses, SingleSignOn: singleSignOn(c), Logger: logger,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,

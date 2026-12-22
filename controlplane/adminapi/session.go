@@ -37,10 +37,16 @@ func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
 	var credentials struct {
 		Name     string `json:"name"`
 		Password string `json:"password"`
+		// Code and Verifier come from a sign in at the identity provider.
+		Code     string `json:"code"`
+		Verifier string `json:"verifier"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := decode(r, &credentials); err != nil {
 		return err
+	}
+	if credentials.Code != "" {
+		return s.redeemCode(w, r, credentials.Code, credentials.Verifier)
 	}
 	right, err := s.checkPassword(r, credentials.Name, credentials.Password)
 	if err != nil {
@@ -49,14 +55,22 @@ func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
 	if !right {
 		return &apiError{http.StatusUnauthorized, "unauthorized", "The name or the password is wrong."}
 	}
-	token, hash := apikey.Generate()
-	expiresAt := s.Now().Add(sessionDuration).UTC().Truncate(time.Second)
+	token, hash, expiresAt := s.newSession()
 	if err := s.Store.OpenSession(r.Context(), credentials.Name, hash, expiresAt); err != nil {
 		return err
 	}
+	replySession(w, token, expiresAt)
+	return nil
+}
+
+func (s *server) newSession() (token, hash string, expiresAt time.Time) {
+	token, hash = apikey.Generate()
+	return token, hash, s.Now().Add(sessionDuration).UTC().Truncate(time.Second)
+}
+
+func replySession(w http.ResponseWriter, token string, expiresAt time.Time) {
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusCreated, map[string]any{"token": token, "expires_at": expiresAt})
-	return nil
 }
 
 func (s *server) closeSession(w http.ResponseWriter, r *http.Request) error {
@@ -71,7 +85,7 @@ func (s *server) closeSession(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) getMe(w http.ResponseWriter, r *http.Request) error {
 	c := callerOf(r)
-	document := map[string]any{"name": c.Name, "administrator": c.Administrator, "roles": c.Roles}
+	document := map[string]any{"name": c.Name, "administrator": c.Administrator, "roles": c.Roles, "external": c.External}
 	if c.Roles == nil {
 		document["roles"] = map[string]store.Role{}
 	}

@@ -52,8 +52,8 @@ func (s *Store) CreateWorkspace(ctx context.Context, name string) (Workspace, er
 	return workspace, err
 }
 
-// DeleteWorkspace removes an empty workspace, and the roles that users had in
-// it: a new workspace with the same name must not inherit them.
+// DeleteWorkspace removes an empty workspace, and the roles that users and
+// groups had in it: a new workspace with the same name must not inherit them.
 func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM workspaces WHERE name = $1", name)
@@ -64,6 +64,9 @@ func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 			return ErrNotFound
 		}
 		if _, err := tx.Exec(ctx, "UPDATE users SET roles = roles - $1::text WHERE roles ? $1", name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE groups SET roles = roles - $1::text WHERE roles ? $1", name); err != nil {
 			return err
 		}
 		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Workspace: &name, Kind: kindWorkspace, Name: name})

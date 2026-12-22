@@ -35,6 +35,8 @@ tags:
   description: Sign in, and manage your own access.
 - name: Users
   description: The people who may use this API, and their rights.
+- name: Groups
+  description: The rights of the people who sign in with the identity provider.
 - name: Audit
   description: Who changed what, and when.
 - name: Clusters
@@ -1212,6 +1214,76 @@ paths:
           description: Closed.
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/session/methods:
+    get:
+      tags:
+      - Session
+      operationId: listSignInMethods
+      summary: List the ways to sign in
+      security: []
+      responses:
+        '200':
+          description: The ways to sign in.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - password
+                - oidc
+                properties:
+                  password:
+                    type: boolean
+                    description: With a name and a password. Always possible.
+                  oidc:
+                    description: With the identity provider. Null when there is none.
+                    type:
+                    - object
+                    - 'null'
+                    additionalProperties: false
+                    required:
+                    - name
+                    properties:
+                      name:
+                        type: string
+                        description: What people call it.
+  /v1/session/oidc:
+    get:
+      tags:
+      - Session
+      operationId: beginSignIn
+      summary: Sign in with the identity provider
+      description: 'To open in a browser. The person comes back to `/portal/#code=…`, or to `/portal/#error=…` with `provider_refused`, `no_role`, `name_taken` or `expired`. The code opens a session once, within a minute, with `POST /v1/session`.'
+      security: []
+      parameters:
+      - name: challenge
+        in: query
+        required: true
+        description: SHA-256, in base64url without padding, of a random text that the client keeps. The code is worth nothing without this text.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+      responses:
+        '302':
+          description: To the identity provider.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/session/oidc/callback:
+    get:
+      tags:
+      - Session
+      operationId: finishSignIn
+      summary: Come back from the identity provider
+      description: The address to declare at the identity provider. Only it uses this operation.
+      security: []
+      responses:
+        '302':
+          description: To the portal.
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/me:
     get:
       tags:
@@ -1409,7 +1481,7 @@ paths:
       - Users
       operationId: updateUser
       summary: Change the rights or the password of a user
-      description: Without `password`, the current one is kept. A new password closes the sessions of the user.
+      description: A user of the identity provider answers 409, `external`. Without `password`, the current one is kept. A new password closes the sessions of the user.
       requestBody:
         required: true
         content:
@@ -1429,6 +1501,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -1439,6 +1513,99 @@ paths:
       operationId: deleteUser
       summary: Delete a user
       description: Sessions and tokens stop working at once. The trace of what the user did stays.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/groups:
+    get:
+      tags:
+      - Groups
+      operationId: listGroups
+      summary: List the groups that give rights
+      responses:
+        '200':
+          description: The groups, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/groups/{name}:
+    parameters:
+    - name: name
+      in: path
+      required: true
+      description: Name of the group at the identity provider. Encode it, slashes included.
+      schema:
+        type: string
+        maxLength: 256
+    get:
+      tags:
+      - Groups
+      operationId: getGroup
+      summary: Read a group
+      responses:
+        '200':
+          description: The group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Groups
+      operationId: putGroup
+      summary: Give rights to a group
+      description: The rights of the groups of a person add up. They are computed when the person signs in, so this closes the sessions of all the people of the identity provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupDocument'
+      responses:
+        '200':
+          description: The group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Groups
+      operationId: deleteGroup
+      summary: Remove the rights of a group
+      description: Closes the sessions of all the people of the identity provider.
       responses:
         '204':
           description: Deleted.
@@ -1675,12 +1842,24 @@ components:
             $ref: '#/components/schemas/Error'
   schemas:
     Credentials:
+      description: A name and a password, or a code and its verifier after a sign in with the identity provider.
       type: object
       additionalProperties: false
-      required:
-      - name
-      - password
+      oneOf:
+      - required:
+        - name
+        - password
+      - required:
+        - code
+        - verifier
       properties:
+        code:
+          type: string
+          writeOnly: true
+        verifier:
+          type: string
+          writeOnly: true
+          description: The text whose hash was the challenge.
         name:
           $ref: '#/components/schemas/Name'
         password:
@@ -1736,7 +1915,11 @@ components:
       - name
       - administrator
       - roles
+      - external
       properties:
+        external:
+          type: boolean
+          description: Managed by the identity provider. The user has no password and no tokens, and the rights of their groups.
         name:
           type: string
         administrator:
@@ -1748,7 +1931,21 @@ components:
           type: string
           format: date-time
           description: End of the session or of the token. Absent for SOAIG_ADMIN_TOKEN.
-    User:
+    GroupDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - administrator
+      - roles
+      properties:
+        name:
+          type: string
+          description: Optional. Must be the one of the address.
+        administrator:
+          type: boolean
+        roles:
+          $ref: '#/components/schemas/Roles'
+    Group:
       type: object
       additionalProperties: false
       required:
@@ -1759,7 +1956,33 @@ components:
       - updated_at
       properties:
         name:
-          $ref: '#/components/schemas/Name'
+          type: string
+        administrator:
+          type: boolean
+        roles:
+          $ref: '#/components/schemas/Roles'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    User:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - administrator
+      - roles
+      - external
+      - created_at
+      - updated_at
+      properties:
+        external:
+          type: boolean
+          description: Managed by the identity provider. The user has no password and no tokens, and the rights of their groups.
+        name:
+          type: string
         administrator:
           type: boolean
         roles:
@@ -1877,7 +2100,7 @@ components:
           - delete
         workspace:
           type: string
-          description: Absent when a user or a cluster changed.
+          description: Absent when a user, a group or a cluster changed.
         kind:
           enum:
           - upstream
@@ -1889,6 +2112,7 @@ components:
           - workspace
           - user
           - cluster
+          - group
         name:
           type: string
         before:
