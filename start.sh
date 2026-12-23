@@ -11,7 +11,7 @@ Usage: ./start.sh [command]
   --obs                also start Prometheus and Grafana
   --standalone         start the gateway alone, on examples/orders.yaml
   logs [container]     follow the logs
-  test [part]          run every test, or a part: lua, go, stack or images
+  test [part]          run every test, or a part: lua, go, waf, stack or images
   test endurance [s]   load the stack for that many seconds, 120 by default
   stop                 stop everything and keep the data
   reset                stop everything and delete the data
@@ -135,6 +135,12 @@ test_go() {
   compose run --rm test-go
 }
 
+test_waf() {
+  say "== Engine of the plugin waf: linter, unit tests and comparison with Coraza"
+  compose build --quiet test-waf
+  compose run --rm test-waf
+}
+
 test_stack() {
   say "== Complete stack"
   compose build --quiet test-go
@@ -196,9 +202,10 @@ case ${1:-} in
   test)
     prepare
     case ${2:-all} in
-      all) test_lua; test_go; test_stack ;;
+      all) test_lua; test_go; test_waf; test_stack ;;
       lua) test_lua ;;
       go) test_go ;;
+      waf) test_waf ;;
       stack) test_stack ;;
       images) test_images ;;
       endurance) test_endurance "${3:-}" ;;

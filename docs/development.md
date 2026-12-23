@@ -21,7 +21,7 @@ A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`]
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
 
-The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal.
+The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal.
 
 ### A change of configuration
 
@@ -55,10 +55,11 @@ A commit is checked for secrets, format and message, a push for everything that 
 | `go test ./...` | Go code, and the interface of the plugin `mcp` in Chrome. Tests that need PostgreSQL, or Chrome when it is absent, are skipped | Go |
 | `./start.sh test go` | Go code, with PostgreSQL and the coverage | Docker |
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
+| `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 
-A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua. CI refuses a coverage under 97% for Go and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
+A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
 
 ## Write
 

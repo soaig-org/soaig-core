@@ -136,6 +136,11 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  test-waf:
+    profiles: [test]
+    build: { context: .., dockerfile: docker/waf-test.Dockerfile }
+    image: soaig-test-waf:dev
+
   test-integration:
     profiles: [test]
     image: soaig-test-go:dev

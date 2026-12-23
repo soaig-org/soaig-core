@@ -6,6 +6,12 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       go: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: cargo
+    directory: /waf
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      rust: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
