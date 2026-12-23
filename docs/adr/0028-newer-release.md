@@ -1,4 +1,4 @@
-# 0027. Ask GitHub once a day whether a newer release exists
+# 0028. Ask GitHub once a day whether a newer release exists
 
 ## Context
 
