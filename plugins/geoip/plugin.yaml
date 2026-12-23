@@ -1,0 +1,10 @@
+name: geoip
+version: 0.1.0
+author: Soaig
+summary: Finds the country of the clients, to allow it, deny it, log it or send it to the service.
+category: security
+priority: 1890
+phases: [access]
+scopes: [global, service, route]
+protocols: [http, grpc]
+soaig: ">=0.5.0 <1.0.0"
