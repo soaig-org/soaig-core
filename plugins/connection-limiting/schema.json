@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/connection-limiting.json",
+  "title": "connection-limiting",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "connections": {
+      "description": "Requests that one address may have in progress at the same time, on each gateway. Streams and WebSocket connections count until they end. Many people may share one address, such as those of a company.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 100
+    },
+    "never": {
+      "description": "Addresses without limit, such as 192.0.2.7 or 198.51.100.0/24: your offices, your partners, your monitoring.",
+      "type": "array",
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "cidr"
+      },
+      "default": []
+    },
+    "private_addresses": {
+      "description": "Also limit private addresses, such as 10.0.0.7. One of them may be your load balancer, which speaks for everybody: set SOAIG_TRUSTED_PROXIES first.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

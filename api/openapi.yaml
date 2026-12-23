@@ -3455,10 +3455,13 @@ components:
           $ref: '#/components/schemas/Country'
         route:
           type: string
-          description: Route of the last attack. The ban covers every route of the workspace that has the same setting.
+          description: Route of the last refused request. The ban covers every route of the workspace that has the same setting.
         attacks:
           type: integer
-          description: Attacks that led to this ban.
+          description: Attacks that led to this ban. 0 when it is for requests over a limit.
+        refusals:
+          type: integer
+          description: Requests over a limit by address that led to this ban. Missing when it is for attacks.
         abuse_score:
           type: integer
           description: Score of the address on AbuseIPDB, from 0 to 100. Missing when it was not asked.
@@ -3528,7 +3531,7 @@ components:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.
         `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer. `banned`: the address is
-        refused after several attacks, whatever the request is.'
+        refused for a while, whatever the request is.'
       example: attack
     FindingCount:
       type: object

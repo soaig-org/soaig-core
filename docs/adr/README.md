@@ -44,3 +44,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0038](0038-packages-of-plugins.md) | Install plugins from signed packages, on GitHub |
 | [0039](0039-monitoring.md) | Find the problems with fixed rules, in the control plane |
 | [0040](0040-mcp-for-operators.md) | Let agents watch the gateways with MCP, without writing |
+| [0043](0043-floods.md) | Limit the requests in progress by address, and ban the ones that insist |
