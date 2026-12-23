@@ -18,7 +18,7 @@ const kindCluster config.Kind = "cluster"
 type Cluster struct {
 	Name string `json:"name"`
 	config.SnapshotCluster
-	// DataPlanes is how many gateways reported in the last hour.
+	// DataPlanes is how many gateways are known: see ForgetEphemeral.
 	DataPlanes int       `json:"data_planes"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 )
 
@@ -39,6 +40,8 @@ type Config struct {
 	UpdateCheck bool
 	// Monitoring looks for problems. MCP opens them to agents, and needs it.
 	Monitoring, MCP bool
+	// SMTP sends the problems by email. It is nil without a server, and needs Monitoring.
+	SMTP *alerts.Server
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -72,7 +75,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
 		return c, err
 	}
-	if c.Monitoring, c.MCP, err = monitoringFromEnv(or); err != nil {
+	if err = c.readMonitoring(getenv, or); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -94,14 +97,21 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	return c, err
 }
 
-// monitoringFromEnv reads two switches. Agents need something to read: the second one also
-// turns the first one on.
-func monitoringFromEnv(or func(name, fallback string) string) (monitored, agents bool, err error) {
-	if monitored, err = onOrOff("SOAIG_MONITORING", "off", or); err != nil {
-		return false, false, err
+// readMonitoring reads what finds the problems, and what tells them. Agents and emails need
+// problems to tell: they turn the monitoring on.
+func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallback string) string) error {
+	monitored, err := onOrOff("SOAIG_MONITORING", "off", or)
+	if err != nil {
+		return err
 	}
-	agents, err = onOrOff("SOAIG_MCP", "off", or)
-	return monitored || agents, agents, err
+	if c.MCP, err = onOrOff("SOAIG_MCP", "off", or); err != nil {
+		return err
+	}
+	if c.SMTP, err = smtpFromEnv(getenv, or); err != nil {
+		return err
+	}
+	c.Monitoring = monitored || c.MCP || c.SMTP != nil
+	return nil
 }
 
 // onOrOff reads a switch.

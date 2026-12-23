@@ -52,6 +52,14 @@ func checkAddress(name, value string) error {
 	return fmt.Errorf("%s: %q is not an https:// address", name, value)
 }
 
+// portalAddress is where people open the portal, or empty when it is not known.
+func portalAddress(c Config) string {
+	if c.OIDC == nil || c.PortalDir == "" {
+		return ""
+	}
+	return c.OIDC.PublicURL + "/portal/"
+}
+
 func singleSignOn(c Config) *adminapi.SingleSignOn {
 	if c.OIDC == nil {
 		return nil

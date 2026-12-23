@@ -77,6 +77,9 @@ type Store interface {
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
 	LastProblemEvent(context.Context) (int64, error)
+
+	Alerts(ctx context.Context, workspace string) (store.Alerts, error)
+	PutAlerts(ctx context.Context, wanted store.Alerts, welcome *store.Email) error
 }
 
 // Options configures the API.
@@ -102,6 +105,8 @@ type Options struct {
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
 	Signals *monitoring.Signals
+	// Emails is true when a server sends the alerts.
+	Emails bool
 	// MCP opens the monitoring to agents.
 	MCP    bool
 	Logger *slog.Logger
@@ -122,7 +127,7 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
-	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes())
+	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes(), s.alertRoutes())
 }
 
 func (s *server) accountRoutes() []route {

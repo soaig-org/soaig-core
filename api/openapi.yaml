@@ -188,6 +188,56 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/alerts:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Operations
+      operationId: getWorkspaceAlerts
+      summary: Read who receives the problems of a workspace by email
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Operations
+      operationId: putWorkspaceAlerts
+      summary: Choose who receives the problems of a workspace by email
+      description: The new addresses receive a first email, which says so. An empty list stops the emails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertsDocument'
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/config:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -1412,6 +1462,50 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/alerts:
+    get:
+      tags:
+      - Operations
+      operationId: getAlerts
+      summary: Read who receives the problems of every workspace and of the control plane by email
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - Operations
+      operationId: putAlerts
+      summary: Choose who receives the problems of every workspace and of the control plane by email
+      description: The new addresses receive a first email, which says so. An empty list stops the emails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertsDocument'
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/bans:
     get:
       tags:
@@ -2730,6 +2824,7 @@ components:
           - cluster
           - group
           - ban
+          - alerts
         name:
           type: string
         before:
@@ -3196,7 +3291,8 @@ components:
             type: string
         data_planes:
           type: integer
-          description: Number of gateways that reported in the last hour.
+          description: Number of gateways that reported in the last hour. When the whole cluster is silent, the last ones
+            still count for a day.
         created_at:
           $ref: '#/components/schemas/Time'
         updated_at:
@@ -3258,6 +3354,46 @@ components:
           $ref: '#/components/schemas/Time'
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    AlertsDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - addresses
+      properties:
+        addresses:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            format: email
+            maxLength: 254
+        min_severity:
+          enum:
+          - critical
+          - warning
+          - info
+          default: warning
+          description: Lowest severity that is worth an email.
+    Alerts:
+      type: object
+      additionalProperties: false
+      required:
+      - enabled
+      - addresses
+      - min_severity
+      properties:
+        enabled:
+          type: boolean
+          description: False when `SOAIG_SMTP_SERVER` is not set. No email leaves then.
+        addresses:
+          type: array
+          items:
+            type: string
+        min_severity:
+          enum:
+          - critical
+          - warning
+          - info
     Problem:
       type: object
       required:

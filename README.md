@@ -116,6 +116,13 @@ With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 second
         for: 2m
 ```
 
+The control plane can also send them by email: one when a problem begins, one when it ends. Give it a server with `SOAIG_SMTP_SERVER` and `SOAIG_SMTP_FROM`, then choose who receives the problems of a workspace, or everything with `/v1/alerts`. Each new address receives a first email, which proves that they leave:
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/default/alerts -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"addresses":["team@example.com"],"min_severity":"critical"}'
+```
+
 An AI agent can look for the cause. `SOAIG_MCP=on` opens `/mcp` on the port of the Admin API, over the [Model Context Protocol](https://modelcontextprotocol.io), with six tools that only read: problems, gateways, services, attacks, changes and token budgets. Give the agent a token of a user that opens nothing else, with the scope `monitoring`:
 
 ```bash
@@ -281,7 +288,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, and what each month cost, in the portal, in an API and as a CSV file | Spending limit, price of the tokens of a model |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems and MCP server for the agents that watch | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -329,6 +336,10 @@ Control plane:
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
 | `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SMTP_SERVER` | | Server that sends the problems by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
+| `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
+| `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
