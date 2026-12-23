@@ -33,11 +33,19 @@ type ban struct {
 }
 
 // currentBans returns the bans that the gateways report, without the ones that were
-// lifted since: a report may be 10 seconds old.
+// lifted since: a report may be 10 seconds old. The gateways also remember the bans of a
+// workspace that was deleted, until they end.
 func (s *server) currentBans(r *http.Request) (map[bannedClient]ban, error) {
 	lifted, err := s.Store.LiftedBans(r.Context())
 	if err != nil {
 		return nil, err
+	}
+	workspaces, err := s.Store.Workspaces(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	exists := func(name string) bool {
+		return slices.ContainsFunc(workspaces, func(workspace store.Workspace) bool { return workspace.Name == name })
 	}
 	liftedAt := map[bannedClient]int64{}
 	for _, l := range lifted {
@@ -53,7 +61,7 @@ func (s *server) currentBans(r *http.Request) (map[bannedClient]ban, error) {
 			current := b.ExpiresAt.After(s.Now()) && b.BannedAt.Unix() > liftedAt[b.bannedClient]
 			// Gateways that share their bans give the same ones. The others may each
 			// have banned the client.
-			if allowed(b.Workspace) && current && b.ExpiresAt.After(bans[b.bannedClient].ExpiresAt.Time) {
+			if allowed(b.Workspace) && exists(b.Workspace) && current && b.ExpiresAt.After(bans[b.bannedClient].ExpiresAt.Time) {
 				bans[b.bannedClient] = b
 			}
 		}

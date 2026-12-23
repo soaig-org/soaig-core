@@ -288,7 +288,7 @@ func TestConvertOpenAPI(t *testing.T) {
 // fakeStore has a fixed fleet, and fails on demand.
 type fakeStore struct {
 	adminapi.Store
-	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, liftedError error
+	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, liftedError, workspacesError error
 
 	nodes                               []store.DataPlane
 	activities, findings, budgets, bans []store.Report
@@ -308,6 +308,10 @@ func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
 		{Name: "late", SnapshotVersion: 4, Status: status, LastSeenAt: now.Add(-time.Second)},
 		{Name: "gone", SnapshotVersion: 5, Status: status, LastSeenAt: now.Add(-time.Minute)},
 	}, f.nodesError
+}
+
+func (f fakeStore) Workspaces(context.Context) ([]store.Workspace, error) {
+	return []store.Workspace{{Name: "shop"}, {Name: "bank"}}, f.workspacesError
 }
 
 func (f fakeStore) Activities(context.Context) ([]store.Report, error) {

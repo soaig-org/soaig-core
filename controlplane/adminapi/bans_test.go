@@ -36,6 +36,7 @@ func TestBansAreJoined(t *testing.T) {
 			report("", 0, "["+banned("shop", "192.0.2.1", -20, 120)+","+banned("bank", "192.0.2.1", -90, 60)+"]"),
 			report("", 0, "["+banned("shop", "192.0.2.3", -90, 0)+","+banned("shop", "192.0.2.4", -90, 60)+","+banned("shop", "192.0.2.5", -5, 60)+"]"),
 			report("", 0, `{"not":"a list"}`),
+			report("", 0, "["+banned("deleted", "192.0.2.8", -5, 60)+"]"),
 			report("", time.Minute, "["+banned("shop", "192.0.2.6", -5, 60)+"]"),
 			report("stolen", 0, "["+banned("shop", "192.0.2.7", -5, 60)+"]"),
 		},
@@ -57,7 +58,7 @@ func TestBansAreJoined(t *testing.T) {
 }
 
 func TestBansWithoutDatabase(t *testing.T) {
-	for _, s := range []fakeStore{{bansError: errors.New("broken")}, {liftedError: errors.New("broken")}} {
+	for _, s := range []fakeStore{{bansError: errors.New("broken")}, {workspacesError: errors.New("broken")}, {liftedError: errors.New("broken")}} {
 		client{t: t, handler: handler(t, s, nil)}.do("GET", "/v1/bans", "", http.StatusInternalServerError)
 	}
 }
