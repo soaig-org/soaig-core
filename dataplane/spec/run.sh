@@ -11,7 +11,7 @@ distribution() {
 distribution luacheck --quiet dataplane plugins
 
 rm -f /tmp/luacov.*.out
-resty --shdict 'soaig_activity 1m' --shdict 'soaig_budgets 2m' --shdict 'soaig_control 1m' --shdict 'soaig_counters 1m' --shdict 'soaig_findings 2m' --shdict 'soaig_findings_details 6m' --shdict 'soaig_health 1m' --shdict 'soaig_metrics 1m' \
+resty --shdict 'soaig_activity 1m' --shdict 'soaig_budgets 2m' --shdict 'soaig_cache 1m' --shdict 'soaig_control 1m' --shdict 'soaig_counters 1m' --shdict 'soaig_findings 2m' --shdict 'soaig_findings_details 6m' --shdict 'soaig_health 1m' --shdict 'soaig_metrics 1m' \
   -I /usr/share/lua/5.1 -I dataplane -I . -I /opt/luacov/src --errlog-level crit dataplane/spec/run.lua
 distribution lua5.1 /opt/luacov/src/bin/luacov
 

@@ -40,6 +40,7 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
+  cache = {},
   llm = {},
 }
 
@@ -399,6 +400,30 @@ function soaig.response.exit(status, body, headers)
   return ngx.exit(status)
 end
 
+--- Ends the request with these exact bytes, in place of the service. The headers may be
+-- the ones of soaig.response.observe.
+function soaig.response.replay(status, headers, body)
+  context().exited = true
+  ngx.status = status
+  for name, value in pairs(headers) do
+    ngx.header[name] = value
+  end
+  ngx.header["Content-Length"] = #body
+  -- Without this, nginx writes its own page for a redirection without body.
+  ngx.send_headers()
+  ngx.print(body)
+  return ngx.exit(status)
+end
+
+--- Shows the answer of the service as it was given, before any plugin changes it. For
+-- the access phase. `observer` holds two functions:
+--   head(status, headers)  called once
+--   chunk(text, last)      called for each part of the body
+-- Neither is called when the gateway answers, or a service that replaces the one asked.
+function soaig.response.observe(observer)
+  context().observer = observer
+end
+
 --- Ends the request with the standard error document.
 function soaig.response.error(status, code, message, headers)
   return soaig.response.exit(status, { error = { code = code, message = message } }, headers)
@@ -526,6 +551,20 @@ function soaig.budgets.track(conf, budget)
       last_used_at = ngx.time(),
     })
   end
+end
+
+-- cache ---------------------------------------------------------------------
+
+--- Text that the workers share, for what a gateway can lose without harm. A full memory
+-- forgets what was not used for the longest time. Its size is SOAIG_CACHE_SIZE, and the
+-- system gives almost nothing of it before a plugin writes there.
+function soaig.cache.get(key)
+  return ngx.shared.soaig_cache:get(key)
+end
+
+--- Keeps a text for that many seconds. Returns nil and a message when it does not fit.
+function soaig.cache.set(key, value, ttl)
+  return ngx.shared.soaig_cache:set(key, value, ttl)
 end
 
 -- models --------------------------------------------------------------------
