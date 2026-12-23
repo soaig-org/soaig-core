@@ -7,6 +7,7 @@ set -eu
 root=/opt/soaig
 run=/tmp/soaig
 export SOAIG_SNAPSHOT="${SOAIG_SNAPSHOT:-/var/lib/soaig/snapshot.json}"
+export SOAIG_GEOIP_DATABASE="${SOAIG_GEOIP_DATABASE:-$root/geoip/country.mmdb}"
 export SOAIG_WORKER_CONNECTIONS="${SOAIG_WORKER_CONNECTIONS:-16384}"
 
 die() {

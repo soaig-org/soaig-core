@@ -19,6 +19,8 @@ The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/c
 
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
+The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads.
+
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).

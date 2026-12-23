@@ -54,7 +54,7 @@ describe("waf", function()
 
   it("sends the request as it came", function()
     assert.is_nil(access({ exceptions = { { rule = 942100, field = "ARGS:a" } } },
-      { body = "a\n\nb", headers = { Host = "api.test", Cookie = { "a=1", "b=2" } } }))
+      { path = "/orders", body = "a\n\nb", headers = { Host = "api.test", Cookie = { "a=1", "b=2" } } }))
     local head, body = sent.body:match("^(.-)\n\n(.*)$")
     local lines = {}
     for line in head:gmatch("[^\n]+") do
@@ -66,6 +66,7 @@ describe("waf", function()
     assert.equal("a\n\nb", body)
     assert.equal("/tmp/soaig/waf.sock", sent.socket)
     assert.equal(2000, sent.timeout)
+    assert.equal("/orders", sent.headers["Soaig-Path"])
     assert.same(
       { paranoia_level = 1, threshold = 5, timeout = 2000, exceptions = { { rule = 942100, field = "ARGS:a" } } },
       cjson.decode(sent.headers["Soaig-Settings"])

@@ -27,6 +27,12 @@ RUN cargo auditable build --release --locked
 FROM scratch AS http-client
 ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa099cd6de38fbef /
 
+# Countries of the addresses, for the plugin geoip. In the public domain (PDDL), see
+# docs/adr/0027-countries.md. It changes every day under the same name: this is the
+# only download without a fixed version.
+FROM scratch AS countries
+ADD --chmod=644 https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb /country.mmdb
+
 FROM openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637 AS gateway
 # Security fixes published since the base image was built.
 RUN apk upgrade --no-cache
@@ -37,6 +43,7 @@ COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=waf /src/target/release/soaig-waf /usr/local/bin/
 COPY --from=build /waf-rules /opt/soaig/waf-rules
+COPY --from=countries /country.mmdb /opt/soaig/geoip/country.mmdb
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
 COPY dataplane /opt/soaig/dataplane
 COPY plugins /opt/soaig/plugins

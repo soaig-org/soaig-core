@@ -376,6 +376,8 @@ func TestNormalize(t *testing.T) {
 		{"upstream", `{"name":"u","targets":[{"host":"a","port":1}]}`, `{"name":"u","targets":[{"host":"a","port":1,"weight":1}]}`},
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","XK","XX"]}}`, `{"config":{"allow":["FR","XK","XX"]},"enabled":true,"name":"p","plugin":"geoip"}`},
+		{"plugin", `{"name":"p","plugin":"geoip"}`, `{"config":{},"enabled":true,"name":"p","plugin":"geoip"}`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},
 	} {
@@ -401,6 +403,12 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"limits":[{"window":"week","limit":1}]}}`, "config.limits.0.window"},
 		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"by":"header","limits":[{"window":"day","limit":1}]}}`, "header_name"},
 		{"plugin", `{"name":"p","plugin":"cors","config":{"origins":["*"],"credentials":true}}`, "config"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"deny":["UK"]}}`, "config.deny.0: 'UK' is not valid country: the code of this country is GB"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["fr"]}}`, "config.allow.0: 'fr' is not valid country: the code of this country is FR"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","EU"]}}`, "config.allow.1: 'EU' is not valid country: two letters are expected"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["?"]}}`, "config.allow.0"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":[1]}}`, "config.allow.0"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"header":"X-Forwarded-For"}}`, "config.header"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/33"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":["fe80::1%eth0"]}}`, "config.deny.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":[1]}}`, "config.deny.0"},
@@ -547,7 +555,7 @@ func TestManifestsNameTheirAuthor(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 22 || infos[0].Name != "acl" {
+	if len(infos) != 23 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
