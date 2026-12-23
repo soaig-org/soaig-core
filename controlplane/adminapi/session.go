@@ -24,6 +24,7 @@ func (s *server) checkPassword(r *http.Request, login, given string) (string, er
 	// shared the count of its user would tell whose it is.
 	login = signInKey(login)
 	if !s.attempts.start(login, s.Now()) {
+		s.Signals.WrongPassword()
 		return "", &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many wrong passwords. Try again in a minute."}
 	}
 	found, err := s.Store.Credentials(r.Context(), login)
@@ -31,6 +32,7 @@ func (s *server) checkPassword(r *http.Request, login, given string) (string, er
 		return "", err
 	}
 	if !password.Matches(r.Context(), found.PasswordHash, given) {
+		s.Signals.WrongPassword()
 		return "", nil
 	}
 	s.attempts.succeed(login)
@@ -153,6 +155,7 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Name      string    `json:"name"`
 		ExpiresAt time.Time `json:"expires_at"`
+		Scope     string    `json:"scope"`
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -163,8 +166,12 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if left := body.ExpiresAt.Sub(s.Now()); left <= 0 || left > maxTokenDuration {
 		return invalidField("expires_at", "must be in the future, a year from now at most")
 	}
+	if body.Scope != "" && body.Scope != store.ScopeMonitoring {
+		return invalidField("scope", `must be "monitoring", or missing for all your rights`)
+	}
 	value, hash := apikey.Generate()
-	token, err := s.Store.CreateToken(r.Context(), callerOf(r).Name, body.Name, hash, body.ExpiresAt)
+	token, err := s.Store.CreateToken(r.Context(), callerOf(r).Name, hash,
+		store.Token{Name: body.Name, ExpiresAt: body.ExpiresAt, Scope: body.Scope})
 	if err != nil {
 		return err
 	}

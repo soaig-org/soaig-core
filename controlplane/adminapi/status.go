@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"time"
@@ -66,12 +67,12 @@ func (s *server) upgradeNeeded(node store.DataPlane) bool {
 }
 
 // visibleDataPlanes lists the data planes that the caller may know.
-func (s *server) visibleDataPlanes(r *http.Request) ([]store.DataPlane, error) {
-	nodes, err := s.Store.DataPlanes(r.Context())
+func (s *server) visibleDataPlanes(ctx context.Context) ([]store.DataPlane, error) {
+	nodes, err := s.Store.DataPlanes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	clusters, err := s.visibleClusters(r)
+	clusters, err := s.visibleClusters(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -82,15 +83,28 @@ func (s *server) visibleDataPlanes(r *http.Request) ([]store.DataPlane, error) {
 }
 
 func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
-	nodes, err := s.visibleDataPlanes(r)
+	items, published, err := s.fleet(r.Context(), r.URL.Query().Get("cluster"))
 	if err != nil {
 		return err
 	}
-	snapshot, err := s.Store.LatestSnapshot(r.Context())
+	reply(w, http.StatusOK, map[string]any{
+		"items": items, "snapshot_version": published, "control_plane_version": s.Version,
+		"newer_release": s.NewerRelease(),
+	})
+	return nil
+}
+
+// fleet returns the data planes of a cluster, or of all of them, with the version of the
+// configuration that they should have.
+func (s *server) fleet(ctx context.Context, wanted string) ([]dataPlane, uint64, error) {
+	nodes, err := s.visibleDataPlanes(ctx)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
-	wanted := r.URL.Query().Get("cluster")
+	snapshot, err := s.Store.LatestSnapshot(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	items := []dataPlane{}
 	for _, node := range nodes {
 		if wanted != "" && node.Cluster != wanted {
@@ -100,9 +114,5 @@ func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
 			DataPlane: node, State: s.state(node, snapshot.Version), UpgradeNeeded: s.upgradeNeeded(node),
 		})
 	}
-	reply(w, http.StatusOK, map[string]any{
-		"items": items, "snapshot_version": snapshot.Version, "control_plane_version": s.Version,
-		"newer_release": s.NewerRelease(),
-	})
-	return nil
+	return items, snapshot.Version, nil
 }

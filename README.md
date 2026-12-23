@@ -59,7 +59,7 @@ Start the images of the new version, the control plane first. It updates the sch
 
 Save the database before, for example with `pg_dump`: going back to an older version is not supported once the schema has changed.
 
-The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user. It counts the gateways without cluster, and the ones of the clusters where this user reads a workspace. The role `viewer` in one workspace of each cluster is enough, but it also reads the settings of the plugins: keep the token secret.
+The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user. It counts the gateways without cluster, and the ones of the clusters where this user reads a workspace. The role `viewer` in one workspace of each cluster is enough, and a token with the scope `monitoring` reads nothing else.
 
 ```yaml
 scrape_configs:
@@ -101,6 +101,28 @@ A worker of nginx uses one CPU: it can be full while the machine looks idle. The
 ```
 
 Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
+
+## Find the problems
+
+With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
+
+```yaml
+      - alert: SoaigProblem
+        expr: sum by (kind, workspace, cluster) (soaig_problems{severity="critical"}) > 0
+      - alert: SoaigControlPlaneSilent
+        expr: absent(up{job="soaig-control-plane"} == 1)
+        for: 2m
+```
+
+An AI agent can look for the cause. `SOAIG_MCP=on` opens `/mcp` on the port of the Admin API, over the [Model Context Protocol](https://modelcontextprotocol.io), with six tools that only read: problems, gateways, services, attacks, changes and token budgets. Give the agent a token of a user that opens nothing else, with the scope `monitoring`:
+
+```bash
+curl http://localhost:8001/v1/me/tokens -H "Authorization: Bearer $TOKEN_OF_THE_USER" \
+  -d '{"name":"agent","scope":"monitoring","expires_at":"2027-06-30T00:00:00Z"}'
+claude mcp add --transport http soaig http://localhost:8001/mcp --header "Authorization: Bearer $TOKEN_OF_THE_AGENT"
+```
+
+The agent sees the workspaces that this user reads. The answers never hold the path or the fields of a request, which an attacker could fill with instructions. The server also offers the events `problem.opened` and `problem.closed`, for the agents that know the [Events](https://github.com/modelcontextprotocol/modelcontextprotocol) extension, still in beta. The others call `list_problems` on a schedule.
 
 ## Change the configuration
 
@@ -257,7 +279,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, and what each month cost, in the portal, in an API and as a CSV file | Spending limit, price of the tokens of a model |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -303,6 +325,8 @@ Control plane:
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
+| `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
+| `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.

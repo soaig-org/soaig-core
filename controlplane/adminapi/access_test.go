@@ -344,7 +344,7 @@ func (brokenAccounts) Tokens(context.Context, string) ([]store.Token, error) {
 	return nil, errBroken
 }
 
-func (brokenAccounts) CreateToken(context.Context, string, string, string, time.Time) (store.Token, error) {
+func (brokenAccounts) CreateToken(context.Context, string, string, store.Token) (store.Token, error) {
 	return store.Token{}, errBroken
 }
 

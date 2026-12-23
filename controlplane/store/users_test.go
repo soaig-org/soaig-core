@@ -160,13 +160,13 @@ func TestSessionsAndTokens(t *testing.T) {
 	if u, _ := s.User(ctx, "ada"); u.LastSeenAt == nil {
 		t.Error("the sign in left no trace")
 	}
-	if _, err := s.CreateToken(ctx, "ada", "ci", "token", later); err != nil {
+	if _, err := s.CreateToken(ctx, "ada", "token", store.Token{Name: "ci", ExpiresAt: later, Scope: store.ScopeMonitoring}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateToken(ctx, "ada", "ci", "other", later); !errors.Is(err, store.ErrConflict) {
+	if _, err := s.CreateToken(ctx, "ada", "other", store.Token{Name: "ci", ExpiresAt: later}); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
-	if c, err := s.Authenticate(ctx, "token"); err != nil || c.Session {
+	if c, err := s.Authenticate(ctx, "token"); err != nil || c.Session || c.Scope != store.ScopeMonitoring {
 		t.Errorf("%+v, %v", c, err)
 	}
 

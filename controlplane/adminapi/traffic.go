@@ -28,7 +28,7 @@ type countryTraffic struct {
 // listCountries joins the reports of the gateways, written by dataplane/soaig/traffic.lua.
 func (s *server) listCountries(w http.ResponseWriter, r *http.Request) error {
 	requests := map[countryKey]uint64{}
-	err := s.joinReports(r, s.Store.Countries, func(latest store.Report, allowed func(string) bool) error {
+	err := s.joinReports(r.Context(), s.Store.Countries, func(latest store.Report, allowed func(string) bool) error {
 		var report []countryTraffic
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err

@@ -130,6 +130,8 @@ type fixture struct {
 	store *fakeStore
 	addr  string
 	dir   string
+	// refused receives the gateways that proved their name and may not connect.
+	refused chan string
 }
 
 func start(t *testing.T, secure bool) fixture {
@@ -162,8 +164,10 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	if err != nil {
 		t.Fatal(err)
 	}
+	refused := make(chan string, 100)
 	server := syncserver.New(syncserver.Options{
-		Store: f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"},
+		Refused: func(name string) { refused <- name },
+		Store:   f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"},
 		Revocations: revocations, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -181,7 +185,7 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	}
 	go func() { _ = rpc.Serve(listener) }()
 	t.Cleanup(rpc.Stop)
-	return fixture{store: f, addr: listener.Addr().String(), dir: dir}
+	return fixture{store: f, addr: listener.Addr().String(), dir: dir, refused: refused}
 }
 
 type stream = grpc.BidiStreamingClient[syncpb.AgentMessage, syncpb.ControlMessage]

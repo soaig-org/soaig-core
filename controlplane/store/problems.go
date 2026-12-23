@@ -1,0 +1,121 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	// An instance of the control plane may see what the others do not: a problem that
+	// one pass did not find is not over yet.
+	unconfirmedRetention = 15 * time.Second
+	// A problem that comes and goes stays open.
+	calmBeforeClosing = 3 * time.Minute
+
+	// ProblemRetention is how long a problem that ended is kept.
+	ProblemRetention = 7 * 24 * time.Hour
+	// maxProblems is far above what a fleet has at once.
+	maxProblems = 1000
+)
+
+// ProblemKey says what a problem is about. A field is empty when the problem has none.
+type ProblemKey struct {
+	Kind      string `json:"kind"`
+	Workspace string `json:"workspace,omitempty"`
+	Cluster   string `json:"cluster,omitempty"`
+	Object    string `json:"object,omitempty"`
+}
+
+// FoundProblem is what one pass of the monitoring sees.
+type FoundProblem struct {
+	ProblemKey
+	Severity string
+	Message  string
+	// ConfirmAfter is how long it must last before it opens.
+	ConfirmAfter time.Duration
+}
+
+// Problem is a confirmed problem, open or closed.
+type Problem struct {
+	ID int64 `json:"id"`
+	ProblemKey
+	Severity    string     `json:"severity"`
+	Message     string     `json:"message"`
+	FirstSeenAt time.Time  `json:"first_seen_at"`
+	LastSeenAt  time.Time  `json:"last_seen_at"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+}
+
+// ProblemEvent is the opening or the end of a problem.
+type ProblemEvent struct {
+	Problem
+	// Sequence orders the events.
+	Sequence int64
+	At       time.Time
+}
+
+// SaveProblems compares what a pass found with what is known: it opens, updates and
+// closes problems. Everything it needs is in the database, so that several instances of
+// the control plane can do it.
+func (s *Store) SaveProblems(ctx context.Context, found []FoundProblem) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The events are numbered in the order of the commits.
+		if err := lock(ctx, tx, problemLock); err != nil {
+			return err
+		}
+		batch := &pgx.Batch{}
+		for _, p := range found {
+			batch.Queue(`INSERT INTO problems (kind, workspace, cluster, object, severity, message, confirm_at)
+				VALUES ($1, $2, $3, $4, $5, $6, now() + $7::interval)
+				ON CONFLICT (kind, workspace, cluster, object) WHERE closed_at IS NULL
+				DO UPDATE SET severity = excluded.severity, message = excluded.message, last_seen_at = now()`,
+				p.Kind, p.Workspace, p.Cluster, p.Object, p.Severity, p.Message, p.ConfirmAfter)
+		}
+		batch.Queue(`UPDATE problems SET opened_at = now(), opened_event = nextval('problem_events')
+			WHERE opened_at IS NULL AND last_seen_at = now() AND confirm_at <= now()`)
+		batch.Queue("DELETE FROM problems WHERE opened_at IS NULL AND last_seen_at < now() - $1::interval", unconfirmedRetention)
+		batch.Queue(`UPDATE problems SET closed_at = now(), closed_event = nextval('problem_events')
+			WHERE opened_at IS NOT NULL AND closed_at IS NULL AND last_seen_at < now() - $1::interval`, calmBeforeClosing)
+		batch.Queue("DELETE FROM problems WHERE closed_at < now() - $1::interval", ProblemRetention)
+		return tx.SendBatch(ctx, batch).Close()
+	})
+}
+
+const problemColumns = "id, kind, workspace, cluster, object, severity, message, first_seen_at, last_seen_at, closed_at"
+
+// Problems lists the confirmed problems, the latest first. Those that ended are left out
+// unless closed is true.
+func (s *Store) Problems(ctx context.Context, closed bool) ([]Problem, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+problemColumns+` FROM problems
+		WHERE opened_at IS NOT NULL AND ($1 OR closed_at IS NULL)
+		ORDER BY closed_at IS NOT NULL, opened_event DESC LIMIT $2`, closed, maxProblems)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Problem])
+}
+
+// ProblemEvents lists the openings, or the ends, that follow a place in the list.
+func (s *Store) ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]ProblemEvent, error) {
+	event := "opened"
+	if closed {
+		event = "closed"
+	}
+	query := fmt.Sprintf(`SELECT %s, %[2]s_event, %[2]s_at FROM problems
+		WHERE %[2]s_event > $1 AND %[2]s_at >= $2 ORDER BY %[2]s_event LIMIT $3`, problemColumns, event)
+	rows, err := s.pool.Query(ctx, query, after, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ProblemEvent])
+}
+
+// LastProblemEvent is the current end of the list of events.
+func (s *Store) LastProblemEvent(ctx context.Context) (int64, error) {
+	var last int64
+	err := s.pool.QueryRow(ctx, "SELECT coalesce(max(greatest(opened_event, closed_event)), 0) FROM problems").Scan(&last)
+	return last, err
+}

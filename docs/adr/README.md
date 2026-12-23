@@ -42,3 +42,5 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0036](0036-traffic-by-country.md) | Count the requests by country in the plugin geoip |
 | [0037](0037-costs.md) | Keep the cost of the calls by month in the database |
 | [0038](0038-packages-of-plugins.md) | Install plugins from signed packages, on GitHub |
+| [0039](0039-monitoring.md) | Find the problems with fixed rules, in the control plane |
+| [0040](0040-mcp-for-operators.md) | Let agents watch the gateways with MCP, without writing |

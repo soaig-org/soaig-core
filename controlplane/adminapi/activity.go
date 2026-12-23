@@ -146,17 +146,17 @@ func serves(clusters []store.Cluster, cluster, workspace string) bool {
 // joinReports gives add the last report of each gateway that is not silent, with
 // the workspaces that it may speak of and that the caller may read.
 func (s *server) joinReports(
-	r *http.Request, read func(context.Context) ([]store.Report, error), add func(latest store.Report, allowed func(string) bool) error,
+	ctx context.Context, read func(context.Context) ([]store.Report, error), add func(latest store.Report, allowed func(string) bool) error,
 ) error {
-	reports, err := read(r.Context())
+	reports, err := read(ctx)
 	if err != nil {
 		return err
 	}
-	clusters, err := s.Store.Clusters(r.Context())
+	clusters, err := s.Store.Clusters(ctx)
 	if err != nil {
 		return err
 	}
-	c := callerOf(r)
+	c := callerIn(ctx)
 	for _, latest := range reports {
 		if s.silent(latest.LastSeenAt) {
 			continue
@@ -171,9 +171,10 @@ func (s *server) joinReports(
 	return nil
 }
 
-func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
+// currentActivity joins what the gateways say of their activity.
+func (s *server) currentActivity(ctx context.Context) (activity, error) {
 	joined := activity{services: map[ref]*serviceActivity{}, consumers: map[ref]*consumerActivity{}, secrets: map[ref]bool{}}
-	err := s.joinReports(r, s.Store.Activities, func(latest store.Report, allowed func(string) bool) error {
+	err := s.joinReports(ctx, s.Store.Activities, func(latest store.Report, allowed func(string) bool) error {
 		var report activityReport
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
@@ -181,6 +182,11 @@ func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
 		joined.add(report, allowed)
 		return nil
 	})
+	return joined, err
+}
+
+func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
+	joined, err := s.currentActivity(r.Context())
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -174,9 +175,10 @@ func (f *findings) latestRequests() []findingRequest {
 	return latest
 }
 
-func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
+// currentFindings joins what the gateways found suspicious.
+func (s *server) currentFindings(ctx context.Context) (findings, error) {
 	joined := findings{counts: map[findingKind]uint64{}, rules: map[findingRuleKey]*findingRule{}}
-	err := s.joinReports(r, s.Store.Findings, func(latest store.Report, allowed func(string) bool) error {
+	err := s.joinReports(ctx, s.Store.Findings, func(latest store.Report, allowed func(string) bool) error {
 		var report findingsReport
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
@@ -184,11 +186,21 @@ func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
 		joined.add(report, allowed)
 		return nil
 	})
+	return joined, err
+}
+
+// findingsSince is the start of the first hour that the gateways remember.
+func (s *server) findingsSince() time.Time {
+	return s.Now().UTC().Truncate(time.Hour).Add(-(findingHours - 1) * time.Hour)
+}
+
+func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
+	joined, err := s.currentFindings(r.Context())
 	if err != nil {
 		return err
 	}
 	reply(w, http.StatusOK, map[string]any{
-		"since":    s.Now().UTC().Truncate(time.Hour).Add(-(findingHours - 1) * time.Hour),
+		"since":    s.findingsSince(),
 		"counts":   joined.sortedCounts(),
 		"rules":    joined.sortedRules(),
 		"requests": joined.latestRequests(),

@@ -16,10 +16,11 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
-// Arbitrary keys of the advisory locks that serialize migrations and writes.
+// Arbitrary keys of the advisory locks that serialize migrations, writes and problems.
 const (
 	migrationLock int64 = 0x50a16001
 	writeLock     int64 = 0x50a16002
+	problemLock   int64 = 0x50a16003
 )
 
 // Error codes of PostgreSQL.
