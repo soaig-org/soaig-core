@@ -17,6 +17,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
+When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
+
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
@@ -78,7 +80,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 **Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A test fails when the two contracts disagree.
 
-**Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
+**Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
 **Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes. The previous version runs beside the new one during a deployment: a migration adds, it does not remove or rename what that version uses.
 

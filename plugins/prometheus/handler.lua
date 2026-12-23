@@ -9,6 +9,7 @@ local metrics = soaig.metrics
 metrics.define("soaig_http_requests_total", "counter", "Requests by route and status.")
 metrics.define("soaig_http_request_duration_seconds", "histogram", "Total time to serve a request.")
 metrics.define("soaig_http_upstream_duration_seconds", "histogram", "Time spent waiting for the upstream.")
+metrics.define("soaig_http_fallbacks_total", "counter", "Failures of a service that another one replaced, by status.")
 metrics.define("soaig_llm_tokens_total", "counter", "Tokens by model. The cached_input and cache_write are parts of the input.")
 metrics.define("soaig_llm_first_chunk_seconds", "histogram", "Time before the first part of a stream of a model.")
 
@@ -38,6 +39,16 @@ local function total_time(value)
   return total
 end
 
+--- Counts the services that failed before the one that the other metrics name.
+local function log_failures()
+  local route = soaig.route.get()
+  for _, failure in ipairs(soaig.request.failures() or {}) do
+    metrics.inc("soaig_http_fallbacks_total", metrics.labels({
+      { "workspace", route.workspace }, { "service", failure.service }, { "route", route.name }, { "status", failure.status },
+    }))
+  end
+end
+
 local TOKENS = { "input", "cached_input", "cache_write", "output" }
 
 --- Counts what a model consumed, when llm-proxy runs on the route. The name of
@@ -65,6 +76,7 @@ function _M.log(conf)
   if upstream then
     metrics.observe("soaig_http_upstream_duration_seconds", base, upstream)
   end
+  log_failures()
   log_model(base)
 end
 

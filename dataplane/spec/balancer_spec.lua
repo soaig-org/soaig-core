@@ -49,6 +49,19 @@ describe("balancer", function()
     assert.same({ 60, 10000 }, calls.keepalive)
   end)
 
+  it("follows the limits of a service that replaces the one of the route", function()
+    local request = helpers.request()
+    local replacement = service({ target("b") })
+    replacement.retries, replacement.connect_timeout, replacement.write_timeout, replacement.read_timeout = 0, 4, 5, 6
+    local ctx = context(replacement)
+    ctx.failures = { {} }
+    request.ctx.soaig = ctx
+    assert.is_true(balancer.prepare(ctx))
+    balancer.run()
+    assert.is_nil(calls.tries)
+    assert.same({ 4, 5, 6 }, calls.timeouts)
+  end)
+
   it("leaves out unhealthy targets, unless they all are", function()
     local a, b = target("a"), target("b")
     local ctx = context(service({ a, b, a }))

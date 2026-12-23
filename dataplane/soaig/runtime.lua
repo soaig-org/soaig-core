@@ -8,6 +8,7 @@ local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local counters = require "soaig.counters"
 local dns = require "soaig.dns"
+local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local health = require "soaig.health"
@@ -147,6 +148,7 @@ local function forward(ctx)
     target = target .. "?" .. args
   end
   var.soaig_uri = target
+  return fallback.watch(ctx)
 end
 
 --- True when the Host header names the host that nginx read. The request line can
@@ -176,6 +178,18 @@ local function check_content(ctx)
   if not is_call and not body.accepted(service) then
     return fail(413)
   end
+end
+
+--- Sends the request to its service, or to the next one while no target has an address.
+local function dispatch(ctx)
+  repeat
+    local ok, err = balancer.prepare(ctx)
+    if ok then
+      return forward(ctx)
+    end
+    ngx.log(ngx.ERR, "service ", ctx.service.name, ": ", err)
+  until not fallback.advance(ctx, 503)
+  return fail(503, "upstream_unavailable", "The upstream service has no reachable target.")
 end
 
 --- Finds the route, runs the plugins and chooses the target.
@@ -217,13 +231,16 @@ function _M.access()
   end
 
   ctx.accepted = true
-  local ok, err = balancer.prepare(ctx)
-  if not ok then
-    ngx.log(ngx.ERR, "service ", route.service.name, ": ", err)
-    return fail(503, "upstream_unavailable", "The upstream service has no reachable target.")
-  end
+  return dispatch(ctx)
+end
 
-  forward(ctx)
+--- Goes on with the next service, after the failure of the current one.
+function _M.fall_back()
+  local ctx = fallback.resume()
+  -- nginx copies this header from an answer 401, even when it does not show it.
+  ngx.header["WWW-Authenticate"] = nil
+  fallback.advance(ctx, tonumber(match(ngx.var.upstream_status or "", "(%d+)$")) or 502)
+  return dispatch(ctx)
 end
 
 --- True when nginx produced the response itself, for instance a 502.
@@ -312,6 +329,7 @@ function _M.log()
   end
   metrics.inc("soaig_node_requests_total", CLASS_LABELS[math.floor(status / 100)] or CLASS_LABELS[5])
   if ctx then
+    fallback.forget(ctx)
     -- What the gateway or a plugin refused says nothing of the service.
     if ctx.accepted then
       activity.record(ctx.service, ctx.consumer, status)
@@ -322,6 +340,7 @@ end
 
 _M.balancer = balancer.run
 _M.resume = grpc.resume
+_M.resume_watched = fallback.resume
 _M.certificate = certificates.choose
 
 return _M
