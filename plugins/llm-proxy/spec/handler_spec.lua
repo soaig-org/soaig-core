@@ -317,6 +317,16 @@ describe("llm-proxy", function()
     assert.equal(10, soaig.llm.call().usage.input)
   end)
 
+  it("does not count again an answer that was kept", function()
+    local request = call(prepare(), { model = "m", stream = true })
+    soaig.llm.call().cached = true
+    local shown = answer(request, "text/event-stream", {
+      'data: {"choices":[{}],"usage":null}\n\n', 'data: {"choices":[],"usage":{"prompt_tokens":5}}\n\n', "data: [DONE]\n\n",
+    })
+    assert.equal('data: {"choices":[{}],"usage":null}\n\ndata: [DONE]\n\n', shown)
+    assert.is_nil(soaig.llm.call().usage)
+  end)
+
   it("keeps the last text when the consumption comes with it, as Mistral sends it", function()
     local request = call(prepare({ stream_usage = false }), { model = "m", stream = true })
     local event = 'data: {"choices":[{"delta":{"content":"."}}],"usage":{"prompt_tokens":10,"completion_tokens":3}}\n\n'
