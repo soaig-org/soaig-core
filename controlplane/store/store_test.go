@@ -433,6 +433,11 @@ func TestLostDatabase(t *testing.T) {
 		"SaveProblems":     func() error { return s.SaveProblems(ctx, nil) },
 		"Problems":         func() error { _, err := s.Problems(ctx, true); return err },
 		"ProblemEvents":    func() error { _, err := s.ProblemEvents(ctx, true, 0, time.Now(), 1); return err },
+		"Alerts":           func() error { _, err := s.Alerts(ctx, "x"); return err },
+		"PutAlerts":        func() error { return s.PutAlerts(ctx, store.Alerts{}, nil) },
+		"WriteEmails":      func() error { return s.WriteEmails(ctx, nil) },
+		"TakeEmail":        func() error { _, err := s.TakeEmail(ctx); return err },
+		"DeleteEmail":      func() error { return s.DeleteEmail(ctx, 1) },
 		"LastProblemEvent": func() error { _, err := s.LastProblemEvent(ctx); return err },
 		"Audit":            func() error { _, err := s.Audit(ctx, store.AuditFilter{Limit: 1}); return err },
 	}

@@ -72,6 +72,9 @@ type Store interface {
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
 	LastProblemEvent(context.Context) (int64, error)
+
+	Alerts(ctx context.Context, workspace string) (store.Alerts, error)
+	PutAlerts(ctx context.Context, wanted store.Alerts, welcome *store.Email) error
 }
 
 // Options configures the API.
@@ -97,6 +100,8 @@ type Options struct {
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
 	Signals *monitoring.Signals
+	// Emails is true when a server sends the alerts.
+	Emails bool
 	// MCP opens the monitoring to agents.
 	MCP    bool
 	Logger *slog.Logger
@@ -176,7 +181,7 @@ func New(options Options) http.Handler {
 	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts()}
 
 	api := http.NewServeMux()
-	for _, route := range s.routes() {
+	for _, route := range append(s.routes(), s.alertRoutes()...) {
 		api.Handle(route.pattern, s.handler(allow(route.access, route.handle)))
 	}
 

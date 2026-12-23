@@ -20,6 +20,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
@@ -81,10 +82,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	if c.UpdateCheck {
 		go updates.Run(ctx)
 	}
-	if c.Monitoring {
-		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: deps.store, Logger: logger}
-		go monitor.Run(ctx)
-	}
+	watch(ctx, c, options, deps.store)
 	go func() { cancel(admin.Serve(adminListener)) }()
 	go func() { cancel(rpc.Serve(syncListener)) }()
 	logger.Info("control plane started", "admin", adminListener.Addr().String(), "sync", syncListener.Addr().String())
@@ -162,12 +160,24 @@ func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error)
 	return admin, sync, nil
 }
 
+// watch looks for problems, and tells them, until ctx ends.
+func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Store) {
+	if c.Monitoring {
+		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: s, Logger: options.Logger}
+		go monitor.Run(ctx)
+	}
+	if c.SMTP != nil {
+		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: options.Logger}
+		go sender.Run(ctx)
+	}
+}
+
 func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
 	return adminapi.Options{
 		Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
 		Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
-		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Logger: logger,
+		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
 }
 

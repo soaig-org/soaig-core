@@ -100,13 +100,24 @@ func (s *Store) Problems(ctx context.Context, closed bool) ([]Problem, error) {
 
 // ProblemEvents lists the openings, or the ends, that follow a place in the list.
 func (s *Store) ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]ProblemEvent, error) {
+	return queryProblemEvents(ctx, s.pool, closed, eventRange{after, since, limit})
+}
+
+// eventRange is a part of the list of events.
+type eventRange struct {
+	after int64
+	since time.Time
+	limit int
+}
+
+func queryProblemEvents(ctx context.Context, q querier, closed bool, r eventRange) ([]ProblemEvent, error) {
 	event := "opened"
 	if closed {
 		event = "closed"
 	}
 	query := fmt.Sprintf(`SELECT %s, %[2]s_event, %[2]s_at FROM problems
 		WHERE %[2]s_event > $1 AND %[2]s_at >= $2 ORDER BY %[2]s_event LIMIT $3`, problemColumns, event)
-	rows, err := s.pool.Query(ctx, query, after, since, limit)
+	rows, err := q.Query(ctx, query, r.after, r.since, r.limit)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +126,13 @@ func (s *Store) ProblemEvents(ctx context.Context, closed bool, after int64, sin
 
 // LastProblemEvent is the current end of the list of events.
 func (s *Store) LastProblemEvent(ctx context.Context) (int64, error) {
-	var last int64
-	err := s.pool.QueryRow(ctx, "SELECT coalesce(max(greatest(opened_event, closed_event)), 0) FROM problems").Scan(&last)
-	return last, err
+	return lastProblemEvent(ctx, s.pool)
+}
+
+func lastProblemEvent(ctx context.Context, q querier) (int64, error) {
+	rows, err := q.Query(ctx, "SELECT coalesce(max(greatest(opened_event, closed_event)), 0) FROM problems")
+	if err != nil {
+		return 0, err
+	}
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[int64])
 }
