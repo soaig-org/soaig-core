@@ -41,3 +41,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0035](0035-order-of-the-plugins.md) | Let a configured plugin change when it runs, with a number |
 | [0036](0036-traffic-by-country.md) | Count the requests by country in the plugin geoip |
 | [0037](0037-costs.md) | Keep the cost of the calls by month in the database |
+| [0038](0038-packages-of-plugins.md) | Install plugins from signed packages, on GitHub |
