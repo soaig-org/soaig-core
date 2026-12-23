@@ -97,7 +97,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 | --- | --- |
 | `format` | Version of this format, `1` |
 | `version` | Version of the configuration, the same as in the message |
-| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run |
+| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type |
 | `upstreams`, `consumers` | By identifier |
 | `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |

@@ -166,6 +166,9 @@ func (c *compiler) addBinding(e Entity) {
 	spec.Service = c.lookup(e, KindService, spec.Service)
 	spec.Route = c.lookup(e, KindRoute, spec.Route)
 	spec.Consumer = c.lookup(e, KindConsumer, spec.Consumer)
+	if spec.Consumer != "" && spec.Priority != 0 {
+		c.fail(e, "priority", "a plugin limited to a consumer cannot change the order, which is the same for every client")
+	}
 	if !spec.Enabled {
 		return
 	}

@@ -247,6 +247,7 @@ keys:
 plugins:
   - {name: a, plugin: prometheus}
   - {name: b, plugin: prometheus}
+  - {name: first, plugin: rate-limiting, consumer: c, priority: 5000, enabled: false, config: {limits: [{window: day, limit: 1}]}}
 `)
 	_, err := catalog(t).Compile(entities(d, d), 1)
 	got := problems(t, err)
@@ -258,6 +259,7 @@ plugins:
 		`key/k1: consumer: consumer "none" does not exist`,
 		"key/k2: sha256: this key is already in use",
 		"plugin/b: plugin/a already runs plugin prometheus in the same scope",
+		"plugin/first: priority: a plugin limited to a consumer cannot change the order",
 		"consumer/e: custom_id: consumer/d already has this identifier",
 		"consumer/c: this name is already used",
 	} {
@@ -367,6 +369,24 @@ func TestPluginResolution(t *testing.T) {
 		}
 	}
 	check("global", s.GlobalPlugins, "prometheus rate-limiting", 1, 4)
+}
+
+func TestPluginPriority(t *testing.T) {
+	s := compile(t, parse(t, complete+`
+plugins:
+  - {name: all, plugin: rate-limiting, priority: 1100, config: {limits: [{window: day, limit: 1}]}}
+  - {name: service, plugin: rate-limiting, service: orders, config: {limits: [{window: day, limit: 2}]}}
+  - {name: consumer, plugin: rate-limiting, consumer: app, config: {limits: [{window: day, limit: 3}]}}
+`))
+	want := map[string]int{"orders": 0, "secure": 1100}
+	for _, route := range s.Routes {
+		if got := route.Plugins[0].Priority; got != want[route.Name] {
+			t.Errorf("%s: priority %d, want %d", route.Name, got, want[route.Name])
+		}
+	}
+	if got := s.GlobalPlugins[0].Priority; got != 1100 {
+		t.Errorf("requests without route: priority %d", got)
+	}
 }
 
 func TestNormalize(t *testing.T) {

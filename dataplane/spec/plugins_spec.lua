@@ -71,6 +71,15 @@ describe("plugins.compile", function()
     assert.is_nil(plan.body_filter)
   end)
 
+  it("lets a binding change the order, in every phase", function()
+    local plan = plugins.compile({
+      { plugin = "t-one", priority = 3, default = { config = {} } },
+      { plugin = "t-two", default = { config = {} } },
+    })
+    assert.equal("t-one", plan.access[1].name)
+    assert.equal("t-two", plan.access[2].name)
+  end)
+
   it("orders equal priorities by name", function()
     provide("t-two", handler("t-two", 1))
     plugins.load({ "t-one", "t-two" })

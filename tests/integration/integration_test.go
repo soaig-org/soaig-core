@@ -590,6 +590,20 @@ plugins:
 	}
 }
 
+func TestPluginOrder(t *testing.T) {
+	file := func(priority string) string {
+		return plain + "plugins: [{name: key, plugin: key-auth}, {name: answer, plugin: mock" + priority + "}]\n"
+	}
+	host := workspace(t, file(""))
+	if response, _ := send(t, host, "GET", "/", "", nil); response.StatusCode != 401 {
+		t.Errorf("got %d", response.StatusCode)
+	}
+	apply(t, strings.TrimSuffix(host, ".test"), file(", priority: 1001"))
+	if response, _ := send(t, host, "GET", "/", "", nil); response.StatusCode != 200 {
+		t.Errorf("the plugin did not run before key-auth: got %d", response.StatusCode)
+	}
+}
+
 func TestKeysDoNotCrossWorkspaces(t *testing.T) {
 	host := workspace(t, plain+"plugins: [{name: key, plugin: key-auth}]\n")
 	manage(t, "POST", "/v1/workspaces", `{"name":"neighbour"}`, 201)
