@@ -91,6 +91,19 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 **Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
+**Add an option to a plugin.** Give it a description, which the portal and the documentation show, with the names of values and of other options between backticks: a test fails without one. Give it a safe default when there is one. Name it like the ones of the other plugins:
+
+| Option | Name |
+| --- | --- |
+| Name of a header or of a query parameter | `header_name`, `query_name`, or `header_names` and `query_names` for a list. `headers` holds headers with their values |
+| Duration | Seconds, or milliseconds for a `timeout` and a `delay`. The description says which |
+| Size | Bytes, with a name that starts with `max_` |
+| Who may pass | `allow` and `deny`, and `deny` wins |
+| Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
+| Counters or answers in common between gateways | `shared` |
+
+Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted.
+
 **Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 
 **Change an official plugin.** Each one has its own version, in `plugin.yaml` and in `handler.lua`, that the portal shows. When a plugin changes for the first time since the last version of Soaig, raise its number: the second for a feature, the third for the rest. A new plugin starts at 0.1.0.

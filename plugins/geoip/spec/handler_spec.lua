@@ -45,7 +45,7 @@ describe("geoip", function()
   end)
 
   it("tells the country to the service, whatever the client says", function()
-    local config = { header = "X-Country-Code" }
+    local config = { header_name = "X-Country-Code" }
     assert.equal("FR", call(config, "FR", { ["x-country-code"] = "US" }).request_headers["x-country-code"])
     assert.equal("XX", call(config, nil).request_headers["X-Country-Code"])
     assert.same({}, call({}, "FR").request_headers)

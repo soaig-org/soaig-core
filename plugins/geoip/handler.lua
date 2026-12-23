@@ -18,7 +18,7 @@ local function set(list)
 end
 
 function _M.prepare(config)
-  return { allow = set(config.allow), deny = set(config.deny), header = config.header }
+  return { allow = set(config.allow), deny = set(config.deny), header_name = config.header_name }
 end
 
 local function is_allowed(conf, country)
@@ -32,8 +32,8 @@ function _M.access(conf)
   local country = soaig.request.country() or UNKNOWN
   soaig.request.annotate("country", country)
   soaig.traffic.count_country(country)
-  if conf.header then
-    soaig.request.set_header(conf.header, country)
+  if conf.header_name then
+    soaig.request.set_header(conf.header_name, country)
   end
   if not is_allowed(conf, country) then
     return soaig.response.error(403, "forbidden", "This route is not available in your country.")

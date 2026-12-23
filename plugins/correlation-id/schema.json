@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "properties": {
     "header_name": {
+      "description": "Header that carries the identifier, in the request and in the response.",
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$",
       "default": "X-Request-ID"

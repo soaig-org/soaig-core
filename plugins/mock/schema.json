@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "properties": {
     "status": {
+      "description": "Status of the response.",
       "type": "integer",
       "minimum": 200,
       "maximum": 599,

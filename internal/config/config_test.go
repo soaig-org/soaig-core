@@ -433,7 +433,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","EU"]}}`, "config.allow.1: 'EU' is not valid country: two letters are expected"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["?"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":[1]}}`, "config.allow.0"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"header":"X-Forwarded-For"}}`, "config.header"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"header_name":"X-Forwarded-For"}}`, "config.header_name"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/33"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":["fe80::1%eth0"]}}`, "config.deny.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":[1]}}`, "config.deny.0"},
@@ -450,9 +450,9 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header":"Host"}}`, "config.header"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query":"b"}}`, "config.query"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query":"b","scheme":"c"}}`, "config.scheme"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header_name":"Host"}}`, "config.header_name"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query_name":"b"}}`, "config.query_name"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query_name":"b","scheme":"c"}}`, "config.scheme"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","oauth2":{"token_url":"https://a","client_id":"b"}}}`, "config.oauth2"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
@@ -578,6 +578,43 @@ func TestManifestsNameTheirAuthor(t *testing.T) {
 	if document, err := json.Marshal(c.Plugins()[0]); err != nil || strings.Contains(string(document), "author") {
 		t.Errorf("%s, %v", document, err)
 	}
+}
+
+// The portal and the documentation show the description of each option.
+func TestOptionsHaveADescription(t *testing.T) {
+	for _, info := range catalog(t).Plugins() {
+		var schema option
+		if err := json.Unmarshal(info.Schema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range schema.undescribed(info.Name) {
+			t.Errorf("%s has no description", name)
+		}
+	}
+}
+
+type option struct {
+	Description string
+	Const       any
+	Properties  map[string]option
+	Items       *option
+}
+
+// undescribed lists the options under this one, at every level, that say nothing.
+func (o option) undescribed(path string) []string {
+	var names []string
+	for name, child := range o.Properties {
+		place := path + "." + name
+		// A constant leaves nothing to choose.
+		if child.Description == "" && child.Const == nil {
+			names = append(names, place)
+		}
+		names = append(names, child.undescribed(place)...)
+	}
+	if o.Items != nil {
+		names = append(names, o.Items.undescribed(path+"[]")...)
+	}
+	return names
 }
 
 // The Go and Lua sides describe the same plugins and the same snapshot.
