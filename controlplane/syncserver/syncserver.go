@@ -40,6 +40,8 @@ type Store interface {
 	SaveDataPlane(context.Context, store.DataPlane) error
 	RegisterCluster(ctx context.Context, name string) error
 	ForgetEphemeral(ctx context.Context, silence time.Duration) error
+	SaveCosts(context.Context, store.CostReport) error
+	ForgetCostReports(context.Context) error
 }
 
 // Options configures the server.
@@ -120,6 +122,9 @@ func (s *Server) followRevocations(ctx context.Context) {
 func (s *Server) forget(ctx context.Context) {
 	if err := s.Store.ForgetEphemeral(ctx, ephemeralRetention); err != nil && ctx.Err() == nil {
 		s.Logger.Error("cannot forget the data planes that left", "error", err)
+	}
+	if err := s.Store.ForgetCostReports(ctx); err != nil && ctx.Err() == nil {
+		s.Logger.Error("cannot forget the old reports of costs", "error", err)
 	}
 }
 

@@ -13,20 +13,25 @@ local grants = assert(lrucache.new(1000))
 
 --- What comes before the token in the header.
 local function prefix_of(config)
-  local scheme = config.scheme or config.header:lower() == "authorization" and "Bearer" or "none"
+  local scheme = config.scheme or config.header_name:lower() == "authorization" and "Bearer" or "none"
   return scheme == "none" and "" or scheme .. " "
 end
 
 function _M.prepare(config)
   return {
     secret = config.secret,
-    header = config.header,
-    query = config.query,
+    header_name = config.header_name,
+    query_name = config.query_name,
     prefix = config.username and "Basic " or prefix_of(config),
     username = config.username,
     client = config.oauth2 and oauth2.client(config.oauth2),
     hide_client = config.hide_client,
   }
+end
+
+--- Names of the secrets that the gateway needs, to tell when one is missing.
+function _M.secrets(conf)
+  return { conf.secret }
 end
 
 --- The grant of this application. It changes with the secret.
@@ -65,10 +70,10 @@ local function present(conf, value)
   -- What identifies the client at the gateway is not for the service.
   soaig.request.clear_header("Authorization")
   soaig.request.clear_header("Cookie")
-  if conf.query then
-    soaig.request.change_query({}, { [conf.query] = value })
+  if conf.query_name then
+    soaig.request.change_query({}, { [conf.query_name] = value })
   else
-    soaig.request.set_header(conf.header, conf.prefix .. value)
+    soaig.request.set_header(conf.header_name, conf.prefix .. value)
   end
   if conf.hide_client then
     soaig.request.hide_client()

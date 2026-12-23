@@ -201,6 +201,30 @@ func TestEntities(t *testing.T) {
 	}
 }
 
+func TestProvided(t *testing.T) {
+	c, _ := newClient(t)
+	const path = "/v1/workspaces/default/provided"
+	if document := c.do("GET", path, "", http.StatusOK); len(document["services"].([]any)) != 0 {
+		t.Errorf("got %v", document)
+	}
+	plugin := `{"name":"llm","plugin":"llm-proxy","paths":["/llm"],"config":{"providers":[{"provider":"openai"}]}}`
+	c.do("POST", "/v1/workspaces/default/plugins", plugin, http.StatusCreated)
+	document := c.do("GET", path, "", http.StatusOK)
+	for kind, want := range map[string]string{"services": "openai", "routes": "llm", "plugins": "llm.key-auth"} {
+		item := document[kind].([]any)[0].(map[string]any)
+		if item["name"] != want || item["provided_by"] != "llm" || item["workspace"] != "default" {
+			t.Errorf("%s: %v", kind, item)
+		}
+	}
+	// The collections only hold what people wrote.
+	if routes := c.do("GET", "/v1/workspaces/default/routes", "", http.StatusOK); len(routes["items"].([]any)) != 0 {
+		t.Errorf("got %v", routes)
+	}
+	c.do("GET", "/v1/workspaces/none/provided", "", http.StatusNotFound)
+	broken := client{t: t, handler: handler(t, fakeStore{listError: errors.New("lost")}, nil)}
+	broken.do("GET", path, "", http.StatusInternalServerError)
+}
+
 func TestPages(t *testing.T) {
 	c, _ := newClient(t)
 	for _, name := range []string{"a", "b", "c"} {
@@ -290,12 +314,16 @@ func TestConvertOpenAPI(t *testing.T) {
 // fakeStore has a fixed fleet, and fails on demand.
 type fakeStore struct {
 	adminapi.Store
-	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, liftedError, workspacesError error
+	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, countriesError, liftedError, workspacesError error
+	costsError, monthsError                                                                                                                                    error
 
-	nodes                               []store.DataPlane
-	activities, findings, budgets, bans []store.Report
-	lifted                              []config.SnapshotLiftedBan
-	clusters                            []store.Cluster
+	costs  []store.Cost
+	months []store.CostMonth
+
+	nodes                                          []store.DataPlane
+	activities, findings, budgets, bans, countries []store.Report
+	lifted                                         []config.SnapshotLiftedBan
+	clusters                                       []store.Cluster
 }
 
 var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -336,6 +364,21 @@ func (f fakeStore) LiftedBans(context.Context) ([]config.SnapshotLiftedBan, erro
 	return f.lifted, f.liftedError
 }
 
+func (f fakeStore) Countries(context.Context) ([]store.Report, error) {
+	return f.countries, f.countriesError
+}
+
+func (f fakeStore) Costs(_ context.Context, month, workspace string) ([]store.Cost, error) {
+	if month != f.months[0].Month {
+		return []store.Cost{}, f.costsError
+	}
+	return slices.DeleteFunc(slices.Clone(f.costs), func(c store.Cost) bool { return workspace != "" && c.Workspace != workspace }), f.costsError
+}
+
+func (f fakeStore) CostMonths(context.Context) ([]store.CostMonth, error) {
+	return f.months, f.monthsError
+}
+
 func (f fakeStore) Clusters(context.Context) ([]store.Cluster, error) {
 	return f.clusters, f.clustersError
 }
@@ -355,6 +398,10 @@ func (f fakeStore) Workspace(context.Context, string) (store.Workspace, error) {
 }
 
 func (f fakeStore) List(context.Context, string, config.Kind, string, int) ([]config.Entity, error) {
+	return nil, f.listError
+}
+
+func (f fakeStore) Provided(context.Context, string) ([]config.Entity, error) {
 	return nil, f.listError
 }
 

@@ -1,4 +1,4 @@
-# 0035. Find the problems with fixed rules, in the control plane
+# 0039. Find the problems with fixed rules, in the control plane
 
 ## Context
 
@@ -11,7 +11,7 @@ The control plane receives every 10 seconds the state of each gateway, how the s
 - The table `problems` keeps them, and the ones that ended for seven days. The times are there and not in memory: several control planes see the same problems, and a restart loses nothing.
 - `GET /v1/problems` and the metric `soaig_problems` show them. A user sees the problems of the workspaces that they read, and of the clusters that serve them. Wrong passwords, refused gateways and new administrators are for the administrators.
 - A message only holds names of the configuration, names that a certificate or Kubernetes proves, and numbers. It never repeats a path or a field of a request, which an attacker chooses.
-- A token may have the scope `monitoring`. It opens the problems, the metrics and `/mcp` ([0036](0036-mcp-for-operators.md)), and nothing else: Prometheus or an agent does not need to read the configuration.
+- A token may have the scope `monitoring`. It opens the problems, the metrics and `/mcp` ([0040](0040-mcp-for-operators.md)), and nothing else: Prometheus or an agent does not need to read the configuration.
 - The last ephemeral gateways of a silent cluster stay known for a day instead of an hour. Without them, a cluster that is down looks like one that never had a gateway.
 
 ## Consequences

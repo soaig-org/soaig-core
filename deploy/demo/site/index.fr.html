@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Soaig, démonstration en ligne</title>
+    <link rel="icon" href="/logo.svg">
+    <link rel="stylesheet" href="/style.css">
+    <script src="/demo.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="brand" href="https://soaig.org/fr/"><img src="/logo.svg" alt="" width="40" height="40"> Soaig</a>
+        <a href="/index.html" hreflang="en" lang="en">English</a>
+      </header>
+
+      <h1>Visitez une gateway Soaig</h1>
+      <p class="lead">Cette gateway protège l'API d'une librairie qui n'existe pas. Ses clients, son trafic et ses attaques sont inventés, la gateway est réelle. Vous pouvez tout voir et ne rien modifier.</p>
+      <p><a class="button" id="portal" href="/portal/">Ouvrir le portail</a></p>
+      <p class="note">Le portail demande une connexion ? N'importe quel nom et n'importe quel mot de passe conviennent.</p>
+
+      <h2>Appelez l'API</h2>
+      <p>La gateway vérifie la clé, compte la requête et appelle la librairie. Sans la clé, elle refuse.</p>
+      <pre tabindex="0"><code>curl -H 'X-API-Key: demo-key-do-not-use-in-production' \
+  <span data-origin></span>/books/3</code></pre>
+
+      <h2>Attaquez-la</h2>
+      <p>Le pare-feu refuse cette injection SQL avec un 403. Après cinq attaques en dix minutes, le plugin <code>ban</code> refuse votre adresse pendant dix minutes, sur cette route seulement.</p>
+      <pre tabindex="0"><code>curl -G <span data-origin></span>/reviews \
+  --data-urlencode "search=1' OR '1'='1' -- "</code></pre>
+      <p>Retrouvez votre attaque dans la page Sécurité du portail. Les autres visiteurs la voient aussi : votre vraie adresse est donc remplacée par <code id="address">198.18.x.x</code>.</p>
+
+      <h2>Confiez-la à un agent</h2>
+      <p>Le catalogue de la librairie est aussi un serveur MCP. Connectez à cette adresse une application compatible avec MCP, sans clé, et demandez-lui un livre de Jules Verne.</p>
+      <pre tabindex="0"><code><span data-origin></span>/catalog/mcp</code></pre>
+
+      <footer>Soaig est open source, sous licence Apache 2.0. <a href="https://github.com/soaig-org/soaig-core">Code</a> <a href="https://soaig.org/fr/docs/">Documentation</a></footer>
+    </main>
+  </body>
+</html>

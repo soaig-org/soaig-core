@@ -74,7 +74,8 @@ func loadOf(node dataPlane) gatewayLoad {
 // there: what cannot be a name is left out.
 
 func (s *server) observeServices(ctx context.Context, o *monitoring.Observation) error {
-	services, _, err := s.currentActivity(ctx)
+	joined, err := s.currentActivity(ctx)
+	services, _ := joined.sorted()
 	for _, service := range services {
 		if config.ValidName(service.Name) {
 			o.Services = append(o.Services, monitoring.Service{

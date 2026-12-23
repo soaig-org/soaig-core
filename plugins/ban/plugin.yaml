@@ -1,7 +1,7 @@
 name: ban
 version: 0.1.0
 author: Soaig
-summary: Refuses for a while the addresses that attack again and again. Needs the plugin waf.
+summary: Refuses for a while the addresses that attack, or pass their limits, again and again.
 category: security
 priority: 1950
 phases: [access, log]

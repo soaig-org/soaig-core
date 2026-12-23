@@ -38,7 +38,7 @@
       "default": 1048576
     },
     "tools": {
-      "description": "Operations of the API that agents may call. \"soaigctl tools\" and the portal write them from an OpenAPI document.",
+      "description": "Operations of the API that agents may call. `soaigctl tools` and the portal write them from an OpenAPI document.",
       "type": "array",
       "minItems": 1,
       "maxItems": 500,
@@ -63,7 +63,7 @@
             "minLength": 1,
             "maxLength": 4000
           },
-          "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "default": "GET" },
+          "method": { "description": "HTTP method of the operation.", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "default": "GET" },
           "path": {
             "description": "Path of the operation. An argument goes between braces: /orders/{id}.",
             "type": "string",
@@ -101,7 +101,7 @@
             "default": { "type": "object" }
           },
           "view": {
-            "description": "Interface that chat applications with MCP Apps open for the answer: \"data\" shows JSON as a table or as fields. The others show text.",
+            "description": "Interface that chat applications with MCP Apps open for the answer: `data` shows JSON as a table or as fields. The others show text.",
             "enum": ["data"]
           }
         }

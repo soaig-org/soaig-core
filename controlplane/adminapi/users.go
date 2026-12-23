@@ -78,6 +78,7 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Name     string `json:"name"`
 		Password string `json:"password"`
+		store.Profile
 		store.Rights
 	}
 	if err := decode(r, &body); err != nil {
@@ -86,15 +87,19 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) error {
 	if !config.ValidName(body.Name) || body.Name == adminTokenName {
 		return invalidField("name", "is not a valid name")
 	}
+	profile := store.ProfileUpdate{FirstName: &body.FirstName, LastName: &body.LastName, Email: &body.Email}
+	if err := checkProfile(profile); err != nil {
+		return err
+	}
 	if err := checkNewPassword("password", body.Password); err != nil {
 		return err
 	}
 	if err := s.checkRoles(r.Context(), body.Roles); err != nil {
 		return err
 	}
-	created, err := s.Store.CreateUser(r.Context(), body.Name, body.Rights, password.Hash(body.Password))
+	created, err := s.Store.CreateUser(r.Context(), body.Name, body.Profile, body.Rights, password.Hash(body.Password))
 	if err != nil {
-		return err
+		return emailProblem(err)
 	}
 	reply(w, http.StatusCreated, created)
 	return nil
@@ -103,6 +108,7 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) error {
 func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Password *string `json:"password"`
+		store.ProfileUpdate
 		rightsDocument
 	}
 	if err := decode(r, &body); err != nil {
@@ -112,6 +118,9 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := checkProfile(body.ProfileUpdate); err != nil {
+		return err
+	}
 	var hash string
 	if body.Password != nil {
 		if err := checkNewPassword("password", *body.Password); err != nil {
@@ -119,9 +128,9 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		hash = password.Hash(*body.Password)
 	}
-	updated, err := s.Store.UpdateUser(r.Context(), r.PathValue("name"), rights, hash)
+	updated, err := s.Store.UpdateUser(r.Context(), r.PathValue("name"), body.ProfileUpdate, rights, hash)
 	if err != nil {
-		return err
+		return emailProblem(err)
 	}
 	reply(w, http.StatusOK, updated)
 	return nil

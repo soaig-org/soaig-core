@@ -111,13 +111,15 @@ describe("bans", function()
 
   it("reports the current bans, the latest first", function()
     bans.claim(find(), 60)
-    add(nil, { duration = 10 })
+    local client = find()
+    client.country = "FR"
+    add(client, { duration = 10 })
     now = now + 5
     add(find("2001:db8::/64"))
     local report = bans.report(snapshot)
     assert.equal("2001:db8::/64", report[1].address)
     assert.same({
-      workspace = "shop", address = "198.51.100.7", route = "orders", attacks = 10, abuse_score = 90, bans = 1,
+      workspace = "shop", address = "198.51.100.7", country = "FR", route = "orders", attacks = 10, abuse_score = 90, bans = 1,
       banned_at = 1000000, expires_at = 1000010,
     }, report[2])
     now = now + 5

@@ -148,6 +148,25 @@ describe("snapshot.build", function()
     assert.is_nil(built.services.s2.checked)
   end)
 
+  it("knows which secrets each workspace needs", function()
+    local secrets = function(config) return config.names end
+    package.loaded["plugins.t-keys.handler"] = { name = "t-keys", version = "1", priority = 1, access = function() end, secrets = secrets }
+    package.loaded["plugins.t-none.handler"] = { name = "t-none", version = "1", priority = 1, access = function() end }
+    plugins.load({ "t-keys", "t-none" })
+    local entry = {
+      plugin = "t-keys", default = { id = "b1", config = { names = { "a" } } },
+      consumers = { c1 = { id = "b2", config = { names = { "b", "c" } } } },
+    }
+    local built = snapshot.build({
+      format = 1, services = { service() },
+      routes = {
+        route({ plugins = { entry, { plugin = "t-none", default = { id = "b3", config = {} } } } }),
+        route({ id = "r2", workspace = "other", plugins = { { plugin = "t-keys", consumers = entry.consumers } } }),
+      },
+    })
+    assert.same({ default = { a = true, b = true, c = true }, other = { b = true, c = true } }, built.secrets)
+  end)
+
   it("reports dangling references and plugins", function()
     plugins.load({})
     local none = { { plugin = "none" } }

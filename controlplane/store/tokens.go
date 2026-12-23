@@ -22,6 +22,7 @@ const ScopeMonitoring = "monitoring"
 // Caller is the user behind a session or a token.
 type Caller struct {
 	Name string
+	Profile
 	Rights
 	ExpiresAt time.Time
 	// Session tells a session from a named token.
@@ -35,9 +36,10 @@ type Caller struct {
 // Authenticate finds the user of a session or a token that has not expired.
 func (s *Store) Authenticate(ctx context.Context, hash string) (Caller, error) {
 	var c Caller
-	err := s.pool.QueryRow(ctx, `SELECT users.name, administrator, roles, expires_at, tokens.name IS NULL, subject IS NOT NULL, scope
+	err := s.pool.QueryRow(ctx, `SELECT users.name, first_name, last_name, email, administrator, roles, expires_at,
+		tokens.name IS NULL, subject IS NOT NULL, scope
 		FROM tokens JOIN users ON users.name = user_name WHERE hash = $1 AND expires_at > now()`, hash).
-		Scan(&c.Name, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External, &c.Scope)
+		Scan(&c.Name, &c.FirstName, &c.LastName, &c.Email, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External, &c.Scope)
 	return one(c, err)
 }
 

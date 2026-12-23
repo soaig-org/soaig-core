@@ -11,7 +11,7 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
     },
-    "header": {
+    "header_name": {
       "description": "Header that carries the credentials.",
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$",
@@ -25,7 +25,7 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$"
     },
-    "query": {
+    "query_name": {
       "description": "Query parameter that carries the token, in place of the header. Prefer the header: addresses end up in logs.",
       "type": "string",
       "minLength": 1
@@ -78,7 +78,7 @@
     }
   },
   "dependentSchemas": {
-    "username": { "properties": { "oauth2": false, "query": false, "scheme": false } },
-    "query": { "properties": { "scheme": false } }
+    "username": { "properties": { "oauth2": false, "query_name": false, "scheme": false } },
+    "query_name": { "properties": { "scheme": false } }
   }
 }

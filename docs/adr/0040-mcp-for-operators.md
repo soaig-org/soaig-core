@@ -1,4 +1,4 @@
-# 0036. Let agents watch the gateways with MCP, without writing
+# 0040. Let agents watch the gateways with MCP, without writing
 
 ## Context
 
@@ -8,7 +8,7 @@ An agent that reads what an attacker wrote may obey it. An agent that holds the 
 
 ## Decision
 
-- With `SOAIG_MCP=on`, the Admin API answers on `/mcp`, with the same tokens and the same allowed addresses. It is off by default, and turns the monitoring on ([0035](0035-monitoring.md)).
+- With `SOAIG_MCP=on`, the Admin API answers on `/mcp`, with the same tokens and the same allowed addresses. It is off by default, and turns the monitoring on ([0039](0039-monitoring.md)).
 - There are six tools, and all of them only read: problems, gateways, services, attacks, changes and token budgets. Each one reads with the rights of the user of the token.
 - The token of the environment, `SOAIG_ADMIN_TOKEN`, is refused there: an agent gets a token of a user, best with the scope `monitoring`.
 - No tool repeats a text that a client of the gateways can choose: no path, no field, no message of a rule, no error of a gateway. Names, addresses, versions and identifiers go out only when they have the form of one. A person reads the rest in the portal.

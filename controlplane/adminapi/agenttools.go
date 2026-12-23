@@ -70,7 +70,8 @@ func (s *server) agentServices(ctx context.Context, a struct {
 	if err := s.inWorkspace(ctx, a.Workspace); err != nil {
 		return nil, err
 	}
-	services, _, err := s.currentActivity(ctx)
+	joined, err := s.currentActivity(ctx)
+	services, _ := joined.sorted()
 	return shortened(slices.DeleteFunc(services, func(service *serviceActivity) bool {
 		return !config.ValidName(service.Name) || a.Workspace != "" && service.Workspace != a.Workspace ||
 			a.OnlyFailing && service.State == "ok"

@@ -24,6 +24,12 @@ Usage:
                                             or refuse the ones of a name
   soaigctl kubernetes-certs --name NAME --host NAME...
                                             the same in a cluster, run by the Helm chart
+  soaigctl plugin install --key FILE [--from SOURCE] [--dir DIR] NAME[@VERSION]
+                                            install a plugin of a marketplace for a
+                                            standalone gateway. SOURCE is the address of
+                                            a catalog, or a folder with its packages
+  soaigctl plugin pack --key FILE [--platform PLATFORM] [--output DIR] [--url URL] DIR
+                                            make the signed package of a plugin
   soaigctl version
 
 FILE is a YAML or JSON file, or - for the standard input.
@@ -61,6 +67,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		"tools":    tools,
 		"key":      key,
 		"certs":    certs,
+		"plugin":   plugin,
 		"version":  version,
 
 		"kubernetes-certs": kubernetesCerts,

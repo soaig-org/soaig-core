@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ type gateway struct {
 	snapshot string
 	version  uint64
 	broken   func(http.ResponseWriter) // answers instead of the gateway
+	costs    http.HandlerFunc
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +43,14 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	if g.broken != nil {
 		g.broken(w)
+		return
+	}
+	if r.URL.Path == "/costs" {
+		if g.costs == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		g.costs(w, r)
 		return
 	}
 	if r.URL.Path == "/reload" {
@@ -60,6 +70,8 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type controlPlane struct {
 	syncpb.UnimplementedConfigSyncServer
 	connections chan connection
+	costs       chan *syncpb.Costs
+	refusals    atomic.Int32
 }
 
 type connection struct {
@@ -103,7 +115,7 @@ func setup(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plane := &controlPlane{connections: make(chan connection, 10)}
+	plane := &controlPlane{connections: make(chan connection, 10), costs: make(chan *syncpb.Costs, 10)}
 	rpc := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)))
 	syncpb.RegisterConfigSyncServer(rpc, plane)
 	go func() { _ = rpc.Serve(listener) }()

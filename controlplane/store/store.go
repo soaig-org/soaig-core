@@ -37,6 +37,8 @@ var (
 	ErrInUse    = errors.New("the cluster still has gateways")
 	ErrExternal = errors.New("the identity provider manages this user")
 	ErrNoRole   = errors.New("no group of this person has a role")
+	// ErrEmailTaken is returned when another user signs in with the address.
+	ErrEmailTaken = errors.New("another user has this address")
 )
 
 // Store gives access to the database.

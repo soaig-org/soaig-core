@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -38,6 +40,11 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	if !ok {
 		return schema{}, nil, fmt.Errorf("%s: not a JSON object", name)
 	}
+	compiled, err := compileSchema(name, object)
+	return schema{compiled: compiled, document: object}, content, err
+}
+
+func compileSchema(name string, document map[string]any) (*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
 	compiler.RegisterFormat(&jsonschema.Format{Name: "cidr", Validate: validateCIDR})
@@ -45,13 +52,51 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	compiler.RegisterFormat(&jsonschema.Format{Name: "country", Validate: validateCountry})
 	location := "soaig:///" + name
 	if err := compiler.AddResource(location, document); err != nil {
-		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	compiled, err := compiler.Compile(location)
 	if err != nil {
-		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return schema{compiled: compiled, document: object}, content, nil
+	return compiled, nil
+}
+
+// scopesKeyword marks, in the schema of a plugin, a field that only exists in some
+// scopes. In the others, it is unknown and never required.
+const scopesKeyword = "x-soaig-scopes"
+
+// byScope returns the schema for each scope, or nil when they are all the same.
+func (s schema) byScope(name string, scopes []string) (map[string]schema, error) {
+	properties, _ := s.document["properties"].(map[string]any)
+	limits := map[string][]any{}
+	for field, property := range properties {
+		if document, ok := property.(map[string]any); ok && document[scopesKeyword] != nil {
+			limits[field], _ = document[scopesKeyword].([]any)
+		}
+	}
+	if len(limits) == 0 {
+		return nil, nil
+	}
+	schemas := map[string]schema{}
+	for _, scope := range scopes {
+		absent := func(field any) bool {
+			limit, limited := limits[fmt.Sprint(field)]
+			return limited && !slices.Contains(limit, any(scope))
+		}
+		document := maps.Clone(s.document)
+		kept := maps.Clone(properties)
+		maps.DeleteFunc(kept, func(field string, _ any) bool { return absent(field) })
+		document["properties"] = kept
+		if required, ok := s.document["required"].([]any); ok {
+			document["required"] = slices.DeleteFunc(slices.Clone(required), absent)
+		}
+		compiled, err := compileSchema(name, document)
+		if err != nil {
+			return nil, err
+		}
+		schemas[scope] = schema{compiled: compiled, document: document}
+	}
+	return schemas, nil
 }
 
 // validateRegex accepts an expression that is cheap enough to run on any request.

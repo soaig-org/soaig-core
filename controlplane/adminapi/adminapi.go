@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
@@ -22,10 +23,11 @@ type Store interface {
 	Ping(context.Context) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
-	CreateWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
-	LimitWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
+	CreateWorkspace(ctx context.Context, name string, limits store.Limits) (store.Workspace, error)
+	LimitWorkspace(ctx context.Context, name string, change func(*store.Limits)) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
+	Provided(ctx context.Context, workspace string) ([]config.Entity, error)
 	Get(ctx context.Context, workspace string, kind config.Kind, ref string) (config.Entity, error)
 	Create(context.Context, config.Entity) (config.Entity, error)
 	Put(context.Context, config.Entity) (config.Entity, error)
@@ -39,6 +41,9 @@ type Store interface {
 	Bans(context.Context) ([]store.Report, error)
 	LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error)
 	LiftBan(ctx context.Context, workspace, address string) error
+	Countries(context.Context) ([]store.Report, error)
+	Costs(ctx context.Context, month, workspace string) ([]store.Cost, error)
+	CostMonths(context.Context) ([]store.CostMonth, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -54,9 +59,9 @@ type Store interface {
 
 	Users(ctx context.Context, after string, limit int) ([]store.User, error)
 	User(ctx context.Context, name string) (store.User, error)
-	PasswordHash(ctx context.Context, name string) (string, error)
-	CreateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
-	UpdateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
+	Credentials(ctx context.Context, login string) (store.Credentials, error)
+	CreateUser(ctx context.Context, name string, profile store.Profile, rights store.Rights, passwordHash string) (store.User, error)
+	UpdateUser(ctx context.Context, name string, profile store.ProfileUpdate, rights store.Rights, passwordHash string) (store.User, error)
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
 	DeleteUser(ctx context.Context, name string) error
 
@@ -122,6 +127,10 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
+	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes(), s.alertRoutes())
+}
+
+func (s *server) accountRoutes() []route {
 	return []route{
 		{"DELETE /v1/session", signedIn, s.closeSession},
 		{"GET /v1/me", signedIn, s.getMe},
@@ -139,7 +148,11 @@ func (s *server) routes() []route {
 		{"GET /v1/groups/{name}", administrator, s.getGroup},
 		{"PUT /v1/groups/{name}", administrator, s.putGroup},
 		{"DELETE /v1/groups/{name}", administrator, s.deleteGroup},
+	}
+}
 
+func (s *server) fleetRoutes() []route {
+	return []route{
 		// These only show what the caller may read.
 		{"GET /v1/clusters", signedIn, s.listClusters},
 		{"GET /v1/clusters/{name}", signedIn, s.getCluster},
@@ -150,8 +163,20 @@ func (s *server) routes() []route {
 		{"GET /v1/findings", signedIn, s.getFindings},
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
 		{"GET /v1/bans", signedIn, s.listBans},
+		{"GET /v1/traffic/countries", signedIn, s.listCountries},
+		{"GET /v1/costs", signedIn, s.getCosts},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/problems", signedIn, s.listProblems},
+
+		{"GET /metrics", signedIn, s.getMetrics},
+		{"GET /v1/snapshot", signedIn, s.getSnapshot},
+		{"GET /v1/plugins", signedIn, s.listPlugins},
+		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
+	}
+}
+
+func (s *server) workspaceRoutes() []route {
+	return []route{
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
@@ -159,17 +184,13 @@ func (s *server) routes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
+		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
 		{"DELETE /v1/workspaces/{workspace}/bans/{address}", editor, s.liftBan},
 		{"GET /v1/workspaces/{workspace}/{collection}", viewer, s.listEntities},
 		{"POST /v1/workspaces/{workspace}/{collection}", editor, s.createEntity},
 		{"GET /v1/workspaces/{workspace}/{collection}/{name}", viewer, s.getEntity},
 		{"PUT /v1/workspaces/{workspace}/{collection}/{name}", editor, s.putEntity},
 		{"DELETE /v1/workspaces/{workspace}/{collection}/{name}", editor, s.deleteEntity},
-
-		{"GET /metrics", signedIn, s.getMetrics},
-		{"GET /v1/snapshot", signedIn, s.getSnapshot},
-		{"GET /v1/plugins", signedIn, s.listPlugins},
-		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
 	}
 }
 
@@ -181,7 +202,7 @@ func New(options Options) http.Handler {
 	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts()}
 
 	api := http.NewServeMux()
-	for _, route := range append(s.routes(), s.alertRoutes()...) {
+	for _, route := range s.routes() {
 		api.Handle(route.pattern, s.handler(allow(route.access, route.handle)))
 	}
 

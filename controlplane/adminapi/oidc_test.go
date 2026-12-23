@@ -116,7 +116,7 @@ func TestRefusedSignIns(t *testing.T) {
 	c.do("PUT", "/v1/groups/%2Fteam%2Fadmin", `{"administrator":true,"roles":{}}`, http.StatusOK)
 	provider.person.Name = "admin-token"
 	expect(callback, "name_taken")
-	if _, err := s.CreateUser(t.Context(), "bob", store.Rights{}, "hash"); err != nil {
+	if _, err := s.CreateUser(t.Context(), "bob", store.Profile{}, store.Rights{}, "hash"); err != nil {
 		t.Fatal(err)
 	}
 	provider.person.Name = "bob"

@@ -37,6 +37,7 @@ describe("findings", function()
     record()
     assert.same({
       counts = { { workspace = "shop", route = "orders", at = now, finding = "attack", refused = false, requests = 1 } },
+      countries = {},
       rules = { {
         workspace = "shop", route = "orders", plugin_id = "p1", id = 942100, message = "SQL", field = "ARGS:a",
         requests = 1, last_seen_at = now,
@@ -73,6 +74,32 @@ describe("findings", function()
     assert.same({ 1, 2 }, { #found.counts, found.rules[1].requests })
   end)
 
+  it("counts by country, for a day", function()
+    record({ country = "FR" })
+    findings.flush()
+    now = now + 3600
+    record({ country = "FR" })
+    record({ country = "FR", refused = true })
+    record({ country = "BR", rules = false })
+    record({ country = "BR", rules = false })
+    record({ country = "BR", rules = false })
+    record({ route = "gone", country = "US" })
+    record()
+    local function described()
+      local lines = {}
+      for i, item in ipairs(report().countries) do
+        lines[i] = table.concat({ item.workspace, item.route, item.country, item.finding, tostring(item.refused), item.requests }, " ")
+      end
+      return lines
+    end
+    assert.same({ "shop orders BR attack false 3", "shop orders FR attack false 2", "shop orders FR attack true 1" }, described())
+    assert.equal("FR", report().requests[3].country)
+    now = now + 23 * 3600
+    assert.equal(3, #described())
+    now = now + 3600
+    assert.same({}, described())
+  end)
+
   it("keeps the latest requests of each route", function()
     record({ route = "r2" })
     for i = 1, 50 do
@@ -99,7 +126,7 @@ describe("findings", function()
   it("forgets a route that was deleted", function()
     record()
     snapshot.routes = {}
-    assert.same({ counts = {}, rules = {}, requests = {} }, report())
+    assert.same({ counts = {}, countries = {}, rules = {}, requests = {} }, report())
   end)
 
   it("limits the size of the report", function()
@@ -114,17 +141,17 @@ describe("findings", function()
       local id = "n" .. i
       snapshot.routes[i] = { id = id, name = id, workspace = "shop" }
       -- Only long rules, more than the report keeps: its size never depends on which ones it keeps.
-      record({ route = id, rules = i <= 110 and matched })
+      record({ route = id, country = "FR", rules = i <= 110 and matched })
     end
     local found = report()
-    assert.same({ 1000, 1000 }, { #found.counts, #found.rules })
+    assert.same({ 1000, 1000, 1000 }, { #found.counts, #found.countries, #found.rules })
     assert.is_true(#found.requests > 0)
     -- The agent refuses a status over 3 MiB, which also holds the activity and the budgets.
     assert.is_true(#cjson.encode(found) < 1024 * 1024)
   end)
 
   it("is empty without configuration", function()
-    assert.equal(3, select(2, cjson.encode(findings.report()):gsub("%[%]", "")))
+    assert.equal(4, select(2, cjson.encode(findings.report()):gsub("%[%]", "")))
   end)
 
   it("flushes on a timer", function()

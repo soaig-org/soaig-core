@@ -32,8 +32,8 @@ routes:
 consumers: [{name: ann}]
 plugins:
   - {name: key, plugin: key-auth}
-  - {name: token, plugin: upstream-auth, service: token, config: {secret: saas, header: X-Token}}
-  - {name: query, plugin: upstream-auth, service: query, config: {secret: saas, query: api_key, hide_client: false}}
+  - {name: token, plugin: upstream-auth, service: token, config: {secret: saas, header_name: X-Token}}
+  - {name: query, plugin: upstream-auth, service: query, config: {secret: saas, query_name: api_key, hide_client: false}}
   - {name: password, plugin: upstream-auth, service: password, config: {secret: saas, username: bot}}
   - name: oauth
     plugin: upstream-auth

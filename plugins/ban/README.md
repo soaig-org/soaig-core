@@ -1,6 +1,6 @@
 # ban
 
-Refuses for a while the addresses that attack again and again. The plugin [`waf`](../waf) finds the attacks and refuses them one by one. This one counts them by address, and closes the door to the ones that insist.
+Refuses for a while the addresses that attack again and again. The plugin [`waf`](../waf) finds the attacks and refuses them one by one. This one counts them by address, and closes the door to the ones that insist. It can do the same with the addresses that [pass their limits](#ban-the-addresses-that-pass-their-limits) again and again.
 
 ```yaml
 plugins:
@@ -21,12 +21,37 @@ With these values, which are the default ones, an address whose 10 requests were
 
 ## What counts
 
-- Only the attacks that `waf` refuses, in its mode `block`. In the mode `detect` it may be wrong, so nobody is banned. Without `waf`, this plugin does nothing.
+- Only the attacks that `waf` refuses, in its mode `block`. In the mode `detect` it may be wrong, so nobody is banned. Without `waf` nor `refusals`, this plugin does nothing.
 - `waf` and `ban` must both run on the route that is attacked. The attacks on several routes of a workspace add up.
 - A ban applies to the whole workspace: every route where `ban` runs refuses the address, before the authentication, with a 403 and the code `address_banned`. Without `route` nor `service`, the plugin runs on all of them.
 - An IPv6 client usually has a whole network. Its /64 is counted and banned together.
 
 The first ban lasts `duration`, the next ones twice as long each time, up to `max_duration`. For a ban of 24 hours from the first time, set `duration: 86400`. An address that stays calm for `max_duration` after a ban starts again from the first duration.
+
+## Ban the addresses that pass their limits
+
+A client that sends too many requests gets a 429 for each of them, from [`rate-limiting`](../rate-limiting) or [`connection-limiting`](../connection-limiting). With `refusals`, this plugin bans it when it goes on:
+
+```yaml
+plugins:
+  - name: speed
+    plugin: rate-limiting
+    config:
+      by: ip
+      limits: [{ window: minute, limit: 600 }]
+  - name: ban
+    plugin: ban
+    config:
+      refusals: 1000
+      period: 600
+```
+
+Here an address may send 600 requests a minute, and is banned after 1000 requests over this limit in 10 minutes. A ban costs the gateway less than a 429: nothing else runs, neither the authentication nor the counters.
+
+- Only the limits by address count: `by: ip`, the requests without consumer or header when `by` is `consumer` or `header`, and `connection-limiting`. A consumer that used up its quota is known: no address is banned for it. Nor for a limit `by: route`, which refuses everybody.
+- `refusals` has no default value. A program with a mistake may repeat its requests, and a company may have one address for all its employees: start high.
+- The attacks and the requests over a limit are counted apart.
+- With AbuseIPDB, the score must confirm this ban too, but the address is never reported: passing a limit is not always an attack.
 
 ## Before you turn it on
 

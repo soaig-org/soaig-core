@@ -247,6 +247,7 @@ keys:
 plugins:
   - {name: a, plugin: prometheus}
   - {name: b, plugin: prometheus}
+  - {name: first, plugin: rate-limiting, consumer: c, priority: 5000, enabled: false, config: {limits: [{window: day, limit: 1}]}}
 `)
 	_, err := catalog(t).Compile(entities(d, d), 1)
 	got := problems(t, err)
@@ -258,6 +259,7 @@ plugins:
 		`key/k1: consumer: consumer "none" does not exist`,
 		"key/k2: sha256: this key is already in use",
 		"plugin/b: plugin/a already runs plugin prometheus in the same scope",
+		"plugin/first: priority: a plugin limited to a consumer cannot change the order",
 		"consumer/e: custom_id: consumer/d already has this identifier",
 		"consumer/c: this name is already used",
 	} {
@@ -369,6 +371,24 @@ func TestPluginResolution(t *testing.T) {
 	check("global", s.GlobalPlugins, "prometheus rate-limiting", 1, 4)
 }
 
+func TestPluginPriority(t *testing.T) {
+	s := compile(t, parse(t, complete+`
+plugins:
+  - {name: all, plugin: rate-limiting, priority: 1100, config: {limits: [{window: day, limit: 1}]}}
+  - {name: service, plugin: rate-limiting, service: orders, config: {limits: [{window: day, limit: 2}]}}
+  - {name: consumer, plugin: rate-limiting, consumer: app, config: {limits: [{window: day, limit: 3}]}}
+`))
+	want := map[string]int{"orders": 0, "secure": 1100}
+	for _, route := range s.Routes {
+		if got := route.Plugins[0].Priority; got != want[route.Name] {
+			t.Errorf("%s: priority %d, want %d", route.Name, got, want[route.Name])
+		}
+	}
+	if got := s.GlobalPlugins[0].Priority; got != 1100 {
+		t.Errorf("requests without route: priority %d", got)
+	}
+}
+
 func TestNormalize(t *testing.T) {
 	c := catalog(t)
 	for _, test := range []struct{ kind, document, want string }{
@@ -378,6 +398,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","XK","XX"]}}`, `{"config":{"allow":["FR","XK","XX"]},"enabled":true,"name":"p","plugin":"geoip"}`},
+		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":0.00001}}`, `{"config":{"currency":"EUR","price":0.00001},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"geoip"}`, `{"config":{},"enabled":true,"name":"p","plugin":"geoip"}`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},
@@ -404,12 +425,15 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"limits":[{"window":"week","limit":1}]}}`, "config.limits.0.window"},
 		{"plugin", `{"name":"p","plugin":"rate-limiting","config":{"by":"header","limits":[{"window":"day","limit":1}]}}`, "header_name"},
 		{"plugin", `{"name":"p","plugin":"cors","config":{"origins":["*"],"credentials":true}}`, "config"},
+		{"plugin", `{"name":"p","plugin":"pricing"}`, "config"},
+		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":-1}}`, "config.price"},
+		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":1,"currency":"euro"}}`, "config.currency"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"deny":["UK"]}}`, "config.deny.0: 'UK' is not valid country: the code of this country is GB"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["fr"]}}`, "config.allow.0: 'fr' is not valid country: the code of this country is FR"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","EU"]}}`, "config.allow.1: 'EU' is not valid country: two letters are expected"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["?"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":[1]}}`, "config.allow.0"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"header":"X-Forwarded-For"}}`, "config.header"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"header_name":"X-Forwarded-For"}}`, "config.header_name"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/33"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":["fe80::1%eth0"]}}`, "config.deny.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":[1]}}`, "config.deny.0"},
@@ -422,13 +446,15 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":204,"body":"a"}}`, "config"},
 		{"plugin", `{"name":"p","plugin":"ban","config":{"never":["10.0.0.0/40"]}}`, "config.never.0"},
 		{"plugin", `{"name":"p","plugin":"ban","config":{"abuseipdb":{"score":90}}}`, "config.abuseipdb"},
+		{"plugin", `{"name":"p","plugin":"ban","config":{"refusals":1}}`, "config.refusals"},
+		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header":"Host"}}`, "config.header"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query":"b"}}`, "config.query"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query":"b","scheme":"c"}}`, "config.scheme"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header_name":"Host"}}`, "config.header_name"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query_name":"b"}}`, "config.query_name"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query_name":"b","scheme":"c"}}`, "config.scheme"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","oauth2":{"token_url":"https://a","client_id":"b"}}}`, "config.oauth2"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
@@ -556,10 +582,47 @@ func TestManifestsNameTheirAuthor(t *testing.T) {
 	}
 }
 
+// The portal and the documentation show the description of each option.
+func TestOptionsHaveADescription(t *testing.T) {
+	for _, info := range catalog(t).Plugins() {
+		var schema option
+		if err := json.Unmarshal(info.Schema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range schema.undescribed(info.Name) {
+			t.Errorf("%s has no description", name)
+		}
+	}
+}
+
+type option struct {
+	Description string
+	Const       any
+	Properties  map[string]option
+	Items       *option
+}
+
+// undescribed lists the options under this one, at every level, that say nothing.
+func (o option) undescribed(path string) []string {
+	var names []string
+	for name, child := range o.Properties {
+		place := path + "." + name
+		// A constant leaves nothing to choose.
+		if child.Description == "" && child.Const == nil {
+			names = append(names, place)
+		}
+		names = append(names, child.undescribed(place)...)
+	}
+	if o.Items != nil {
+		names = append(names, o.Items.undescribed(path+"[]")...)
+	}
+	return names
+}
+
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 25 || infos[0].Name != "acl" {
+	if len(infos) != 27 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
@@ -573,7 +636,7 @@ func TestLuaMatchesManifests(t *testing.T) {
 		}
 		var phases []string
 		for _, match := range regexp.MustCompile(`function _M\.(\w+)\(`).FindAllStringSubmatch(string(source), -1) {
-			if match[1] != "prepare" {
+			if match[1] != "prepare" && match[1] != "secrets" {
 				phases = append(phases, match[1])
 			}
 		}

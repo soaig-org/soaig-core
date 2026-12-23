@@ -13,12 +13,19 @@ import (
 // Workspace isolates the entities of a team or an environment.
 type Workspace struct {
 	Name string `json:"name"`
-	// Hosts are the only ones that its routes serve. Nil when there is no limit.
-	Hosts     []string  `json:"hosts"`
+	Limits
 	CreatedAt time.Time `json:"created_at"`
 }
 
-const workspaceColumns = "name, hosts, created_at"
+// Limits are what an administrator lets a workspace use. Nil when there is no limit.
+type Limits struct {
+	// Hosts are the only ones that its routes serve.
+	Hosts []string `json:"hosts"`
+	// Plugins are the only ones that it may configure.
+	Plugins []string `json:"plugins"`
+}
+
+const workspaceColumns = "name, hosts, plugins, created_at"
 
 func listWorkspaces(ctx context.Context, q querier) ([]Workspace, error) {
 	rows, err := q.Query(ctx, "SELECT "+workspaceColumns+" FROM workspaces ORDER BY name")
@@ -51,11 +58,12 @@ func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
 	return getWorkspace(ctx, s.pool, name)
 }
 
-// CreateWorkspace adds an empty workspace, limited to these hosts unless they are nil.
-func (s *Store) CreateWorkspace(ctx context.Context, name string, hosts []string) (Workspace, error) {
+// CreateWorkspace adds an empty workspace, with its limits.
+func (s *Store) CreateWorkspace(ctx context.Context, name string, limits Limits) (Workspace, error) {
 	created, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
 		workspace, err := queryWorkspace(ctx, tx,
-			"INSERT INTO workspaces (name, hosts) VALUES ($1, $2) RETURNING "+workspaceColumns, name, hosts)
+			"INSERT INTO workspaces (name, hosts, plugins) VALUES ($1, $2, $3) RETURNING "+workspaceColumns,
+			name, limits.Hosts, limits.Plugins)
 		return workspace, AuditEntry{Action: config.ActionCreate}, err
 	})
 	if sqlState(err) == uniqueViolation {
@@ -64,22 +72,26 @@ func (s *Store) CreateWorkspace(ctx context.Context, name string, hosts []string
 	return created, err
 }
 
-// LimitWorkspace replaces the hosts that a workspace may serve. Nil removes the limit.
-func (s *Store) LimitWorkspace(ctx context.Context, name string, hosts []string) (Workspace, error) {
+// LimitWorkspace changes the limits of a workspace. No other write runs between
+// the reading of the current ones and the saving of the new ones.
+func (s *Store) LimitWorkspace(ctx context.Context, name string, change func(*Limits)) (Workspace, error) {
 	return s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
 		before, err := getWorkspace(ctx, tx, name)
 		if err != nil {
 			return Workspace{}, AuditEntry{}, err
 		}
+		limits := before.Limits
+		change(&limits)
 		after, err := queryWorkspace(ctx, tx,
-			"UPDATE workspaces SET hosts = $2 WHERE name = $1 RETURNING "+workspaceColumns, name, hosts)
+			"UPDATE workspaces SET hosts = $2, plugins = $3 WHERE name = $1 RETURNING "+workspaceColumns,
+			name, limits.Hosts, limits.Plugins)
 		return after, AuditEntry{Action: config.ActionUpdate, Before: describeWorkspace(before)}, err
 	})
 }
 
-// changeWorkspace runs change alone, then checks that the routes of every workspace
-// respect the limits. The gateways receive the new hosts of the routes that follow
-// their workspace.
+// changeWorkspace runs change alone, then checks that every workspace respects its
+// limits. The gateways receive the new hosts of the routes that follow their
+// workspace.
 func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Workspace, AuditEntry, error)) (Workspace, error) {
 	var saved Workspace
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -99,7 +111,7 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 		if err := record(ctx, tx, entry); err != nil {
 			return err
 		}
-		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(entities, saved.Name))
+		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(s.withProvided(entities), saved.Name))
 	})
 	if err != nil {
 		return Workspace{}, err
@@ -107,21 +119,22 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 	return saved, nil
 }
 
-// hostLimits returns the hosts of every workspace.
-func hostLimits(ctx context.Context, tx pgx.Tx) (config.HostLimits, error) {
+// limitsOf returns the hosts and the plugins of every workspace.
+func limitsOf(ctx context.Context, tx pgx.Tx) (config.HostLimits, config.PluginLimits, error) {
 	workspaces, err := listWorkspaces(ctx, tx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	limits := config.HostLimits{}
+	hosts, plugins := config.HostLimits{}, config.PluginLimits{}
 	for _, workspace := range workspaces {
-		limits[workspace.Name] = workspace.Hosts
+		hosts[workspace.Name] = workspace.Hosts
+		plugins[workspace.Name] = workspace.Plugins
 	}
-	return limits, nil
+	return hosts, plugins, nil
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {
-	document, _ := json.Marshal(map[string][]string{"hosts": w.Hosts}) // strings only
+	document, _ := json.Marshal(w.Limits) // strings only
 	return document
 }
 

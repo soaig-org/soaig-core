@@ -25,14 +25,26 @@ type Manifest struct {
 	Scopes   []string `yaml:"scopes" json:"scopes"`
 	// Protocols of the services that it works with. Without it, HTTP only.
 	Protocols []string `yaml:"protocols" json:"protocols,omitempty"`
-	Soaig     string   `yaml:"soaig" json:"soaig"`
+	// Services that the plugin knows: its configuration may name them, and they then
+	// exist without being written. One of the workspace with the same name wins.
+	Services map[string]map[string]any `yaml:"services" json:"services,omitempty"`
+	// Guard protects the paths of the plugin, unless the workspace does.
+	Guard *Guard `yaml:"guard" json:"guard,omitempty"`
+	Soaig string `yaml:"soaig" json:"soaig"`
 }
 
 type plugin struct {
 	manifest Manifest
 	schema   schema
+	// scoped holds the schema for each scope, when it depends on the scope.
+	scoped   map[string]schema
 	raw      json.RawMessage
+	services map[string]json.RawMessage
+	guard    json.RawMessage
 }
+
+// scopePaths is the scope of a plugin that has paths of its own.
+const scopePaths = "paths"
 
 // Catalog knows the schemas of the entities and of the available plugins.
 type Catalog struct {
@@ -62,6 +74,9 @@ func NewCatalog(entities fs.FS, plugins ...fs.FS) (*Catalog, error) {
 		if err := c.addPlugins(folder); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.prepareProvided(); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -96,7 +111,10 @@ func loadPlugin(folder fs.FS, file string) (plugin, error) {
 	if p.manifest.Name != dir {
 		return plugin{}, fmt.Errorf("%s: name %q does not match its folder", file, p.manifest.Name)
 	}
-	p.schema, p.raw, err = loadSchema(folder, dir+"/schema.json")
+	if p.schema, p.raw, err = loadSchema(folder, dir+"/schema.json"); err != nil {
+		return plugin{}, err
+	}
+	p.scoped, err = p.schema.byScope(dir+"/schema.json", p.manifest.Scopes)
 	return p, err
 }
 
@@ -148,16 +166,45 @@ func (c *Catalog) normalizeBinding(entity string, object map[string]any) []Probl
 	if !ok {
 		return []Problem{{Entity: entity, Path: "plugin", Message: fmt.Sprintf("unknown plugin %q", name)}}
 	}
+	scope, err := scopeOf(object)
+	if err != nil {
+		return []Problem{{Entity: entity, Path: scopePaths, Message: err.Error()}}
+	}
+	if !slices.Contains(p.manifest.Scopes, scope) {
+		return []Problem{{Entity: entity, Path: scope, Message: p.refuseScope(scope)}}
+	}
+	s, depends := p.scoped[scope]
+	if !depends {
+		s = p.schema
+	}
+	config := object["config"].(map[string]any)
+	applyDefaults(s.document, config)
+	return s.validate(entity, "config", config)
+}
+
+// scopeOf tells where a plugin runs.
+func scopeOf(binding map[string]any) (string, error) {
 	scope := "global"
 	for _, candidate := range []string{"service", "route", "consumer"} {
-		if _, ok := object[candidate]; ok {
+		if _, ok := binding[candidate]; ok {
 			scope = candidate
 		}
 	}
-	if !slices.Contains(p.manifest.Scopes, scope) {
-		return []Problem{{Entity: entity, Path: scope, Message: fmt.Sprintf("plugin %s cannot be limited to a %s", name, scope)}}
+	if _, ok := binding[scopePaths]; !ok {
+		return scope, nil
 	}
-	config := object["config"].(map[string]any)
-	applyDefaults(p.schema.document, config)
-	return p.schema.validate(entity, "config", config)
+	if scope != "global" {
+		return "", fmt.Errorf("a plugin with paths of its own cannot be limited to a %s", scope)
+	}
+	return scopePaths, nil
+}
+
+func (p plugin) refuseScope(scope string) string {
+	switch scope {
+	case scopePaths:
+		return fmt.Sprintf("plugin %s has no paths of its own", p.manifest.Name)
+	case "global":
+		return fmt.Sprintf("plugin %s cannot run on everything: set one of %s", p.manifest.Name, strings.Join(p.manifest.Scopes, ", "))
+	}
+	return fmt.Sprintf("plugin %s cannot be limited to a %s", p.manifest.Name, scope)
 }

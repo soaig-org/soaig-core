@@ -3,6 +3,50 @@
 Calls an LLM provider with a key that stays in the gateway. Clients keep the SDK of the provider and change two settings: the address, and a Soaig key in place of the one of the provider.
 
 ```yaml
+plugins:
+  - name: llm
+    plugin: llm-proxy
+    paths: [/llm]
+    config:
+      providers:
+        - provider: openai
+          models: { fast: a-model-of-openai }
+        - provider: mistral
+          models: { fast: a-model-of-mistral }
+```
+
+That is all: no service, no route. Put the key of each provider in a file of the gateway, `SOAIG_SECRETS_DIR/<workspace>/openai` and `SOAIG_SECRETS_DIR/<workspace>/mistral`, then give each client a [Soaig key](../key-auth).
+
+```python
+client = OpenAI(base_url="https://gateway.example.com/llm", api_key=SOAIG_KEY)
+client = Anthropic(base_url="https://gateway.example.com/llm", api_key=SOAIG_KEY)
+```
+
+Replace a file to change a key: the gateway reads it again within 10 seconds. In Kubernetes, mount one secret for each workspace. When a file is missing or has another name, the portal and `missing_secrets` in `GET /v1/activity` say which one, and the provider is skipped.
+
+Every option is in [`schema.json`](schema.json).
+
+## Paths of its own
+
+Soaig knows `openai`, `anthropic`, `mistral`, `gemini` and `ollama`. For another server, create a service and give its name as `provider`, with `secret` when it needs a key.
+
+- **Order.** The first provider of the list that has the model answers. The next one takes over [when it fails](#when-a-provider-fails).
+- **Models.** `models` gives the names that clients may use, and the model of the provider behind each. With one provider it is optional, and every model passes. With several it is required, because only you know which models replace each other. The list of the models that a client reads is then this one.
+- **Formats.** One path serves the SDK of OpenAI and the one of Anthropic. A request in the format of Anthropic goes to `anthropic`, `ollama` or your own services, and is never translated.
+- **Access.** Clients need a Soaig key, in `Authorization` or `X-API-Key`, without anything to write. To choose other options, add your own `key-auth` with `route: llm`, the name of the plugin. With a [`jwt`](../jwt) on this route or on everything, the tokens replace the keys. To leave the paths open, write that `key-auth` with `enabled: false`.
+- **Other plugins.** The route has the name of the plugin: a [`token-budget`](../token-budget) or a [`rate-limiting`](../rate-limiting) goes on `route: llm`.
+- **Address and timeouts.** A service of the workspace with the name of a provider replaces the one that Soaig knows. This is how to use another region, or an Ollama that is not on the computer that runs Docker, `host.docker.internal:11434`.
+- **Turned off,** the plugin answers 503 on its paths. Deleted, nothing remains.
+
+`GET /v1/workspaces/{workspace}/provided` shows the services, the route and the `key-auth` that the plugin brings.
+
+Anthropic answers the format of OpenAI for tests and comparisons, and does not recommend it for production: prompt caching is not available there. Prefer its own format for `anthropic`.
+
+## On a service
+
+The plugin also works on a service that you write, with its route and its authentication. Use it for one format and one provider, with different options for each consumer.
+
+```yaml
 services:
   - name: openai
     protocol: https
@@ -30,15 +74,7 @@ plugins:
       aliases: { fast: the-name-of-a-model }
 ```
 
-The key is in a file of the gateway, `SOAIG_SECRETS_DIR/<workspace>/openai`. Replace the file to change the key: the gateway reads it again within 10 seconds. In Kubernetes, mount one secret for each workspace.
-
-```python
-client = OpenAI(base_url="https://gateway.example.com/openai", api_key=SOAIG_KEY)
-```
-
-Every option is in [`schema.json`](schema.json).
-
-## Providers
+### Providers
 
 The format of the provider does not change: there is no translation from one to another.
 
@@ -54,7 +90,7 @@ The format of the provider does not change: there is no translation from one to 
 
 The tests run against a false provider that follows the documentation of OpenAI and Anthropic. The three calls and their streams were also tried by hand with Ollama 0.40.25. The other rows come from the documentation of each provider.
 
-### Ollama
+#### Ollama
 
 - Leave `stream_usage` on: without it, Ollama does not give the consumption of a stream.
 - When it only listens on `127.0.0.1`, Ollama answers 403 to the names that it does not know. IP addresses, `localhost`, `host.docker.internal` and the names in `.local` pass.
@@ -62,12 +98,11 @@ The tests run against a false provider that follows the documentation of OpenAI 
 
 ## When a provider fails
 
-`fallbacks` lists other providers, tried in order. Each one is a service of the workspace, which needs no route. A service that is turned off is skipped.
+With paths, the next provider of the list that has the model takes over. On a service, `fallbacks` lists the others, tried in order. Each one is a provider that Soaig knows or a service of the workspace, which needs no route. A service that is turned off is skipped.
 
 ```yaml
 services:
   - { name: openai, protocol: https, host: api.openai.com, path: /v1, read_timeout: 60000 }
-  - { name: mistral, protocol: https, host: api.mistral.ai, path: /v1, read_timeout: 600000 }
 
 plugins:
   - name: openai
@@ -87,7 +122,7 @@ plugins:
 The next provider is tried when the one before cannot be reached, does not answer in time, or answers 401, 402, 403, 408, 429, 500, 502, 503, 504, 520 to 524 or 529. Any other answer goes to the client: the request itself is wrong, or it worked. The client receives the answer of the last provider, whatever it is.
 
 - **One format.** The gateway does not translate: a request in the format of OpenAI can only go to a service compatible with OpenAI, and one in the format of Anthropic to a service compatible with Anthropic. The table above tells which.
-- **Models.** `models` gives the model to use in place of the one that the client asked for. A model that is not in it is not tried there. Leave `models` out when the names are the same, as from OpenAI to Azure OpenAI. The list of allowed models only applies to the first provider.
+- **Models.** `models` gives the model to use in place of the one that the client asked for. A model that is not in it is not tried there. Leave `models` out when the names are the same, as from OpenAI to Azure OpenAI. On a service, the list of allowed models only applies to the first provider.
 - **Before the answer only.** Once a stream has begun, a failure cuts it as before.
 - **Timeouts.** Every request starts with the first provider. When it accepts connections but stays silent, each request waits for its `read_timeout`, which is also the longest silence inside an answer: lower it if your models answer fast. The `retries` of a service come before the next provider.
 - **What stays with the first provider.** Embeddings, unless the model keeps its name: the vectors of two models cannot be compared. The calls of Responses that continue a stored conversation, with `previous_response_id` or `conversation`. The count of tokens and the list of the models.

@@ -34,8 +34,15 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0028](0028-newer-release.md) | Ask GitHub once a day whether a newer release exists |
 | [0029](0029-hosts-from-the-workspace.md) | Give the hosts of the workspace to the routes that name none |
 | [0030](0030-bans.md) | Ban the addresses that attack, in the gateways, and lift the bans with the snapshot |
+| [0031](0031-plugins-by-workspace.md) | Let an administrator choose the plugins of each workspace |
 | [0032](0032-response-cache.md) | Keep the answers of the services in the memory of the gateway |
 | [0033](0033-llm-cache.md) | Only give again the answer to the same request to a model |
-| [0035](0035-monitoring.md) | Find the problems with fixed rules, in the control plane |
-| [0036](0036-mcp-for-operators.md) | Let agents watch the gateways with MCP, without writing |
+| [0034](0034-plugins-with-their-own-paths.md) | Let a plugin have paths of its own, and bring its services |
+| [0035](0035-order-of-the-plugins.md) | Let a configured plugin change when it runs, with a number |
+| [0036](0036-traffic-by-country.md) | Count the requests by country in the plugin geoip |
+| [0037](0037-costs.md) | Keep the cost of the calls by month in the database |
+| [0038](0038-packages-of-plugins.md) | Install plugins from signed packages, on GitHub |
+| [0039](0039-monitoring.md) | Find the problems with fixed rules, in the control plane |
+| [0040](0040-mcp-for-operators.md) | Let agents watch the gateways with MCP, without writing |
 | [0041](0041-alerts-by-email.md) | Send the problems by email, from the control plane |
+| [0043](0043-floods.md) | Limit the requests in progress by address, and ban the ones that insist |

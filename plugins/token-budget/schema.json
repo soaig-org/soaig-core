@@ -17,7 +17,7 @@
         "required": ["window", "tokens"],
         "properties": {
           "window": { "description": "Each window starts at midnight, UTC.", "enum": ["day", "month"] },
-          "tokens": { "type": "integer", "minimum": 1, "maximum": 1000000000000 }
+          "tokens": { "description": "Tokens allowed in the window.", "type": "integer", "minimum": 1, "maximum": 1000000000000 }
         }
       }
     },
@@ -26,10 +26,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "input": { "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
+        "input": { "description": "Input that no cache holds.", "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
         "cached_input": { "description": "Input read from the cache of the provider.", "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
         "cache_write": { "description": "Input written to the cache of the provider.", "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
-        "output": { "type": "number", "minimum": 0, "maximum": 1000, "default": 1 }
+        "output": { "description": "Output of the model.", "type": "number", "minimum": 0, "maximum": 1000, "default": 1 }
       },
       "default": { "input": 1, "cached_input": 1, "cache_write": 1, "output": 1 }
     },

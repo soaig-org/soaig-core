@@ -35,6 +35,8 @@ This starts a gateway, the control plane, PostgreSQL, Valkey and a test API, wit
 
 `./start.sh --standalone` starts the gateway alone, on the same file and without database. `./start.sh help` lists the other commands.
 
+`./start.sh --demo` starts a demonstration with invented traffic, that visitors can only read. [`deploy/demo`](deploy/demo) tells how to put it online.
+
 ## Run a release
 
 The images are on Docker Hub, for amd64 and arm64: [`ltoinel/soaig-gateway`](https://hub.docker.com/r/ltoinel/soaig-gateway) and [`ltoinel/soaig-control-plane`](https://hub.docker.com/r/ltoinel/soaig-control-plane). A gateway needs nothing else than a file. This one publishes httpbin.org on `/httpbin`:
@@ -148,14 +150,26 @@ Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigct
 
 To stop the traffic of a route or of a service for a while, set `enabled: false` on it. The gateway then answers its requests with a 503, and no other route takes them. A gateway of version 0.4.0 or earlier ignores this field: update every gateway first.
 
+The plugins of a request run in an order that comes from their type, whether they are set on the workspace, on a service or on a route: `key-auth` (1000) before `rate-limiting` (900), for example. When the same plugin is set in several places, only the most specific settings apply. To change the order, give a plugin a `priority`, from 1 to 10000, the highest first:
+
+```yaml
+plugins:
+  - {name: quota, plugin: rate-limiting, route: orders, priority: 1100, config: {by: ip, limits: [{window: minute, limit: 60}]}}
+```
+
+This quota also counts the requests that `key-auth` then refuses. Be careful with what depends on another plugin: before `key-auth` or `jwt`, nobody knows the consumer. That is why a plugin limited to a consumer has no `priority`. `GET /v1/plugins` gives the number of each type. A gateway of version 0.4.0 or earlier ignores this field.
+
 Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
 ```bash
 curl -X POST http://localhost:8001/v1/users \
   -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
-  -d '{"name": "ada", "password": "change me at once", "roles": {"default": "editor"}}'
+  -d '{"name": "ada", "first_name": "Ada", "last_name": "Lovelace", "email": "ada@example.com",
+       "password": "change me at once", "roles": {"default": "editor"}}'
 curl "http://localhost:8001/v1/audit?workspace=default" -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN"
 ```
+
+Ada signs in with `ada` or with this email address. The names and the address are optional, and the audit log only tells that they changed.
 
 People can also sign in with the OpenID Connect provider of your company. Set the `SOAIG_OIDC_` variables below, declare `<SOAIG_PUBLIC_URL>/v1/session/oidc/callback` at the provider, then give rights to its groups:
 
@@ -174,6 +188,16 @@ curl -X PUT http://localhost:8001/v1/workspaces/default \
 ```
 
 The routes of this workspace that name no host then serve all of these ones, and follow the list when it changes. The others may only name hosts of the list. The other workspaces cannot use them. A list that an existing route breaks is refused. `null` removes the limit. A workspace without list still receives the requests that no other route matches, if it has a route without host: for a complete separation, give a list to every workspace.
+
+Every workspace may use all the plugins. An administrator can choose them, in the portal or with the same operation. What the document does not name stays as it is:
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/default \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"plugins": ["key-auth", "rate-limiting"]}'
+```
+
+A plugin outside the list is refused, whoever configures it. A list that leaves out a plugin still in use, even disabled, is refused too: delete it from the workspace first. `null` allows every plugin again.
 
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
@@ -255,15 +279,16 @@ The gateway serves from memory. When the control plane or the database is down, 
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, methods, headers, gRPC services and methods | TCP services |
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket, gRPC | Circuit breaker |
-| Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
+| Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`connection-limiting`](plugins/connection-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
-| Bans | [`ban`](plugins/ban): the addresses that attack again and again are refused for a while, on every gateway, with the opinion of AbuseIPDB if you want it. List of the bans in the portal, to lift them | |
+| Bans | [`ban`](plugins/ban): the addresses that attack, or pass their limits, again and again are refused for a while, on every gateway, with the opinion of AbuseIPDB if you want it. List of the bans in the portal, to lift them | |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
-| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
+| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
+| Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, and what each month cost, in the portal, in an API and as a CSV file | Spending limit, price of the tokens of a model |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on, detection of the problems, sent by email, and MCP server for the agents that watch | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -278,6 +303,8 @@ Gateway:
 | `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
+| `SOAIG_TLS_MIN_VERSION` | `1.2` | Oldest version of TLS that clients may use: `1.2` or `1.3`. TLS 1.0 and 1.1 are always refused |
+| `SOAIG_TLS_CIPHERS` | the ["intermediate"](https://docs.tlsref.org/server-side-tls.html) ones | Only ciphers that clients may use, with their OpenSSL names, such as `TLS_AES_256_GCM_SHA384,ECDHE-RSA-AES256-GCM-SHA384`. At least one for each version of TLS that is allowed. The gateway does not start with an unknown or weak one |
 | `SOAIG_SECRETS_DIR` | | Keys that plugins present to other services: `<workspace>/<name>`. Changes are applied within 10 seconds |
 | `SOAIG_GEOIP_DATABASE` | the one of the image | Countries of the addresses, for the plugin [`geoip`](plugins/geoip): a file in the MaxMind DB format. Changes are applied within a minute |
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. They must replace the `X-Forwarded-Proto` of the client |

@@ -3,7 +3,7 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "fluent-bit", version = "0.2.0", priority = 20 }
+local _M = { name = "fluent-bit", version = "0.3.0", priority = 20 }
 
 -- Fluent Bit refuses more than 4 MB at once by default.
 local BATCH_BYTES = 1024 * 1024
@@ -13,6 +13,20 @@ local ALWAYS_HIDDEN = {
   "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key",
   "access_token", "api_key", "apikey", "token",
 }
+
+local PARTS = { "request_headers", "query_parameters", "request_body", "response_headers", "response_body" }
+
+--- The parts to send. A configuration saved before the option existed has every one.
+local function chosen_parts(config)
+  local parts = {}
+  for _, part in ipairs(config.include or PARTS) do
+    parts[part] = true
+  end
+  if config.max_body_bytes == 0 then
+    parts.request_body, parts.response_body = nil, nil
+  end
+  return parts
+end
 
 local function hidden_names(extra)
   local names = {}
@@ -30,6 +44,7 @@ function _M.prepare(config)
     headers[name] = value
   end
   return {
+    parts = chosen_parts(config),
     hidden = hidden_names(config.hide),
     max_body_bytes = config.max_body_bytes,
     queue = soaig.queue.new({
@@ -47,7 +62,7 @@ end
 --- Keeps the start of the request. The priority is low so that the body of a
 -- request that another plugin refuses is never read.
 function _M.access(conf)
-  if conf.max_body_bytes > 0 then
+  if conf.parts.request_body then
     local state = soaig.state("fluent-bit")
     state.request_body, state.request_truncated = soaig.request.body(conf.max_body_bytes)
   end
@@ -55,9 +70,12 @@ end
 
 --- Keeps the start of the response while it goes to the client.
 function _M.body_filter(conf)
+  if not conf.parts.response_body then
+    return
+  end
   local state = soaig.state("fluent-bit")
   local size = state.size or 0
-  if size > conf.max_body_bytes or conf.max_body_bytes == 0 then
+  if size > conf.max_body_bytes then
     return
   end
   local chunk = soaig.response.chunk()
@@ -105,12 +123,25 @@ local function add_body(message, body, truncated)
   message.body = body
 end
 
+local function request_message(conf, state)
+  local parts, message = conf.parts, {}
+  message.headers = parts.request_headers and hide(soaig.request.headers(), conf.hidden) or nil
+  message.query = parts.query_parameters and hide(soaig.request.queries(), conf.hidden) or nil
+  add_body(message, state.request_body, state.request_truncated)
+  return message
+end
+
+local function response_message(conf, state)
+  local message = {}
+  message.headers = conf.parts.response_headers and hide(soaig.response.headers(), conf.hidden) or nil
+  add_body(message, response_body(state.chunks, conf.max_body_bytes))
+  return message
+end
+
 function _M.log(conf)
   local entry, state = soaig.request.summary(), soaig.state("fluent-bit")
-  entry.request = { headers = hide(soaig.request.headers(), conf.hidden), query = hide(soaig.request.queries(), conf.hidden) }
-  entry.response = { headers = hide(soaig.response.headers(), conf.hidden) }
-  add_body(entry.request, state.request_body, state.request_truncated)
-  add_body(entry.response, response_body(state.chunks, conf.max_body_bytes))
+  entry.request = request_message(conf, state)
+  entry.response = response_message(conf, state)
   conf.queue:push(cjson.encode(entry))
 end
 

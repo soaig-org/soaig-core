@@ -19,6 +19,7 @@ routes:
   - {name: block, service: api, hosts: [HOST], paths: [/block]}
   - {name: except, service: api, hosts: [HOST], paths: [/except]}
 plugins:
+  - {name: countries, plugin: geoip}
   - {name: detect, plugin: waf, route: detect}
   - {name: block, plugin: waf, route: block, config: {mode: block, max_body_size: 1000, rules: [{name: no-legacy, field: REQUEST_FILENAME, pattern: "/legacy"}, {name: no-private, field: REQUEST_FILENAME, pattern: "^/block/private"}]}}
   - name: except
@@ -70,7 +71,7 @@ func TestFirewall(t *testing.T) {
 // The gateways tell the control plane what they found, for the portal.
 func TestFindings(t *testing.T) {
 	host := workspace(t, firewall)
-	// PostgreSQL refuses a NUL in a JSON document: the report would be lost.
+	// The private network of the tests has no country, XX. PostgreSQL refuses a NUL in a JSON document: the report would be lost.
 	send(t, host, "GET", "/detect/orders?a%00b=1%27%20OR%20%271%27=%271", "", nil)
 	send(t, host, "GET", "/block/legacy", "", nil)
 
@@ -80,13 +81,13 @@ func TestFindings(t *testing.T) {
 		for _, item := range manage(t, "GET", "/v1/findings", "", 200)["requests"].([]any) {
 			if entry := item.(map[string]any); entry["workspace"] == "testfindings" {
 				rules, _ := json.Marshal(entry["rules"])
-				found = append(found, fmt.Sprintf("%v %v %s", entry["path"], entry["refused"], rules))
+				found = append(found, fmt.Sprintf("%v %v %v %s", entry["path"], entry["country"], entry["refused"], rules))
 			}
 		}
 		slices.Sort(found)
 		got = strings.Join(found, "\n")
-		if len(found) == 2 && strings.HasPrefix(found[0], `/block/legacy true [{"fields":["REQUEST_FILENAME"],"name":"no-legacy"}`) &&
-			strings.HasPrefix(found[1], "/detect/orders false ") && strings.Contains(found[1], `"ARGS:a?b"`) {
+		if len(found) == 2 && strings.HasPrefix(found[0], `/block/legacy XX true [{"fields":["REQUEST_FILENAME"],"name":"no-legacy"}`) &&
+			strings.HasPrefix(found[1], "/detect/orders XX false ") && strings.Contains(found[1], `"ARGS:a?b"`) {
 			return
 		}
 	}

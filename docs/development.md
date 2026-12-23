@@ -17,17 +17,19 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
+The plugin `pricing` counts the calls that have a price in [`costs.lua`](../dataplane/soaig/costs.lua). Their history is kept: the agent sends the counts with [`costs.go`](../agent/app/costs.go), and [`store/costs.go`](../controlplane/store/costs.go) adds what is new to the month.
+
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
-The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads.
+The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads. [`traffic.lua`](../dataplane/soaig/traffic.lua) counts the requests by country, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
 
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
 
-The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal.
+The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
 
-The plugin `ban` counts these attacks by address. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
+The plugin `ban` counts these attacks by address, and the requests that `rate-limiting` and `connection-limiting` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email. A tool never repeats a text that a client of the gateways can choose.
 
@@ -35,7 +37,7 @@ With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitori
 
 1. [`controlplane/adminapi`](../controlplane/adminapi) receives it, and checks in [`access.go`](../controlplane/adminapi/access.go) that the caller may do it. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
 2. [`controlplane/store`](../controlplane/store) opens a transaction, applies the change and records its author in the audit log.
-3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction. So does a route on a host that its workspace may not serve, see [`hosts.go`](../internal/config/hosts.go).
+3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction. So does a route on a host that its workspace may not serve, see [`hosts.go`](../internal/config/hosts.go). [`provided.go`](../internal/config/provided.go) adds the services and the routes that the plugins bring.
 4. [`controlplane/syncserver`](../controlplane/syncserver) sends the signed snapshot to every gateway.
 5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
 6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.
@@ -67,6 +69,7 @@ A commit is checked for secrets, format and message, a push for everything that 
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
 | `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
+| `./start.sh test demo` | What a visitor can do with the [public demonstration](../deploy/demo) | Docker |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 
 A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
@@ -87,6 +90,21 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 **Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A test fails when the two contracts disagree.
 
 **Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
+
+**Add an option to a plugin.** Give it a description, which the portal and the documentation show, with the names of values and of other options between backticks: a test fails without one. Give it a safe default when there is one. Name it like the ones of the other plugins:
+
+| Option | Name |
+| --- | --- |
+| Name of a header or of a query parameter | `header_name`, `query_name`, or `header_names` and `query_names` for a list. `headers` holds headers with their values |
+| Duration | Seconds, or milliseconds for a `timeout` and a `delay`. The description says which |
+| Size | Bytes, with a name that starts with `max_` |
+| Who may pass | `allow` and `deny`, and `deny` wins |
+| Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
+| Counters or answers in common between gateways | `shared` |
+
+Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted.
+
+**Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 
 **Change an official plugin.** Each one has its own version, in `plugin.yaml` and in `handler.lua`, that the portal shows. When a plugin changes for the first time since the last version of Soaig, raise its number: the second for a feature, the third for the rest. A new plugin starts at 0.1.0.
 

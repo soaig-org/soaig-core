@@ -23,6 +23,12 @@
       "type": "boolean",
       "default": true
     },
+    "priority": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "description": "Changes when the plugin runs: the highest number is first. Without it, the one of the plugin applies."
+    },
     "service": {
       "type": "string",
       "minLength": 1,
@@ -38,11 +44,37 @@
       "minLength": 1,
       "description": "Limits the plugin to a consumer. Can be combined with a service or a route."
     },
+    "paths": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-F]{2})*$"
+      },
+      "description": "Path prefixes where the plugin answers by itself, such as /llm. Soaig then creates the route, with the name of this plugin, and the services."
+    },
+    "hosts": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 253,
+        "pattern": "^(\\*\\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+      },
+      "description": "Exact hosts, or *.example.com, for these paths."
+    },
     "config": {
       "type": "object",
       "default": {},
       "description": "Checked against the schema of the plugin."
     }
+  },
+  "dependentRequired": {
+    "hosts": [
+      "paths"
+    ]
   },
   "not": {
     "required": [

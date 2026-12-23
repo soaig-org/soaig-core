@@ -37,8 +37,8 @@ Every option is in [`schema.json`](schema.json).
 | `Authorization: Bearer <token>` | | The token |
 | `Authorization: Token <token>` | `scheme: Token` | The token |
 | `Authorization: <token>` | `scheme: none` | The token |
-| `X-API-Key: <token>` | `header: X-API-Key` | The token |
-| `?api_key=<token>` | `query: api_key` | The token |
+| `X-API-Key: <token>` | `header_name: X-API-Key` | The token |
+| `?api_key=<token>` | `query_name: api_key` | The token |
 | A name and a password (HTTP Basic) | `username: bot@example.com` | The password |
 | OAuth 2.0, `client_credentials` | `oauth2`, see below | The client secret |
 
@@ -80,4 +80,4 @@ With [`mcp`](../mcp) on the same route, AI agents use the service as tools. With
 - Everyone who uses an account has all its rights. Limit them at the service, and choose what passes with the `paths` and the `methods` of the routes.
 - No account for each person with their consent (`authorization_code`), no client certificate and no signed assertion.
 - The tests run against a false service. No real SaaS was tried.
-- With gRPC, use a header: `query` has no effect.
+- With gRPC, use a header: `query_name` has no effect.
