@@ -17,7 +17,7 @@ metrics.define("soaig_queue_dropped_total", "counter", "Log entries and spans lo
 --   size         entries sent together
 --   batch_bytes  largest batch, for entries that are strings of any length. The
 --                memory of the queue is then limited too. A longer entry goes alone
---   interval     seconds to wait for more entries
+--   interval     seconds to wait for more entries, when a batch is not full
 --   send         function(entries), returns true, or nil and a message
 function _M.new(options)
   return setmetatable({
@@ -79,12 +79,61 @@ local function deliver(self, batch, attempts)
   drop(self, #batch, reason)
 end
 
-local function drain(premature, self)
-  -- When the worker stops, what is left gets a single attempt.
+--- Whether a whole batch is ready.
+local function is_full(self)
+  return self.last - self.first + 1 >= self.size or self.bytes >= (self.batch_bytes or math.huge)
+end
+
+local schedule
+
+--- Sends every full batch, after a first one that may be smaller. The entries that came
+-- meanwhile wait for more, unless the worker stops: they then leave at once, and get a
+-- single attempt.
+local function drain(self)
   while self.first <= self.last do
-    deliver(self, take(self), premature and 1 or ATTEMPTS)
+    deliver(self, take(self), ngx.worker.exiting() and 1 or ATTEMPTS)
+    if not is_full(self) and not ngx.worker.exiting() then
+      break
+    end
   end
-  self.scheduled = false
+  self.sending = false
+  if self.first <= self.last then
+    schedule(self)
+  end
+end
+
+local function on_full(_, self)
+  drain(self)
+end
+
+local function on_interval(_, self)
+  self.waiting = false
+  if not self.sending then
+    self.sending = true
+    drain(self)
+  end
+end
+
+--- Runs a callback later. The flag says that it is on its way.
+local function start(self, flag, delay, callback)
+  self[flag] = true
+  local ok, err = ngx.timer.at(delay, callback, self)
+  if not ok then
+    self[flag] = false
+    ngx.log(ngx.ERR, self.name, ": entries wait for a timer: ", err)
+  end
+end
+
+--- Sends a full batch now, and a smaller one after the interval.
+function schedule(self)
+  if self.sending then
+    return
+  end
+  if is_full(self) then
+    start(self, "sending", 0, on_full)
+  elseif not self.waiting then
+    start(self, "waiting", self.interval, on_interval)
+  end
 end
 
 --- Adds an entry. Never waits.
@@ -96,14 +145,7 @@ function _M:push(entry)
   self.last = self.last + 1
   self.entries[self.last] = entry
   self.bytes = bytes
-  if not self.scheduled then
-    self.scheduled = true
-    local ok, err = ngx.timer.at(self.interval, drain, self)
-    if not ok then
-      self.scheduled = false
-      ngx.log(ngx.ERR, self.name, ": entries wait for a timer: ", err)
-    end
-  end
+  schedule(self)
 end
 
 return _M
