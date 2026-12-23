@@ -20,3 +20,19 @@ announces api.test http "http 80"
 announces api.test "https, http" "http 80"
 announces api.test gopher "http 80"
 echo "ok: a trusted proxy announces the scheme of the client"
+
+# nginx refuses to start when a name is given to it as an address.
+named=$(docker run --detach --add-host cafe.de:127.0.0.1 -e SOAIG_TRUSTED_PROXIES=cafe.de soaig-gateway:dev)
+attempts=20
+until docker exec "$named" wget -qO /dev/null http://127.0.0.1:8100/health 2> /dev/null; do
+  attempts=$((attempts - 1))
+  if [ "$attempts" -le 0 ]; then
+    echo "FAILED: the gateway does not start with the name of a proxy" >&2
+    docker logs --tail 20 "$named" >&2
+    docker rm --force "$named" > /dev/null
+    exit 1
+  fi
+  sleep 0.5
+done
+docker rm --force "$named" > /dev/null
+echo "ok: the gateway starts with the name of a proxy"
