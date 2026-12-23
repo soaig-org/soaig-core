@@ -1,0 +1,28 @@
+[package]
+name = "soaig-mapper"
+description = "Engine of the plugin data-mapper: jq filters on jaq"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+cap = "0.1"
+httparse = "1.10"
+# The language of the filters: their results change with it, so update it with the tests.
+jaq-core = "=3.1.2"
+jaq-json = { version = "=2.0.3", features = ["serde"] }
+jaq-std = "=3.0.4"
+# The allocator of Alpine is slow.
+mimalloc = { version = "0.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"

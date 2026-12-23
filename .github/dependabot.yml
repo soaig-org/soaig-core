@@ -7,7 +7,7 @@ updates:
     groups:
       go: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: cargo
-    directory: /waf
+    directories: [/waf, /mapper]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups:
