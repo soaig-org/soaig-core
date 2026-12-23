@@ -13,6 +13,8 @@ func TestCompile(t *testing.T) {
 		`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`: "",
 		`a(?=b)`:                         "invalid or unsupported Perl syntax",
 		`\pL{0,999}`:                     "too expensive",
+		`^\pL+$`:                         "",
+		`\pL{0,100}`:                     "ranges of characters",
 		strings.Repeat(`\pL{0,999}`, 95): "too expensive",
 	} {
 		expression, err := pattern.Compile(text)
