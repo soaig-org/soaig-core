@@ -1,4 +1,5 @@
 local cjson = require "cjson.safe"
+local soaig = require "soaig"
 
 describe("runtime", function()
   local runtime, config, balancer, snapshot, real_current, real_prepare, seen
@@ -46,9 +47,9 @@ describe("runtime", function()
   end
 
   it("lists the allowed plugins", function()
-    assert.equal(23, #runtime.allowed_plugins(nil))
+    assert.equal(25, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
-    assert.equal(24, #runtime.allowed_plugins("bundled,mine,acl"))
+    assert.equal(26, #runtime.allowed_plugins("bundled,mine,acl"))
   end)
 
   it("starts", function()
@@ -198,7 +199,6 @@ describe("runtime", function()
   end)
 
   it("stops when a plugin answers", function()
-    local soaig = require "soaig"
     local after = false
     snapshot.route.plan.access = {
       step("deny", function() soaig.response.error(403, "forbidden", "No.") end),
@@ -304,6 +304,52 @@ describe("runtime", function()
       runtime.log()
     end)
 
+    describe("with a plugin that observes the answer", function()
+      local observed, observer
+
+      before_each(function()
+        observed = {}
+        observer = {
+          head = function(status, headers) observed.head = { status, headers["x-a"] } end,
+          chunk = function(text, last) observed[#observed + 1] = { text, last } end,
+        }
+        snapshot.route.plan.access = { step("p", function() soaig.response.observe(observer) end) }
+        snapshot.route.plan.body_filter = { step("q", function() ngx.arg[1] = "changed" end) }
+      end)
+
+      local function answer(change)
+        local request = call("/orders", { response_headers = { ["X-A"] = "1" } })
+        change(request)
+        runtime.header_filter()
+        for _, arg in ipairs({ { "body", false }, { nil, true } }) do
+          request.arg = arg
+          runtime.body_filter()
+        end
+        return request
+      end
+
+      it("show it before the others change it", function()
+        answer(function() end)
+        assert.same({ head = { 200, "1" }, { "body", false }, { "", true } }, observed)
+      end)
+
+      it("do not show the answer of the gateway, nor of another service", function()
+        answer(function(request) request.status = 502 end)
+        answer(function(request) request.ctx.soaig.failures = {} end)
+        snapshot.route.plan.access[2] = step("r", function() soaig.response.error(403, "no", "No.") end)
+        answer(function() end)
+        assert.same({}, observed)
+      end)
+
+      it("go on when it crashes", function()
+        observer.head = function() error("boom") end
+        local request = answer(function() end)
+        assert.same({}, observed)
+        assert.equal("changed", request.arg[1])
+        assert.matches("failed to observe an answer: .*boom", request.logs[1].message)
+      end)
+    end)
+
     it("leave errors of the upstream alone", function()
       for _, time in ipairs({ "0.010", "-, 0.010" }) do
         local request = call("/orders")
@@ -403,7 +449,7 @@ describe("runtime", function()
     end)
 
     it("counts by its result", function()
-      local activity, soaig = require "soaig.activity", require "soaig"
+      local activity = require "soaig.activity"
       local seen_status
       snapshot.services, snapshot.consumers = { s1 = snapshot.service }, {}
       snapshot.route.plan.log = { step("p", function() seen_status = { soaig.response.status(), ngx.ctx.soaig.grpc_status } end) }

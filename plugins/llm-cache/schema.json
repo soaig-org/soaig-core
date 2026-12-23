@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/llm-cache.json",
+  "title": "llm-cache",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ttl"],
+  "properties": {
+    "ttl": {
+      "description": "Seconds to keep an answer, up to a week.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 604800
+    },
+    "per_client": {
+      "description": "Keep the answers of each client apart: by consumer, or by IP address without one. Turn it off to share them between everyone who sends the same request.",
+      "type": "boolean",
+      "default": true
+    },
+    "shared": {
+      "description": "Share the answers between the gateways, through the Redis of SOAIG_REDIS_URL. Without it, or while it is down, each gateway keeps its own.",
+      "type": "boolean",
+      "default": false
+    },
+    "max_bytes": {
+      "description": "Largest answer to keep, in bytes. The memory for all of them is set by SOAIG_CACHE_SIZE.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "default": 1048576
+    },
+    "generation": {
+      "description": "Raise this number to forget everything kept until now, on every gateway.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    }
+  }
+}
