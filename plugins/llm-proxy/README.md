@@ -62,7 +62,7 @@ The tests run against a false provider that follows the documentation of OpenAI 
 
 ## What passes
 
-Only the calls whose tokens can be counted, and the ones that consume none: `/chat/completions`, `/responses`, `/embeddings`, `/messages`, the count of tokens, and the list of the models. Anything else gets a 404, because the key of the gateway would also open the files and the batches of your account.
+Only the calls whose tokens can be counted, and the ones that consume none: `/chat/completions`, `/responses`, `/embeddings`, `/messages`, the count of tokens, the list of the models, and [what is left of a token budget](../token-budget#follow-the-consumption). Anything else gets a 404, because the key of the gateway would also open the files and the batches of your account.
 
 - A background call of Responses is refused: its consumption never comes back through the gateway.
 - `models` lists the models that clients may call. A plugin on a consumer replaces the one of the service, for instance with a longer list.

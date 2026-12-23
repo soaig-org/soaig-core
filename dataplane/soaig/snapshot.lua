@@ -206,6 +206,7 @@ function _M.build(document)
     custom_ids = index_custom_ids(consumers),
     credentials = document.credentials or {},
     global_plan = global_plan,
+    plugins = prepared,
   }
 end
 

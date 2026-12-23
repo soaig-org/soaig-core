@@ -33,6 +33,7 @@ type Store interface {
 	DataPlanes(context.Context) ([]store.DataPlane, error)
 	Activities(context.Context) ([]store.Report, error)
 	Findings(context.Context) ([]store.Report, error)
+	TokenBudgets(context.Context) ([]store.Report, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -125,6 +126,7 @@ func (s *server) routes() []route {
 		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
 		{"GET /v1/activity", signedIn, s.getActivity},
 		{"GET /v1/findings", signedIn, s.getFindings},
+		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
