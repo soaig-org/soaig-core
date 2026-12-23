@@ -144,7 +144,7 @@ curl -X PUT http://localhost:8001/v1/workspaces/default \
   -d '{"hosts": ["shop.example.com", "*.shop.example.com"]}'
 ```
 
-Each route of this workspace must then name its hosts, among these ones, and the other workspaces cannot use them. A list that an existing route breaks is refused. `null` removes the limit. A workspace without list still receives the requests that no other route matches, if it has a route without host: for a complete separation, give a list to every workspace.
+The routes of this workspace that name no host then serve all of these ones, and follow the list when it changes. The others may only name hosts of the list. The other workspaces cannot use them. A list that an existing route breaks is refused. `null` removes the limit. A workspace without list still receives the requests that no other route matches, if it has a route without host: for a complete separation, give a list to every workspace.
 
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 

@@ -13,7 +13,7 @@ import (
 // Workspace isolates the entities of a team or an environment.
 type Workspace struct {
 	Name string `json:"name"`
-	// Hosts are the only ones that its routes may name. Nil when there is no limit.
+	// Hosts are the only ones that its routes serve. Nil when there is no limit.
 	Hosts     []string  `json:"hosts"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -78,7 +78,8 @@ func (s *Store) LimitWorkspace(ctx context.Context, name string, hosts []string)
 }
 
 // changeWorkspace runs change alone, then checks that the routes of every workspace
-// respect the limits. The gateways have nothing to receive: no route changes.
+// respect the limits. The gateways receive the new hosts of the routes that follow
+// their workspace.
 func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Workspace, AuditEntry, error)) (Workspace, error) {
 	var saved Workspace
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -90,11 +91,15 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 		if saved, entry, err = change(tx); err != nil {
 			return err
 		}
-		if err := checkHosts(ctx, tx, entities); err != nil {
+		snapshot, err := s.compile(ctx, tx, entities)
+		if err != nil {
 			return err
 		}
 		entry.Workspace, entry.Kind, entry.Name, entry.After = &saved.Name, kindWorkspace, saved.Name, describeWorkspace(saved)
-		return record(ctx, tx, entry)
+		if err := record(ctx, tx, entry); err != nil {
+			return err
+		}
+		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(entities, saved.Name))
 	})
 	if err != nil {
 		return Workspace{}, err
@@ -102,17 +107,17 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 	return saved, nil
 }
 
-// checkHosts refuses the routes whose hosts belong to other workspaces.
-func checkHosts(ctx context.Context, tx pgx.Tx, entities []config.Entity) error {
+// hostLimits returns the hosts of every workspace.
+func hostLimits(ctx context.Context, tx pgx.Tx) (config.HostLimits, error) {
 	workspaces, err := listWorkspaces(ctx, tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	limits := config.HostLimits{}
 	for _, workspace := range workspaces {
 		limits[workspace.Name] = workspace.Hosts
 	}
-	return limits.Check(entities)
+	return limits, nil
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {
