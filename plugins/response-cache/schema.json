@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/response-cache.json",
+  "title": "response-cache",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ttl"],
+  "properties": {
+    "ttl": {
+      "description": "Seconds to keep an answer when the service does not say how long, up to a day. With 0, only the answers that the service allows to keep are kept.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400
+    },
+    "per_client": {
+      "description": "Keep the answers of each client apart: by consumer, and by headers Authorization and Cookie. Turn it off only when the service gives everyone the same answers.",
+      "type": "boolean",
+      "default": true
+    },
+    "vary_headers": {
+      "description": "Other request headers that change the answer, such as `X-Tenant`. The ones that the service lists in its header Vary already count.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9-]+$" },
+      "default": []
+    },
+    "max_bytes": {
+      "description": "Largest answer to keep, in bytes. The memory for all of them is set by SOAIG_CACHE_SIZE.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "default": 1048576
+    },
+    "generation": {
+      "description": "Raise this number to forget everything kept until now, on every gateway.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    }
+  }
+}

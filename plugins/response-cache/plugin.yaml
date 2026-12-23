@@ -1,0 +1,10 @@
+name: response-cache
+version: 0.1.0
+author: Soaig
+summary: Keeps the answers of a service in memory and gives them again, without mixing the clients.
+category: traffic
+priority: 745
+phases: [access, header_filter, log]
+scopes: [service, route, consumer]
+protocols: [http]
+soaig: ">=0.5.0 <1.0.0"

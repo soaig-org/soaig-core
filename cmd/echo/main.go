@@ -10,6 +10,8 @@
 //	/llm/v1/      answers like the models of OpenAI and Anthropic, see llm.go
 //	/oauth/token  gives access tokens, see oauth.go
 //	/session      opens a session with a cookie
+//	/number       gives a new number each time, with the headers of its query
+//	/cut          stops in the middle of its answer
 package main
 
 import (
@@ -93,6 +95,21 @@ func answerLate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var numbers atomic.Int64
+
+func answerNumber(w http.ResponseWriter, r *http.Request) {
+	for name, values := range r.URL.Query() {
+		w.Header()[http.CanonicalHeaderKey(name)] = values
+	}
+	_, _ = fmt.Fprint(w, numbers.Add(1))
+}
+
+func cut(w http.ResponseWriter, _ *http.Request) {
+	_, _ = fmt.Fprint(w, numbers.Add(1))
+	_ = http.NewResponseController(w).Flush()
+	panic(http.ErrAbortHandler)
+}
+
 func handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/connections", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, connections.Load()) })
@@ -104,6 +121,8 @@ func handler() http.Handler {
 		w.Header().Set("Set-Cookie", "session=1")
 		describe(w, r, http.StatusOK)
 	})
+	mux.HandleFunc("/number", answerNumber)
+	mux.HandleFunc("/cut", cut)
 	for _, below := range []string{"", "/{path...}"} {
 		mux.HandleFunc("/status/{n}"+below, answerStatus)
 		mux.HandleFunc("/delay/{n}"+below, answerLate)
