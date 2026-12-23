@@ -47,7 +47,7 @@ func resolve(in *scopes, service, route string) []SnapshotPlugin {
 			}
 			resolved := SnapshotBinding{ID: b.entity.ID, Config: b.spec.Config}
 			if b.spec.Consumer == "" {
-				p.Default = &resolved
+				p.Default, p.Priority = &resolved, b.spec.Priority
 				continue
 			}
 			if p.Consumers == nil {

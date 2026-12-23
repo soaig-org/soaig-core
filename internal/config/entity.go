@@ -159,6 +159,7 @@ type PluginSpec struct {
 	Name     string          `json:"name"`
 	Plugin   string          `json:"plugin"`
 	Enabled  bool            `json:"enabled"`
+	Priority int             `json:"priority,omitempty"`
 	Service  string          `json:"service,omitempty"`
 	Route    string          `json:"route,omitempty"`
 	Consumer string          `json:"consumer,omitempty"`

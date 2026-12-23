@@ -110,7 +110,13 @@ local function compile_entry(entry, prepared)
       return nil, err
     end
   end
-  return { name = entry.plugin, handler = handler, config = config, by_consumer = by_consumer }
+  return {
+    name = entry.plugin,
+    handler = handler,
+    priority = entry.priority or handler.priority,
+    config = config,
+    by_consumer = by_consumer,
+  }
 end
 
 --- Compiles resolved plugin entries into one ordered list per phase.
@@ -124,8 +130,8 @@ function _M.compile(entries, prepared)
     compiled[i] = item
   end
   sort(compiled, function(a, b)
-    if a.handler.priority ~= b.handler.priority then
-      return a.handler.priority > b.handler.priority
+    if a.priority ~= b.priority then
+      return a.priority > b.priority
     end
     return a.name < b.name
   end)

@@ -104,7 +104,9 @@ type SnapshotIdentity struct {
 // SnapshotPlugin is a plugin to run on a route: the configuration that applies
 // by default, and the ones that replace it for some consumers.
 type SnapshotPlugin struct {
-	Plugin    string                     `json:"plugin"`
+	Plugin string `json:"plugin"`
+	// Priority takes the place of the one of the plugin.
+	Priority  int                        `json:"priority,omitempty"`
 	Default   *SnapshotBinding           `json:"default,omitempty"`
 	Consumers map[string]SnapshotBinding `json:"consumers,omitempty"`
 }

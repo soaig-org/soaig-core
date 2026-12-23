@@ -33,3 +33,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0027](0027-countries.md) | Find the country of a client in a file of the gateway |
 | [0029](0029-hosts-from-the-workspace.md) | Give the hosts of the workspace to the routes that name none |
 | [0030](0030-plugins-by-workspace.md) | Let an administrator choose the plugins of each workspace |
+| [0033](0033-order-of-the-plugins.md) | Let a configured plugin change when it runs, with a number |

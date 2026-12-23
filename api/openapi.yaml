@@ -2659,6 +2659,8 @@ components:
           $ref: schemas/plugin.json#/properties/plugin
         enabled:
           $ref: schemas/plugin.json#/properties/enabled
+        priority:
+          $ref: schemas/plugin.json#/properties/priority
         service:
           $ref: schemas/plugin.json#/properties/service
         route:
@@ -3162,7 +3164,7 @@ components:
           type: string
         priority:
           type: integer
-          description: Plugins run from the highest to the lowest.
+          description: Plugins run from the highest to the lowest. A configured plugin may have another one.
         phases:
           type: array
           items:

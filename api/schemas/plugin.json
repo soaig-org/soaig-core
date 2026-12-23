@@ -23,6 +23,12 @@
       "type": "boolean",
       "default": true
     },
+    "priority": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "description": "Changes when the plugin runs: the highest number is first. Without it, the one of the plugin applies."
+    },
     "service": {
       "type": "string",
       "minLength": 1,
