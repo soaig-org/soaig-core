@@ -1,0 +1,9 @@
+name: data-mapper
+version: 0.1.0
+author: Soaig
+summary: Changes the JSON of the requests and of the answers, with filters in the language of jq.
+category: transformation
+priority: 745
+phases: [access]
+scopes: [global, service, route, consumer]
+soaig: ">=0.5.0 <1.0.0"

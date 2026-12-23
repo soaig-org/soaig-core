@@ -34,3 +34,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0028](0028-newer-release.md) | Ask GitHub once a day whether a newer release exists |
 | [0029](0029-hosts-from-the-workspace.md) | Give the hosts of the workspace to the routes that name none |
 | [0030](0030-bans.md) | Ban the addresses that attack, in the gateways, and lift the bans with the snapshot |
+| [0042](0042-data-mapper.md) | Change JSON with filters of jq, in processes that can be lost |
