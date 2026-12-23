@@ -337,7 +337,7 @@ func TestDataPlanes(t *testing.T) {
 func TestReports(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
-		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}]}}`)},
+		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}]}}`)},
 		{Name: "b", Status: json.RawMessage(`{"activity":{"services":[]}}`)},
 		{Name: "older-version", Status: json.RawMessage(`{"workers":4}`)},
 	} {
@@ -355,6 +355,10 @@ func TestReports(t *testing.T) {
 	}
 	got, err = s.TokenBudgets(ctx)
 	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"used": 1}]` {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got, err = s.Bans(ctx)
+	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"bans": 2}]` {
 		t.Errorf("%+v, %v", got, err)
 	}
 	nodes, err := s.DataPlanes(ctx)
@@ -404,6 +408,9 @@ func TestLostDatabase(t *testing.T) {
 		"Activities":      func() error { _, err := s.Activities(ctx); return err },
 		"Findings":        func() error { _, err := s.Findings(ctx); return err },
 		"TokenBudgets":    func() error { _, err := s.TokenBudgets(ctx); return err },
+		"Bans":            func() error { _, err := s.Bans(ctx); return err },
+		"LiftedBans":      func() error { _, err := s.LiftedBans(ctx); return err },
+		"LiftBan":         func() error { return s.LiftBan(ctx, "default", "192.0.2.1") },
 		"SaveCosts":       func() error { return s.SaveCosts(ctx, store.CostReport{}) },
 		"Costs":           func() error { _, err := s.Costs(ctx, "2026-12", ""); return err },
 		"CostMonths":      func() error { _, err := s.CostMonths(ctx); return err },

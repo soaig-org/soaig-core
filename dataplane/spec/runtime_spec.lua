@@ -46,9 +46,9 @@ describe("runtime", function()
   end
 
   it("lists the allowed plugins", function()
-    assert.equal(23, #runtime.allowed_plugins(nil))
+    assert.equal(24, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
-    assert.equal(24, #runtime.allowed_plugins("bundled,mine,acl"))
+    assert.equal(25, #runtime.allowed_plugins("bundled,mine,acl"))
   end)
 
   it("starts", function()

@@ -27,6 +27,7 @@ http {
 
     lua_package_path "/opt/soaig/dataplane/?.lua;/opt/soaig/dataplane/?/init.lua;/opt/soaig/?.lua;/etc/soaig/?.lua;/usr/local/openresty/lualib/?.lua;;";
     lua_shared_dict soaig_activity 2m;
+    lua_shared_dict soaig_bans 4m;
     lua_shared_dict soaig_budgets 2m;
     lua_shared_dict soaig_control 1m;
     # Its size keeps a report under the 4 MiB that the control plane reads.

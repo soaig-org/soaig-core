@@ -29,7 +29,7 @@ Every option is in [`schema.json`](schema.json).
      - {rule: 942100, field: "ARGS:json.items.*.note"}
    ```
 
-4. When only attacks are left, change to `mode: block`.
+4. When only attacks are left, change to `mode: block`. The plugin [`ban`](../ban) can then refuse for a while the addresses that attack again and again.
 
 The gateways keep the findings of the portal in memory, for 24 hours and until they restart, with the last 20 requests of each route. `GET /v1/findings` of the Admin API gives them. To keep them longer, the plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs and the portal hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
 
