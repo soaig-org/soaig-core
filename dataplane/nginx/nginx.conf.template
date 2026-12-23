@@ -5,6 +5,7 @@ pid /tmp/soaig/nginx.pid;
 error_log /dev/stderr @SOAIG_LOG_LEVEL@;
 pcre_jit on;
 
+env SOAIG_CONTROL_PLANE;
 env SOAIG_SNAPSHOT;
 env SOAIG_PLUGINS;
 env SOAIG_CERTIFICATES_DIR;
@@ -30,6 +31,8 @@ http {
     lua_shared_dict soaig_budgets 2m;
     lua_shared_dict soaig_cache @SOAIG_CACHE_SIZE@;
     lua_shared_dict soaig_control 1m;
+    # Its size keeps a report under the 4 MiB that the control plane reads.
+    lua_shared_dict soaig_costs 4m;
     lua_shared_dict soaig_counters @SOAIG_COUNTERS_SIZE@;
     lua_shared_dict soaig_findings 2m;
     lua_shared_dict soaig_findings_details 6m;
@@ -72,6 +75,7 @@ http {
 
     init_by_lua_block { require("soaig.runtime").init() }
     init_worker_by_lua_block { require("soaig.runtime").init_worker() }
+    exit_worker_by_lua_block { require("soaig.runtime").exit_worker() }
 
     # WebSocket is the only protocol that a client can change to. The router and the
     # plugins only see the request that opens the connection.
@@ -273,6 +277,7 @@ http {
         access_log off;
         location = /reload { content_by_lua_block { require("soaig.status").reload() } }
         location = /status { content_by_lua_block { require("soaig.status").report() } }
+        location = /costs { content_by_lua_block { require("soaig.status").costs() } }
         # Lua cannot speak HTTP/2: soaig/health.lua asks nginx to call the target.
         location = /grpc.health.v1.Health/Check {
             grpc_set_header Host $http_host;

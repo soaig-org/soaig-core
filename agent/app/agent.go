@@ -82,6 +82,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 
 	a := &agent{Config: c, logger: logger, key: key, gateway: newGateway(c.ControlSocket), instance: self}
 	client := syncpb.NewConfigSyncClient(conn)
+	go (&costs{agent: a, client: client}).follow(ctx)
 	backoff := c.MinBackoff
 	for {
 		// The delays are the ones of this loop, not those of gRPC, which grow to

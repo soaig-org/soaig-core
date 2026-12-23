@@ -6,6 +6,7 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
 local fallback = require "soaig.fallback"
@@ -56,6 +57,7 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
+  costs = {},
   -- Clients refused for a while, see soaig.bans.
   bans = { use = bans.use, add = bans.add, claim = bans.claim, hold = bans.hold },
   traffic = {},
@@ -142,6 +144,11 @@ end
 -- known: a private address, for instance.
 function soaig.request.country()
   return countries.of(ngx.var.binary_remote_addr)
+end
+
+--- Tells whether the plugins let the request go to its service, for the log phase.
+function soaig.request.was_sent()
+  return context().accepted == true
 end
 
 --- Changes a header of the request sent to the upstream.
@@ -581,6 +588,14 @@ end
 -- soaig.findings.record.
 function soaig.findings.list()
   return context().findings or {}
+end
+
+--- Adds the request to the calls that have a price, in the log phase. The Admin API gives
+-- what they cost each month, by consumer, service and route. `price` is a number, and
+-- `currency` a code of three capital letters.
+function soaig.costs.record(price, currency)
+  local ctx = context()
+  costs.record(ctx.route, ctx.consumer, price, currency)
 end
 
 --- Shows a budget of the current consumer in the Admin API, each time that it is used.

@@ -75,6 +75,21 @@ describe("status", function()
     }, private.activity)
   end)
 
+  it("gives the costs to the agent, once", function()
+    local costs = require "soaig.costs"
+    costs.init()
+    local request = helpers.request()
+    status.costs()
+    assert.equal(204, request.exited)
+    costs.record({ id = "r", name = "r", workspace = "shop", service = { name = "s" } }, nil, 1, "EUR")
+    costs.flush()
+    status.costs()
+    assert.equal(1, cjson.decode(request.body()).items[1].calls)
+    request = helpers.request({ var = { arg_version = request.header["X-Version"] } })
+    status.costs()
+    assert.equal(204, request.exited)
+  end)
+
   it("exposes metrics", function()
     ngx.shared.soaig_control:set("applied_version", 7)
     local targets = { { host = "a", port = 80 }, { host = "b", port = 80, down = true } }

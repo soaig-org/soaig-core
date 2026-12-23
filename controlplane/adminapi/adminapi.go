@@ -40,6 +40,8 @@ type Store interface {
 	LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error)
 	LiftBan(ctx context.Context, workspace, address string) error
 	Countries(context.Context) ([]store.Report, error)
+	Costs(ctx context.Context, month, workspace string) ([]store.Cost, error)
+	CostMonths(context.Context) ([]store.CostMonth, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -137,6 +139,7 @@ func (s *server) routes() []route {
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
 		{"GET /v1/bans", signedIn, s.listBans},
 		{"GET /v1/traffic/countries", signedIn, s.listCountries},
+		{"GET /v1/costs", signedIn, s.getCosts},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},

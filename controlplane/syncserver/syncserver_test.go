@@ -40,6 +40,9 @@ type fakeStore struct {
 	registered []string
 	refused    error // answer of RegisterCluster
 	saved      chan store.DataPlane
+	costs      []store.CostReport
+	// lostCosts is the answer of SaveCosts.
+	lostCosts error
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -76,6 +79,17 @@ func (f *fakeStore) ForgetEphemeral(_ context.Context, silence time.Duration) er
 	if silence >= time.Hour {
 		f.forgets++
 	}
+	return errors.New("the disk is full") // logged, never fatal
+}
+
+func (f *fakeStore) SaveCosts(_ context.Context, r store.CostReport) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.costs = append(f.costs, r)
+	return f.lostCosts
+}
+
+func (f *fakeStore) ForgetCostReports(context.Context) error {
 	return errors.New("the disk is full") // logged, never fatal
 }
 

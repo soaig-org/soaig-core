@@ -47,9 +47,9 @@ describe("runtime", function()
   end
 
   it("lists the allowed plugins", function()
-    assert.equal(25, #runtime.allowed_plugins(nil))
+    assert.equal(26, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
-    assert.equal(26, #runtime.allowed_plugins("bundled,mine,acl"))
+    assert.equal(27, #runtime.allowed_plugins("bundled,mine,acl"))
   end)
 
   it("starts", function()
@@ -59,6 +59,20 @@ describe("runtime", function()
     runtime.init()
     runtime.init_worker()
     assert.equal("acl", require("soaig.plugins").get("acl").name)
+  end)
+
+  it("counts the last costs, and leaves them to the agent if there is one", function()
+    local costs = require "soaig.costs"
+    local folder, real_exit = nil, costs.exit_worker
+    costs.exit_worker = function(value) folder = value end
+    runtime.exit_worker()
+    assert.is_nil(folder)
+    local getenv = os.getenv
+    rawset(os, "getenv", function(name) return ({ SOAIG_CONTROL_PLANE = "a:1", SOAIG_SNAPSHOT = "/data/snapshot.json" })[name] end)
+    runtime.exit_worker()
+    rawset(os, "getenv", getenv)
+    costs.exit_worker = real_exit
+    assert.equal("/data", folder)
   end)
 
   it("proxies to the service", function()

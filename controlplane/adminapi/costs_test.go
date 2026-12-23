@@ -1,0 +1,113 @@
+package adminapi_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+)
+
+func costsOf(months ...string) fakeStore {
+	s := fakeStore{costs: []store.Cost{
+		{Workspace: "bank", Service: "pay", Route: "pay", Price: "0.1", Currency: "EUR", Calls: 3, Cost: "0.3"},
+		{Workspace: "shop", Service: "orders", Route: "read", Consumer: "ann", Price: "0.00001", Currency: "EUR", Calls: 12, Cost: "0.00012"},
+	}}
+	for _, month := range months {
+		s.months = append(s.months, store.CostMonth{Month: month, Workspace: "bank"}, store.CostMonth{Month: month, Workspace: "shop"})
+	}
+	s.months = append(s.months, store.CostMonth{Month: "2025-11", Workspace: "shop"})
+	return s
+}
+
+func costsClient(t *testing.T, s fakeStore) client {
+	t.Helper()
+	return client{t: t, handler: handler(t, s, func() time.Time { return now })}
+}
+
+func TestCosts(t *testing.T) {
+	c := costsClient(t, costsOf("2026-01", "2025-12"))
+	for query, want := range map[string]string{
+		"":                               "2026-01 [2026-01 2025-12 2025-11] bank:0.3 shop:0.00012",
+		"?month=2026-01&workspace=bank":  "2026-01 [2026-01 2025-12] bank:0.3",
+		"?month=2025-12&format=json":     "2025-12 [2026-01 2025-12 2025-11]",
+		"?month=2026-01&workspace=other": "2026-01 []",
+	} {
+		document := c.do("GET", "/v1/costs"+query, "", http.StatusOK)
+		got := fmt.Sprintf("%v %v", document["month"], document["months"])
+		for _, item := range document["items"].([]any) {
+			cost := item.(map[string]any)
+			got += fmt.Sprintf(" %v:%v", cost["workspace"], cost["cost"])
+			if _, found := cost["consumer"]; found != (cost["workspace"] == "shop") {
+				t.Errorf("consumer of %v", cost)
+			}
+		}
+		if got != want {
+			t.Errorf("%s: got  %s\nwant %s", query, got, want)
+		}
+	}
+	for _, query := range []string{"?month=2026-13", "?month=1", "?format=pdf"} {
+		c.do("GET", "/v1/costs"+query, "", http.StatusBadRequest)
+	}
+}
+
+func TestCostsAsAFile(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/v1/costs?format=csv", http.NoBody)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler(t, costsOf("2026-01"), func() time.Time { return now }).ServeHTTP(response, request)
+	const want = `month,workspace,service,route,consumer,price,currency,calls,cost
+2026-01,bank,pay,pay,,0.1,EUR,3,0.3
+2026-01,shop,orders,read,ann,0.00001,EUR,12,0.00012
+`
+	if got := response.Body.String(); got != want {
+		t.Errorf("got %s", got)
+	}
+	header := response.Header()
+	if header.Get("Content-Type") != "text/csv; charset=utf-8" || !strings.Contains(header.Get("Content-Disposition"), `"costs-2026-01.csv"`) {
+		t.Errorf("got %v", header)
+	}
+}
+
+func TestCostsWithoutDatabase(t *testing.T) {
+	lost, broken := costsOf("2026-01"), errors.New("broken")
+	lost.costsError = broken
+	costsClient(t, lost).do("GET", "/v1/costs", "", http.StatusInternalServerError)
+	lost.costsError, lost.monthsError = nil, broken
+	costsClient(t, lost).do("GET", "/v1/costs", "", http.StatusInternalServerError)
+}
+
+// Each person only sees the workspaces that they may read, months included.
+func TestCostsFollowTheRights(t *testing.T) {
+	c, s := newClient(t)
+	c.do("POST", "/v1/workspaces", `{"name":"shop"}`, http.StatusCreated)
+	reader := c.signIn("reader", `"roles":{"shop":"viewer"}`)
+	month := time.Now().UTC().Format("2006-01")
+	report := store.CostReport{Gateway: "a", Run: "r", Sequence: 1}
+	report.Items, _ = json.Marshal([]map[string]any{
+		{"month": month, "workspace": "shop", "service": "s", "route": "r", "consumer": "", "price": 1, "currency": "EUR", "calls": 1},
+		{"month": month, "workspace": "default", "service": "s", "route": "r", "consumer": "", "price": 1, "currency": "EUR", "calls": 1},
+	})
+	if err := s.SaveCosts(t.Context(), report); err != nil {
+		t.Fatal(err)
+	}
+	workspaces := func(c client) []string {
+		var found []string
+		for _, item := range c.do("GET", "/v1/costs", "", http.StatusOK)["items"].([]any) {
+			found = append(found, item.(map[string]any)["workspace"].(string))
+		}
+		return found
+	}
+	if got := workspaces(c); !slices.Equal(got, []string{"default", "shop"}) {
+		t.Errorf("administrator: got %v", got)
+	}
+	if got := workspaces(reader); !slices.Equal(got, []string{"shop"}) {
+		t.Errorf("reader: got %v", got)
+	}
+}
