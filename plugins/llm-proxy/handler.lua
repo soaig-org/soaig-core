@@ -41,6 +41,16 @@ function _M.prepare(config)
     allowed = allowed or {}
     allowed[model] = true
   end
+  local fallbacks = {}
+  -- A configuration saved before version 0.5.0 does not have this field.
+  for i, provider in ipairs(config.fallbacks or {}) do
+    fallbacks[i] = {
+      service = provider.service,
+      secret = provider.secret,
+      models = next(provider.models) and provider.models,
+      stream_usage = provider.stream_usage,
+    }
+  end
   return {
     format = config.format,
     endpoints = ENDPOINTS[config.format],
@@ -48,6 +58,7 @@ function _M.prepare(config)
     aliases = config.aliases,
     allowed = allowed,
     stream_usage = config.stream_usage,
+    fallbacks = fallbacks,
   }
 end
 
@@ -130,8 +141,8 @@ end
 
 --- Options of a stream, with the consumption, or nil when they are fine already.
 -- OpenAI only gives it when it is asked to.
-local function stream_options(conf, operation, document)
-  if operation ~= "chat" or not is_on(document.stream) or not conf.stream_usage then
+local function stream_options(provider, operation, document)
+  if operation ~= "chat" or not is_on(document.stream) or not provider.stream_usage then
     return nil
   end
   local options = type(document.stream_options) == "table" and document.stream_options or {}
@@ -145,7 +156,19 @@ local function stream_options(conf, operation, document)
   return cjson.encode(changed)
 end
 
---- Returns the call for the other plugins, or nil once it has been refused.
+--- Prepares the call and its body for a provider. `received` is what the client sent.
+local function adapt(call, received, provider, model)
+  local document = call.request
+  local options = stream_options(provider, received.operation, document)
+  local changes = { model = model ~= document.model and cjson.encode(model) or nil, stream_options = options }
+  call.model = model
+  -- The client did not ask for the event that holds the consumption.
+  call.hide_usage = options ~= nil
+  return next(changes) and json.change(received.body, received.fields, changes) or received.body
+end
+
+--- Returns the call for the other plugins and what the client sent, or nil once it
+-- has been refused.
 local function open_call(conf, operation)
   local body, document, fields = read_request()
   if not document then
@@ -156,20 +179,18 @@ local function open_call(conf, operation)
     soaig.llm.refuse(403, "model_not_allowed", "This model is not allowed here.")
     return nil
   end
-  local options = stream_options(conf, operation, document)
-  local changes = { model = model ~= document.model and cjson.encode(model) or nil, stream_options = options }
-  if next(changes) then
-    soaig.request.set_body(json.change(body, fields, changes))
-  end
-  return {
+  local call = {
     format = conf.format,
     operation = operation ~= "free" and operation or nil,
-    model = model,
     request = document,
-    -- The client did not ask for the event that holds the consumption.
-    hide_usage = options ~= nil,
     started = ngx.now(),
   }
+  local received = { operation = operation, body = body, fields = fields }
+  local sent = adapt(call, received, conf, model)
+  if sent ~= body then
+    soaig.request.set_body(sent)
+  end
+  return call, received
 end
 
 local function present(format, secret)
@@ -186,21 +207,68 @@ local function present(format, secret)
   end
 end
 
+--- Key of a provider. Returns false when the gateway should have one and does not.
+local function key_of(provider)
+  local secret = provider.secret and soaig.secrets.get(provider.secret)
+  if provider.secret and not secret then
+    soaig.log.error("llm-proxy: no secret named ", provider.secret, " in SOAIG_SECRETS_DIR for this workspace")
+    return false
+  end
+  return secret
+end
+
+--- Model to ask another provider for, or nil when it cannot take the call.
+local function replacement_model(call, provider)
+  local model = call.model
+  if provider.models then
+    model = provider.models[call.request.model] or provider.models[model]
+  end
+  -- The vectors of two models cannot be compared: an index would silently break.
+  if call.operation == "embeddings" and model ~= call.model then
+    return nil
+  end
+  return model
+end
+
+--- Names the providers to try when this one fails.
+local function fall_back(conf, call, received)
+  local request = call.request
+  -- The conversation is stored at the first provider: another one would not find it.
+  if not call.operation or is_on(request.previous_response_id) or is_on(request.conversation) then
+    return
+  end
+  local replacements = {}
+  for _, provider in ipairs(conf.fallbacks) do
+    local model, secret = replacement_model(call, provider), key_of(provider)
+    if model and secret ~= false then
+      replacements[#replacements + 1] = {
+        service = provider.service,
+        change = function()
+          soaig.request.set_body(adapt(call, received, provider, model))
+          present(conf.format, secret)
+        end,
+      }
+    end
+  end
+  if #replacements > 0 then
+    soaig.request.fall_back(replacements)
+  end
+end
+
 function _M.access(conf)
   local operation = endpoint(conf)
   if not operation then
     return soaig.llm.refuse(404, "unknown_endpoint", "The gateway does not serve this address of the provider.")
   end
-  local secret = conf.secret and soaig.secrets.get(conf.secret)
-  if conf.secret and not secret then
-    soaig.log.error("llm-proxy: no secret named ", conf.secret, " in SOAIG_SECRETS_DIR for this workspace")
+  local secret = key_of(conf)
+  if secret == false then
     return soaig.llm.refuse(503, "provider_key_missing", "The gateway has no key for this provider.")
   end
-  local call
+  local call, received
   if operation == "models" or operation == "budget" then
     call = { asks_budget = operation == "budget" }
   else
-    call = open_call(conf, operation)
+    call, received = open_call(conf, operation)
   end
   if not call then
     return
@@ -210,6 +278,9 @@ function _M.access(conf)
   soaig.request.hide_client()
   -- A compressed answer could not be read.
   soaig.request.clear_header("Accept-Encoding")
+  if received then
+    fall_back(conf, call, received)
+  end
 end
 
 --- The call, when this plugin has to read its answer.

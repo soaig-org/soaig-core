@@ -19,7 +19,7 @@ describe("llm-proxy", function()
     options = options or {}
     return plugin.prepare({
       format = options.format or "openai", secret = options.secret or "provider", aliases = options.aliases or {},
-      models = options.models or {}, stream_usage = options.stream_usage ~= false,
+      models = options.models or {}, stream_usage = options.stream_usage ~= false, fallbacks = options.fallbacks,
     })
   end
 
@@ -68,6 +68,90 @@ describe("llm-proxy", function()
     request = call(prepare({ format = "anthropic" }), CHAT, { path = "/v1/messages", headers = { Authorization = "Bearer mine" } })
     assert.same({ ["X-API-Key"] = "real-key" }, request.request_headers)
     assert.equal("messages", soaig.llm.call().operation)
+  end)
+
+  describe("with other providers", function()
+    local real_fall_back, replacements
+
+    before_each(function()
+      real_fall_back, replacements = soaig.request.fall_back, nil
+      soaig.request.fall_back = function(list) replacements = list end
+      soaig.secrets.get = function(name) return name ~= "none" and "key-of-" .. name or nil end
+    end)
+    after_each(function() soaig.request.fall_back = real_fall_back end)
+
+    local function provider(service, options)
+      options = options or {}
+      return { service = service, secret = options.secret, models = options.models or {}, stream_usage = options.stream_usage ~= false }
+    end
+
+    local function names()
+      local list = {}
+      for i, replacement in ipairs(replacements or {}) do
+        list[i] = replacement.service
+      end
+      return list
+    end
+
+    it("changes the key and the model for each of them", function()
+      local conf = prepare({ aliases = { fast = "small-1" }, fallbacks = {
+        provider("second", { secret = "other", models = { fast = "tiny-2" }, stream_usage = false }),
+        provider("third", { models = { ["small-1"] = "tiny-3" } }),
+        provider("fourth"),
+      } })
+      local request = call(conf, '{"model":"fast","stream":true}')
+      assert.same({ "second", "third", "fourth" }, names())
+      assert.equal("small-1", soaig.llm.call().model)
+
+      replacements[1].change()
+      assert.equal('{"model":"tiny-2","stream":true}', ngx.req.get_body_data())
+      assert.same({ Authorization = "Bearer key-of-other" }, request.request_headers)
+      assert.equal("tiny-2", soaig.llm.call().model)
+      assert.is_false(soaig.llm.call().hide_usage)
+
+      replacements[2].change()
+      assert.equal('{"stream_options":{"include_usage":true},"model":"tiny-3","stream":true}', ngx.req.get_body_data())
+      assert.same({}, request.request_headers)
+      assert.is_true(soaig.llm.call().hide_usage)
+
+      replacements[3].change()
+      assert.equal("small-1", soaig.llm.call().model)
+    end)
+
+    it("leaves out the ones that cannot take the call", function()
+      local request = call(prepare({ fallbacks = {
+        provider("second", { models = { other = "x" } }), provider("third", { secret = "none" }), provider("fourth"),
+      } }), CHAT)
+      assert.same({ "fourth" }, names())
+      assert.matches("no secret named none", request.logs[1].message)
+      replacements = nil
+      call(prepare({ fallbacks = { provider("second", { models = { other = "x" } }) } }), CHAT)
+      assert.is_nil(replacements)
+    end)
+
+    it("never mixes the vectors of two models", function()
+      call(prepare({ fallbacks = { provider("second", { models = { m = "x" } }), provider("third") } }), { model = "m", input = "a" },
+        { path = "/v1/embeddings" })
+      assert.same({ "third" }, names())
+    end)
+
+    it("stays with the provider that holds the conversation", function()
+      local conf = prepare({ fallbacks = { provider("second") } })
+      for _, field in ipairs({ "previous_response_id", "conversation" }) do
+        call(conf, { model = "m", input = "a", [field] = "1" }, { path = "/v1/responses" })
+        assert.is_nil(replacements)
+      end
+      call(conf, '{"model":"m","previous_response_id":null}', { path = "/v1/responses" })
+      assert.same({ "second" }, names())
+    end)
+
+    it("does not try elsewhere what consumes no token, or was refused", function()
+      local conf = prepare({ models = { "m" }, fallbacks = { provider("second") } })
+      call(conf, CHAT, { path = "/v1/responses/input_tokens" })
+      call(conf, nil, { path = "/v1/models", method = "GET" })
+      assert.equal(403, call(conf, { model = "other" }).exited)
+      assert.is_nil(replacements)
+    end)
   end)
 
   it("works without a key, for a service that has none", function()

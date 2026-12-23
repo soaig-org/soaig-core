@@ -137,12 +137,23 @@ func TestModels(t *testing.T) {
 		t.Errorf("got %d %s", response.StatusCode, body)
 	}
 
-	want := `soaig_llm_tokens_total{workspace="testmodels",service="llm",route="anthropic",consumer="ann",model="large-1",type="cached_input"} 40`
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		if _, body := call(t, "GET", status+"/metrics", "", nil); strings.Contains(body, want) {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatalf("missing %s in:\n%s", want, body)
+	waitForMetrics(t, `soaig_llm_tokens_total{workspace="testmodels",service="llm",route="anthropic",consumer="ann",model="large-1",type="cached_input"} 40`)
+}
+
+// waitForMetrics waits until the gateway has counted what the test sent.
+func waitForMetrics(t *testing.T, lines ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for _, want := range lines {
+		for {
+			_, body := call(t, "GET", status+"/metrics", "", nil)
+			if strings.Contains(body, want) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("missing %s in:\n%s", want, body)
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 }
@@ -196,4 +207,88 @@ plugins: [{name: llm, plugin: llm-proxy, service: llm, config: {format: openai, 
 			t.Errorf("%d bytes: the provider received %.200s", size, sent)
 		}
 	}
+}
+
+const providers = `
+services:
+  - {name: overloaded, host: echo, port: 8080, path: /status/529}
+  - {name: refusing, host: echo, port: 8080, path: /status/401}
+  - {name: closed, host: echo, port: 1}
+  - {name: slow, host: echo, port: 8080, path: /delay/3000, read_timeout: 200, write_timeout: 200}
+  - {name: strict, host: echo, port: 8080, path: /status/400}
+  - {name: down, host: echo, port: 8080, path: /status/503}
+  - {name: unknown, host: does-not-exist.invalid}
+  - {name: works, host: echo, port: 8080, path: /llm/v1}
+routes:
+  - {name: chain, service: overloaded, hosts: [HOST], paths: [/chain]}
+  - {name: unknown, service: unknown, hosts: [HOST], paths: [/unknown]}
+  - {name: strict, service: strict, hosts: [HOST], paths: [/strict]}
+  - {name: broken, service: closed, hosts: [HOST], paths: [/broken]}
+plugins:
+  - {name: metrics, plugin: prometheus}
+  - {name: account, plugin: upstream-auth, route: chain, config: {secret: account, header: X-Account}}
+  - name: chain
+    plugin: llm-proxy
+    route: chain
+    config:
+      format: openai
+      fallbacks: [{service: refusing}, {service: closed}, {service: slow}, {service: works, models: {large-1: small-2}}]
+  - {name: unknown, plugin: llm-proxy, route: unknown, config: {format: anthropic, fallbacks: [{service: works}]}}
+  - {name: strict, plugin: llm-proxy, route: strict, config: {format: openai, fallbacks: [{service: works}]}}
+  - {name: broken, plugin: llm-proxy, route: broken, config: {format: openai, fallbacks: [{service: down}]}}
+  - {name: budget, plugin: token-budget, route: chain, config: {budgets: [{window: day, tokens: 100000}], expected_output: 0}}
+`
+
+func TestFallbacks(t *testing.T) {
+	secret(t, "testfallbacks", "account")
+	host := workspace(t, providers)
+	settle(t)
+	// The gateway reads its secrets again every 10 seconds.
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		if response, _ := send(t, host, "GET", "/chain/models", "", nil); response.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+	}
+
+	// Four providers fail, each in its way, before the last one answers.
+	for _, size := range []int{10, 3 << 20} {
+		text := strings.Repeat("a", size)
+		response, body := send(t, host, "POST", "/chain/chat/completions?a=b", `{"messages":["`+text+`"],"model":"large-1","stream":true}`, nil)
+		if response.StatusCode != http.StatusOK || !strings.HasSuffix(body, "data: [DONE]\n\n") || strings.Contains(body, "prompt_tokens") {
+			t.Fatalf("got %d %.300s", response.StatusCode, body)
+		}
+		if name := response.Header.Get("WWW-Authenticate"); name != "" {
+			t.Errorf("the client received the challenge %s", name)
+		}
+		headers, sent := received(t, body)
+		if want := `{"stream_options":{"include_usage":true},"messages":["` + text + `"],"model":"small-2","stream":true}`; sent != want {
+			t.Errorf("the last provider received %.200s", sent)
+		}
+		for _, name := range []string{"X-Forwarded-For", "X-Account"} {
+			if value, found := headers[name]; found {
+				t.Errorf("the last provider received %s: %s", name, value)
+			}
+		}
+	}
+	if _, body := send(t, host, "GET", "/chain/token-budget", "", nil); !strings.Contains(body, `"used":220`) {
+		t.Errorf("got %s", body)
+	}
+
+	for path, want := range map[string]int{
+		"/unknown/messages":        http.StatusOK,                 // the first has no address
+		"/strict/chat/completions": http.StatusBadRequest,         // the request is wrong for every provider
+		"/broken/chat/completions": http.StatusServiceUnavailable, // the answer of the last one
+	} {
+		response, body := send(t, host, "POST", path, `{"model":"large-1"}`, nil)
+		if response.StatusCode != want || want == http.StatusServiceUnavailable && !strings.Contains(body, `"uri":"/status/503/chat/completions"`) {
+			t.Errorf("%s: got %d %s", path, response.StatusCode, body)
+		}
+	}
+
+	waitForMetrics(t,
+		`soaig_http_fallbacks_total{workspace="testfallbacks",service="overloaded",route="chain",status="529"} 2`,
+		`soaig_http_fallbacks_total{workspace="testfallbacks",service="refusing",route="chain",status="401"} 2`,
+		`soaig_http_fallbacks_total{workspace="testfallbacks",service="closed",route="chain",status="502"} 2`,
+		`soaig_http_fallbacks_total{workspace="testfallbacks",service="slow",route="chain",status="504"} 2`,
+		`soaig_llm_tokens_total{workspace="testfallbacks",service="works",route="chain",model="small-2",type="output"} 20`)
 }
