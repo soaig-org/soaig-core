@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -285,6 +287,23 @@ func TestConvertOpenAPI(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 	c.do("POST", "/v1/mcp/tools", "swagger: '2.0'", http.StatusUnprocessableEntity)
+}
+
+func TestTryFilter(t *testing.T) {
+	c := client{t: t, handler: handler(t, nil, nil)}
+	directory := t.TempDir()
+	t.Setenv("PATH", directory)
+	const trial = `{"filter":".a","input":"{}"}`
+	c.do("POST", "/v1/filters/preview", trial, http.StatusServiceUnavailable)
+	for script, status := range map[string]int{`echo '{"output":"null"}'`: http.StatusOK, "echo no": http.StatusInternalServerError} {
+		if err := os.WriteFile(filepath.Join(directory, "soaig-mapper"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.do("POST", "/v1/filters/preview", trial, status); status == http.StatusOK && got["output"] != "null" {
+			t.Errorf("got %v", got)
+		}
+	}
+	c.do("POST", "/v1/filters/preview", `{"code":"."}`, http.StatusUnprocessableEntity)
 }
 
 // fakeStore has a fixed fleet, and fails on demand.

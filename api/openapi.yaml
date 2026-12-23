@@ -1472,6 +1472,70 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/filters/preview:
+    post:
+      tags:
+      - Operations
+      operationId: tryFilter
+      summary: Try a filter of jq
+      description: Checks a filter of the plugin `data-mapper`, and runs it on an example. Nothing is stored. A mistake
+        in the filter or in the example is a result like another, with the status 200.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - filter
+              properties:
+                filter:
+                  type: string
+                  description: A filter in the language of jq.
+                input:
+                  type: string
+                  description: Example of JSON document. Without it, the filter is only checked.
+      responses:
+        '200':
+          description: The result, or what is wrong. Neither when the filter is right and there is no example.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  output:
+                    type: string
+                    description: JSON document that the filter gives.
+                  error:
+                    type: object
+                    required:
+                    - source
+                    - message
+                    properties:
+                      source:
+                        type: string
+                        enum: [filter, input, result]
+                        description: What to correct. With `result`, the filter does not give one JSON document.
+                      message:
+                        type: string
+                      line:
+                        type: integer
+                        description: Place of a mistake in the filter. It starts at 1, as `column`.
+                      column:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          description: This control plane does not have the program that runs the filters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/session:
     post:
       tags:
