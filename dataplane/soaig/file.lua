@@ -34,4 +34,25 @@ function _M.read(name)
   return content, err
 end
 
+-- The formats that change with each version, such as the ones of databases, write
+-- their date at the end.
+local SIGNATURE_BYTES = 4096
+
+--- Size and last bytes of a large file, to notice a change without reading it all.
+-- Returns nil and a message when it cannot be read.
+function _M.signature(name)
+  local file, err = io.open(name, "rb")
+  if not file then
+    return nil, err
+  end
+  local size, last
+  size, err = file:seek("end")
+  if size then
+    file:seek("set", math.max(0, size - SIGNATURE_BYTES))
+    last, err = file:read("*a")
+  end
+  file:close()
+  return last and size .. ":" .. last, err
+end
+
 return _M

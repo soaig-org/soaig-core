@@ -6,6 +6,7 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
+local countries = require "soaig.countries"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
@@ -125,6 +126,12 @@ end
 --- Address of the client connected to the gateway.
 function soaig.request.ip()
   return ngx.var.remote_addr
+end
+
+--- Country of this address, as two letters such as "FR". Returns nil when it is not
+-- known: a private address, for instance.
+function soaig.request.country()
+  return countries.of(ngx.var.binary_remote_addr)
 end
 
 --- Changes a header of the request sent to the upstream.

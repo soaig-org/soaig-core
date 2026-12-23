@@ -8,6 +8,7 @@ local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local counters = require "soaig.counters"
+local countries = require "soaig.countries"
 local dns = require "soaig.dns"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
@@ -31,8 +32,8 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "agent-guard", "ban", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth",
-  "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
+  "acl", "agent-guard", "ban", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
+  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
   "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
@@ -78,6 +79,7 @@ function _M.init()
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
+  countries.init(os.getenv("SOAIG_GEOIP_DATABASE"))
   node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end
 
@@ -94,6 +96,7 @@ function _M.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))
+  countries.init_worker(os.getenv("SOAIG_GEOIP_DATABASE"))
 end
 
 --- Configuration of a step for this request: the one of its consumer, if any.

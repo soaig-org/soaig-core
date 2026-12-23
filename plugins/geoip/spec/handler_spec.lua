@@ -1,0 +1,55 @@
+local soaig = require "soaig"
+local plugin = require "plugins.geoip.handler"
+
+describe("geoip", function()
+  local country
+  local find = soaig.request.country
+
+  before_each(function()
+    soaig.request.country = function() return country end
+  end)
+  after_each(function()
+    soaig.request.country = find
+    helpers.reset()
+  end)
+
+  local function call(config, from, headers)
+    country = from
+    local request = helpers.context({ headers = headers })
+    plugin.access(plugin.prepare(config))
+    return request
+  end
+
+  it("allows listed countries only", function()
+    local config = { allow = { "FR", "BE" } }
+    assert.is_nil(call(config, "FR").exited)
+    assert.is_nil(call(config, "BE").exited)
+    assert.equal(403, call(config, "US").exited)
+    assert.equal(403, call(config, nil).exited)
+  end)
+
+  it("refuses denied countries first", function()
+    local config = { allow = { "FR", "BE" }, deny = { "BE" } }
+    assert.is_nil(call(config, "FR").exited)
+    assert.equal(403, call(config, "BE").exited)
+    assert.is_nil(call({ deny = { "BE" } }, "US").exited)
+    assert.is_nil(call({ deny = { "BE" } }, nil).exited)
+  end)
+
+  it("names XX the addresses without a known country", function()
+    assert.is_nil(call({ allow = { "FR", "XX" } }, nil).exited)
+    assert.equal(403, call({ deny = { "XX" } }, nil).exited)
+  end)
+
+  it("tells the country to the service, whatever the client says", function()
+    local config = { header = "X-Country-Code" }
+    assert.equal("FR", call(config, "FR", { ["x-country-code"] = "US" }).request_headers["x-country-code"])
+    assert.equal("XX", call(config, nil).request_headers["X-Country-Code"])
+    assert.same({}, call({}, "FR").request_headers)
+  end)
+
+  it("tells the country to the plugins that write logs, refused or not", function()
+    assert.equal("FR", call({}, "FR").ctx.soaig.annotations.country)
+    assert.equal("US", call({ deny = { "US" } }, "US").ctx.soaig.annotations.country)
+  end)
+end)
