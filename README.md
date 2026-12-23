@@ -247,7 +247,7 @@ Gateway:
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
 | `SOAIG_SECRETS_DIR` | | Keys that plugins present to other services: `<workspace>/<name>`. Changes are applied within 10 seconds |
-| `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` is believed |
+| `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. They must replace the `X-Forwarded-Proto` of the client |
 | `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |

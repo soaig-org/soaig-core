@@ -87,9 +87,22 @@ http {
         ""      $realip_remote_addr;
     }
 
+    # The scheme that the client used. A load balancer that ends TLS announces it, and
+    # nobody else is believed: neither another address, nor a list, to which a client
+    # may have added its own value. Some proxies announce WebSocket as ws or wss.
+    geo $realip_remote_addr $soaig_trusted_proxy {
+        default 0;
+        include /tmp/soaig/trusted-proxies.conf;
+    }
+    map $soaig_trusted_proxy$http_x_forwarded_proto $soaig_client_scheme {
+        default             $scheme;
+        "~*^1(http|ws)$"    http;
+        "~*^1(https|wss)$"  https;
+    }
+
     # The port that the client called, which a container or a load balancer often maps
     # to another one. A Host header without a port means the default of its scheme.
-    map $scheme $soaig_default_port { default 80; https 443; }
+    map $soaig_client_scheme $soaig_default_port { default 80; https 443; }
     map $http_host $soaig_forwarded_port {
         default               $soaig_default_port;
         "~:(?<port>[0-9]+)$"  $port;
@@ -159,7 +172,7 @@ http {
             proxy_set_header Upgrade $soaig_upgrade;
             proxy_set_header X-Real-IP $soaig_sent_address;
             proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Proto $soaig_client_scheme;
             proxy_set_header X-Forwarded-Host $http_host;
             proxy_set_header X-Forwarded-Port $soaig_forwarded_port;
             # Always written by the gateway: a client cannot forge its identity.
@@ -197,7 +210,7 @@ http {
             grpc_set_header Host $soaig_upstream_host;
             grpc_set_header X-Real-IP $soaig_sent_address;
             grpc_set_header X-Forwarded-For $soaig_sent_forwarded_for;
-            grpc_set_header X-Forwarded-Proto $scheme;
+            grpc_set_header X-Forwarded-Proto $soaig_client_scheme;
             grpc_set_header X-Forwarded-Host $http_host;
             grpc_set_header X-Forwarded-Port $soaig_forwarded_port;
             grpc_set_header X-Consumer-ID $soaig_sent_consumer_id;

@@ -147,6 +147,8 @@ test_stack() {
   start gateway control-plane postgres valkey echo
   example
   compose run --rm test-integration
+  # shellcheck source=tests/proxies.sh
+  . tests/proxies.sh
   # shellcheck source=tests/resilience.sh
   . tests/resilience.sh
   # shellcheck source=tests/clusters.sh
