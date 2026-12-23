@@ -103,7 +103,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
 | `clusters` | Only in the snapshot of the gateways without cluster |
 
-The agent accepts 256 MiB at most. In the other direction, the control plane reads messages of 4 MiB, and the agent does not send a status over 2 MiB.
+The agent accepts 256 MiB at most. In the other direction, the control plane reads messages of 4 MiB, and the agent does not send a status over 3 MiB.
 
 The status is a JSON document too. The field `status` of `DataPlane` in [`openapi.yaml`](../api/openapi.yaml) describes it.
 
