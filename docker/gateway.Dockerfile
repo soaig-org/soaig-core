@@ -12,6 +12,15 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-agent ./cmd/soaig-waf ./cmd/soaigctl
 
+RUN waf/rust/rules.sh /rules
+
+# Prototype of the engine of the plugin waf, off unless SOAIG_WAF_ENGINE=rust.
+FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS waf
+RUN apk add --no-cache build-base
+WORKDIR /src
+COPY waf/rust ./
+RUN cargo build --release --locked
+
 # HTTP client of the gateway, v0.18.0.
 FROM scratch AS http-client
 ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa099cd6de38fbef /
@@ -24,6 +33,8 @@ RUN addgroup -g 65532 soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
 COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=build /out/ /usr/local/bin/
+COPY --from=waf /src/target/release/soaig-waf-rust /usr/local/bin/
+COPY --from=build /rules /opt/soaig/waf-rules
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
 COPY dataplane /opt/soaig/dataplane
 COPY plugins /opt/soaig/plugins

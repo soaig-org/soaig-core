@@ -5,7 +5,7 @@
 #
 # The gateway, the upstream and the load generator have CPUs of their own. The rounds
 # alternate with and without the plugin, and the median is kept. One connection gives
-# the latency, CONNECTIONS of them the throughput.
+# the latency, CONNECTIONS of them the throughput. WAF_ENGINE=rust measures the prototype.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -40,7 +40,7 @@ docker network create "$network" > /dev/null
 docker run -d --name "$network-upstream" --network "$network" --network-alias upstream --cpuset-cpus "$upstream_cpus" \
   -v "$PWD/bench/upstream.conf:/upstream.conf:ro" "$nginx_image" openresty -c /upstream.conf -g 'daemon off;' > /dev/null
 docker run -d --name "$network-gateway" --network "$network" --network-alias gateway --cpuset-cpus "$gateway_cpus" \
-  -e SOAIG_CONFIG=/config.yaml -e SOAIG_WORKERS="$workers" -e SOAIG_ACCESS_LOG=off \
+  -e SOAIG_CONFIG=/config.yaml -e SOAIG_WORKERS="$workers" -e SOAIG_ACCESS_LOG=off -e SOAIG_WAF_ENGINE="${WAF_ENGINE:-go}" \
   -v "$work/config.yaml:/config.yaml:ro" "$soaig_image" > /dev/null
 
 load() { # SECONDS CONNECTIONS ROUTE OBJECTS
