@@ -1,16 +1,19 @@
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local saturation = require "soaig.saturation"
 local status = require "soaig.status"
 
 describe("status", function()
-  local real_current, real_reload
+  local real_current, real_reload, real_report, load
 
   before_each(function()
-    real_current, real_reload = config.current, config.reload
-    status.init()
+    real_current, real_reload, real_report = config.current, config.reload, saturation.report
+    load = { { id = 0, cpu = 0.5, event_loop_lag = 0.001, event_loop_lag_max = 0.02, saturated = false } }
+    saturation.report = function() return load end
+    status.init("100")
   end)
   after_each(function()
-    config.current, config.reload = real_current, real_reload
+    config.current, config.reload, saturation.report = real_current, real_reload, real_report
     helpers.reset()
   end)
 
@@ -45,6 +48,21 @@ describe("status", function()
     assert.is_number(document.started_at)
   end)
 
+  it("is saturated with a full worker, or with many connections", function()
+    config.current = function() end
+    local function describe_node(connections)
+      local _, document = answer("status", { var = { connections_active = connections } })
+      return document
+    end
+    local document = describe_node("99")
+    assert.same(load, document.worker_load)
+    assert.equal(200, document.connections_limit)
+    assert.is_false(document.saturated)
+    assert.is_true(describe_node("100").saturated)
+    load[1].saturated = true
+    assert.is_true(describe_node("1").saturated)
+  end)
+
   it("names the consumers to the agent only", function()
     config.current = function() end
     local _, public = answer("status")
@@ -63,6 +81,11 @@ describe("status", function()
     assert.matches("soaig_node_snapshot_version 7\n", text)
     assert.matches('soaig_target_healthy{upstream="u",target="a:80"} 1\n', text)
     assert.matches('soaig_target_healthy{upstream="u",target="b:80"} 0\n', text)
+    assert.matches("soaig_node_connections_limit 200\n", text)
+    assert.matches('soaig_worker_cpu_ratio{worker="0"} 0.500000\n', text)
+    assert.matches('soaig_worker_event_loop_lag_seconds{worker="0"} 0.001000\n', text)
+    assert.matches('soaig_worker_event_loop_lag_max_seconds{worker="0"} 0.020000\n', text)
+    assert.matches('soaig_worker_saturated{worker="0"} 0\n', text)
   end)
 
   it("reloads", function()

@@ -12,6 +12,7 @@ local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
+local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
@@ -73,7 +74,7 @@ function _M.init()
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
-  node_status.init()
+  node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end
 
 function _M.init_worker()
@@ -82,6 +83,7 @@ function _M.init_worker()
   metrics.init_worker()
   activity.init_worker()
   findings.init_worker()
+  saturation.init_worker()
   counters.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))

@@ -22,4 +22,5 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0016](0016-waf.md) | Inspect requests in a process of its own, with the rules of OWASP |
 | [0017](0017-metrics-of-the-control-plane.md) | Give the metrics of the control plane to those who sign in |
 | [0018](0018-grpc.md) | Relay gRPC calls as streams, with the errors of gRPC |
+| [0019](0019-saturation.md) | Let each worker measure how full it is |
 | [0020](0020-findings.md) | Show what the plugins found suspicious, over one day |

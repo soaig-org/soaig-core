@@ -201,6 +201,65 @@
           "legendFormat": "{{instance}}"
         }
       ]
+    },
+    {
+      "id": 7,
+      "title": "CPU of each worker, last minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "soaig_worker_cpu_ratio",
+          "legendFormat": "{{instance}} {{worker}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Lag of each worker, average of the last minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "soaig_worker_event_loop_lag_seconds",
+          "legendFormat": "{{instance}} {{worker}}"
+        }
+      ]
     }
   ]
 }
