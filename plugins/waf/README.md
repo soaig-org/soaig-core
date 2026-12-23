@@ -51,7 +51,8 @@ A rule adds its `score` when its `pattern` is in the `field`. The request is an 
 | Field | What it holds |
 | --- | --- |
 | `ARGS` | Every parameter of the URL and of the body. `ARGS:comment` is one of them, and the ones of a JSON body start with `json.` |
-| `REQUEST_FILENAME` | The path, decoded: `%20` is a space |
+| `REQUEST_FILENAME` | The path that the gateway used to choose the route, decoded: `%20` is a space |
+| `REQUEST_URI_RAW` | The path and the query, as the client wrote them |
 | `QUERY_STRING` | What follows the `?`, as the client wrote it |
 | `REQUEST_HEADERS`, `REQUEST_COOKIES` | Every header or cookie, or one of them with `:name` |
 | `XML` | The texts and the attributes of an XML body |

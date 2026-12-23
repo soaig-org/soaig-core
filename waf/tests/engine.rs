@@ -16,6 +16,7 @@ fn request(method: &str, target: &str, kind: &str, body: &str) -> Request {
     Request {
         method: method.into(),
         target: target.into(),
+        path: target.split('?').next().unwrap().into(),
         protocol: "HTTP/1.1".into(),
         headers: headers.into_iter().map(|(name, value)| (name.into(), value.into())).collect(),
         body: body.into(),
@@ -164,6 +165,25 @@ fn applies_the_rules_of_the_administrator() {
         }
         assert!(verdict.status == 403 && verdict.score == 5 && verdict.rules.len() == 1, "{field}: {verdict:?}");
         assert!(verdict.rules[0].name == "mine" && verdict.rules[0].fields == fields, "{field}: {verdict:?}");
+    }
+}
+
+/// The gateway simplifies the path before it chooses the route.
+#[test]
+fn reads_the_path_that_chose_the_route() {
+    let mut order = request("GET", "/orders/../legacy//a%20b?c=1", "", "");
+    order.path = "/legacy/a%20b".into();
+    for (field, pattern, found) in [
+        ("REQUEST_FILENAME", "^/legacy/a b$", true),
+        ("REQUEST_BASENAME", "^a b$", true),
+        ("REQUEST_URI", "^/legacy/a b[?]c=1$", true),
+        ("REQUEST_FILENAME", "orders", false),
+        ("REQUEST_URI_RAW", "^/orders/[.][.]/legacy//a%20b[?]c=1$", true),
+        ("REQUEST_LINE", "^GET /orders/[.][.]/legacy//", true),
+        ("ARGS:c", "^1$", true),
+    ] {
+        let verdict = inspect(&order, &with_rules(vec![rule("mine", field, pattern, 1)]));
+        assert_eq!(verdict.rules.iter().any(|rule| rule.name == "mine"), found, "{field} {pattern}: {verdict:?}");
     }
 }
 
