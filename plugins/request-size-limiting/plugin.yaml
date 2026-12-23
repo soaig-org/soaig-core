@@ -1,5 +1,6 @@
 name: request-size-limiting
 version: 0.1.0
+author: Soaig
 summary: Refuses requests whose body is too large.
 category: traffic
 priority: 940

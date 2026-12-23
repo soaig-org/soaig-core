@@ -1,5 +1,6 @@
 name: waf
 version: 0.1.0
+author: Soaig
 summary: Detects and blocks attacks in the requests, with the rules of OWASP.
 category: security
 priority: 870

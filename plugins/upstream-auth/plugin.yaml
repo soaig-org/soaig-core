@@ -1,5 +1,6 @@
 name: upstream-auth
 version: 0.1.0
+author: Soaig
 summary: Calls a service with an account that stays in the gateway, by API token, password or OAuth 2.0.
 category: authentication
 priority: 740

@@ -1,5 +1,6 @@
 name: agent-guard
 version: 0.1.0
+author: Soaig
 summary: Stops an AI agent that loops, or whose session is too long.
 category: AI
 priority: 770

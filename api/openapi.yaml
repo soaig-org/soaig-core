@@ -3127,6 +3127,10 @@ components:
           type: string
         version:
           type: string
+          description: Version of the plugin, not of Soaig.
+        author:
+          type: string
+          description: Who maintains the plugin. Absent when its manifest does not tell.
         summary:
           type: string
         category:

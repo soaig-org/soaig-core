@@ -1,5 +1,6 @@
 name: opentelemetry
 version: 0.1.0
+author: Soaig
 summary: Sends traces to an OpenTelemetry collector.
 category: observability
 priority: 2100

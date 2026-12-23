@@ -1,5 +1,6 @@
 name: acl
 version: 0.1.0
+author: Soaig
 summary: Allows or denies consumers according to their groups.
 category: authorization
 priority: 950
