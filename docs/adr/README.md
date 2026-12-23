@@ -25,3 +25,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0019](0019-saturation.md) | Let each worker measure how full it is |
 | [0020](0020-findings.md) | Show what the plugins found suspicious, over one day |
 | [0021](0021-hosts-by-workspace.md) | Reserve hosts for the workspaces that list them |
+| [0022](0022-waf-engine-in-rust.md) | Run the rules of OWASP with an engine in Rust |
