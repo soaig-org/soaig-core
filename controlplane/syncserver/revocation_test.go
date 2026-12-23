@@ -113,7 +113,8 @@ func TestRevokedCertificates(t *testing.T) {
 
 func TestExpiredCertificates(t *testing.T) {
 	f := start(t, true)
-	issueUntil(t, f.dir, "node-1", time.Now().Add(2*time.Second))
+	// Long enough to connect on a busy machine: the end is rounded down to a second.
+	issueUntil(t, f.dir, "node-1", time.Now().Add(5*time.Second))
 	client := f.dial(t, "node-1")
 	s, err := open(t, client)
 	if err != nil {

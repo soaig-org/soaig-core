@@ -33,7 +33,7 @@
         "maxLength": 253,
         "pattern": "^(\\*\\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
       },
-      "description": "Exact hosts, or *.example.com."
+      "description": "Exact hosts, or *.example.com. Without any, the hosts of the workspace."
     },
     "paths": {
       "type": "array",
