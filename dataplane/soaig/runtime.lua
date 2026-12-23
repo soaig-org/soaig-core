@@ -30,7 +30,7 @@ local _M = {}
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth",
   "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
-  "request-transformer", "response-transformer", "token-budget", "waf",
+  "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
 local ERRORS = {

@@ -97,7 +97,7 @@ fi
 # Inspects the requests of the plugin waf. It only computes: under load, the gateway
 # comes first.
 (while true; do
-  nice -n 5 soaig-waf "$run/waf.sock" || true
+  nice -n 5 soaig-waf "$run/waf.sock" "$root/waf-rules" || true
   sleep 1
 done) &
 

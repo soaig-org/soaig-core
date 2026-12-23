@@ -44,6 +44,8 @@ func (c *callee) UnaryCall(ctx context.Context, r *grpc_testing.SimpleRequest) (
 		Hostname: strings.Join(received.Get(":authority"), ","),
 		Username: strings.Join(received.Get("x-consumer-name"), ","),
 		ServerId: strings.Join(received.Get("x-forwarded-port"), ","),
+		// The credentials that the service received.
+		OauthScope: strings.Join(received.Get("authorization"), ","),
 	}, nil
 }
 

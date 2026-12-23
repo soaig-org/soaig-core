@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/upstream-auth.json",
+  "title": "upstream-auth",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["secret"],
+  "properties": {
+    "secret": {
+      "description": "Name of the file that holds the API token, the password of `username` or the client secret of `oauth2`, in the folder of the workspace in SOAIG_SECRETS_DIR.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+    },
+    "header": {
+      "description": "Header that carries the credentials.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$",
+      "not": {
+        "pattern": "^(?i:host|connection|content-length|transfer-encoding|upgrade|x-real-ip|x-forwarded-.*|x-consumer-.*)$"
+      },
+      "default": "Authorization"
+    },
+    "scheme": {
+      "description": "Word before the token in the header, such as `Token`. By default `Bearer` in the header Authorization, and nothing in another one. `none` for the token alone.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$"
+    },
+    "query": {
+      "description": "Query parameter that carries the token, in place of the header. Prefer the header: addresses end up in logs.",
+      "type": "string",
+      "minLength": 1
+    },
+    "username": {
+      "description": "Name of the account, for a service that asks for a name and a password (HTTP Basic).",
+      "type": "string",
+      "pattern": "^[^:\\x00-\\x1F\\x7F]+$"
+    },
+    "oauth2": {
+      "description": "Obtain an access token with the grant `client_credentials`, and renew it before it expires.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token_url", "client_id"],
+      "properties": {
+        "token_url": {
+          "description": "Address that gives the tokens.",
+          "type": "string",
+          "pattern": "^https?://[^/\\s]+(/\\S*)?$"
+        },
+        "client_id": {
+          "description": "Identifier of the application, given by the service.",
+          "type": "string",
+          "minLength": 1
+        },
+        "client_authentication": {
+          "description": "Where the token address expects the identifier and the secret: `header` for HTTP Basic, `body` for the fields of the form.",
+          "enum": ["header", "body"],
+          "default": "header"
+        },
+        "scopes": {
+          "description": "Rights to ask for.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[!#-\\[\\]-~]+$" },
+          "default": []
+        },
+        "parameters": {
+          "description": "Other fields that the token address needs, such as `audience`.",
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        }
+      }
+    },
+    "hide_client": {
+      "description": "Do not tell the service the address of the client nor the name of the consumer. Turn it off for a service of your own.",
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "dependentSchemas": {
+    "username": { "properties": { "oauth2": false, "query": false, "scheme": false } },
+    "query": { "properties": { "scheme": false } }
+  }
+}

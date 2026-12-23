@@ -12,6 +12,7 @@ local metrics = require "soaig.metrics"
 local queue = require "soaig.queue"
 local random_bytes = require("resty.random").bytes
 local secrets = require "soaig.secrets"
+local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
 local uri = require "soaig.uri"
@@ -33,6 +34,8 @@ local soaig = {
   http = { request = http.request, post = http.post },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
+  -- Work done once for several requests, see soaig.shared.
+  shared = { run = shared.run },
   secrets = {},
   findings = {},
   budgets = {},
