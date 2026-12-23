@@ -68,6 +68,18 @@ function soaig.state(plugin)
   return state
 end
 
+--- Starts a process of the gateway that plugins share, such as "waf", when it does not
+-- run yet: it takes no memory until a configuration needs it. For `prepare`. The
+-- entrypoint of the gateway waits on a pipe, which is gone once the process has started.
+function soaig.start_engine(name)
+  -- Opened for reading too, so that it never waits for a reader.
+  local pipe = io.open("/tmp/soaig/" .. name .. ".start", "r+")
+  if pipe then
+    pipe:write("\n")
+    pipe:close()
+  end
+end
+
 -- request -------------------------------------------------------------------
 
 function soaig.request.method()
