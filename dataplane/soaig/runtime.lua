@@ -2,6 +2,7 @@
 local activity = require "soaig.activity"
 local balancer = require "soaig.balancer"
 local body = require "soaig.body"
+local budgets = require "soaig.budgets"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
@@ -82,6 +83,7 @@ function _M.init_worker()
   config.init_worker()
   metrics.init_worker()
   activity.init_worker()
+  budgets.init_worker()
   findings.init_worker()
   saturation.init_worker()
   counters.init_worker()

@@ -52,7 +52,8 @@ function _M.prepare(config)
 end
 
 --- "chat", "responses", "messages" or "embeddings" for a call that consumes
--- tokens, "free" for one that does not, "models" for their list, or nil.
+-- tokens, "free" for one that does not, "models" for their list, "budget" for what
+-- token-budget answers, or nil.
 local function endpoint(conf)
   local path, method = soaig.request.path(), soaig.request.method()
   if path:find("%", 1, true) then
@@ -61,6 +62,9 @@ local function endpoint(conf)
   end
   if method == "POST" then
     return conf.endpoints[path:match("(/[^/]+/[^/]+)$")] or conf.endpoints[path:match("(/[^/]+)$")]
+  end
+  if method == "GET" and path:find("/token%-budget$") then
+    return "budget"
   end
   return method == "GET" and (path:find("/models$") or path:find("/models/[^/]+$")) and "models" or nil
 end
@@ -192,7 +196,12 @@ function _M.access(conf)
     soaig.log.error("llm-proxy: no secret named ", conf.secret, " in SOAIG_SECRETS_DIR for this workspace")
     return soaig.llm.refuse(503, "provider_key_missing", "The gateway has no key for this provider.")
   end
-  local call = operation == "models" and {} or open_call(conf, operation)
+  local call
+  if operation == "models" or operation == "budget" then
+    call = { asks_budget = operation == "budget" }
+  else
+    call = open_call(conf, operation)
+  end
   if not call then
     return
   end

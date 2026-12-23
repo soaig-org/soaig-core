@@ -1,5 +1,6 @@
 --- Local endpoints: health, node status, metrics and the reload command.
 local activity = require "soaig.activity"
+local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local findings = require "soaig.findings"
@@ -102,6 +103,7 @@ function _M.report()
   status.activity = activity.report(snapshot)
   -- There, a control plane that does not know them yet keeps them private too.
   status.activity.findings = findings.report(snapshot)
+  status.activity.budgets = budgets.report(snapshot)
   return reply(200, status)
 end
 
