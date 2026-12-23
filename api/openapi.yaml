@@ -2704,11 +2704,51 @@ components:
           description: Why the last configuration was refused.
         status:
           type: object
-          description: 'Last report: workers, connections, requests by status class, shared memory, plugins.'
+          description: 'Last report: workers, connections, requests by status class, shared memory, plugins. The gateway
+            decides of its content: an older one sends less.'
+          properties:
+            saturated:
+              type: boolean
+              description: A worker is saturated, or clients hold half of `connections_limit` or more.
+            connections_active:
+              type: integer
+              description: Connections opened by clients.
+            connections_limit:
+              type: integer
+              description: Connections that the workers can hold. A request on its way to a service takes a second one.
+            worker_load:
+              type: array
+              description: Load of each worker over the last minute. One that has just started is missing.
+              items:
+                $ref: '#/components/schemas/WorkerLoad'
         first_seen_at:
           $ref: '#/components/schemas/Time'
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    WorkerLoad:
+      type: object
+      required:
+      - id
+      - cpu
+      - event_loop_lag
+      - event_loop_lag_max
+      - saturated
+      properties:
+        id:
+          type: integer
+        cpu:
+          type: number
+          description: Share of one CPU that the worker used. It cannot use more than one.
+        event_loop_lag:
+          type: number
+          description: Seconds that an event waited for the worker, on average.
+        event_loop_lag_max:
+          type: number
+          description: Longest wait, in seconds.
+        saturated:
+          type: boolean
+          description: Over a whole minute, the worker used 90% of a CPU or made events wait for 10 ms on average. Or it is
+            stuck for more than 10 seconds.
     OpenAPIDocument:
       type: object
       required:

@@ -17,6 +17,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
+Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
+
 The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside nginx, which runs the rules of OWASP.
 
 ### A change of configuration

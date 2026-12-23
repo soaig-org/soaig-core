@@ -5,11 +5,16 @@ local config = require "soaig.config"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
+local saturation = require "soaig.saturation"
 local soaig = require "soaig"
 
 local _M = {}
 
-local started_at
+-- A request on its way to a service takes a second connection: with half of them
+-- open by clients, none may be left.
+local MANY_CONNECTIONS = 0.5
+
+local started_at, worker_connections
 
 local function reply(status, body)
   ngx.status = status
@@ -19,8 +24,9 @@ local function reply(status, body)
 end
 
 --- Runs in the master process, so that every worker gives the same answer.
-function _M.init()
+function _M.init(connections)
   started_at = ngx.time()
+  worker_connections = tonumber(connections)
 end
 
 function _M.health()
@@ -54,14 +60,29 @@ local function dictionary_usage()
   return usage
 end
 
+local function is_saturated(workers, connections, limit)
+  for _, worker in ipairs(workers) do
+    if worker.saturated then
+      return true
+    end
+  end
+  return connections >= limit * MANY_CONNECTIONS
+end
+
 function _M.collect()
   local snapshot = config.current()
+  local connections = tonumber(ngx.var.connections_active) or 0
+  local limit = ngx.worker.count() * worker_connections
+  local load = saturation.report()
   return {
     version = soaig.version,
     started_at = started_at,
     snapshot = { version = config.applied_version(), last_error = config.last_error() },
     workers = ngx.worker.count(),
-    connections_active = tonumber(ngx.var.connections_active) or 0,
+    worker_load = load,
+    connections_active = connections,
+    connections_limit = limit,
+    saturated = is_saturated(load, connections, limit),
     requests = requests_by_class(),
     shared_memory = dictionary_usage(),
     plugins = plugins.versions(),
@@ -80,6 +101,31 @@ function _M.report()
   return reply(200, status)
 end
 
+--- One gauge for each figure of the workers.
+local function worker_gauges(load)
+  local gauges = {
+    { name = "soaig_worker_cpu_ratio", field = "cpu",
+      help = "Share of one CPU that the worker used over the last minute." },
+    { name = "soaig_worker_event_loop_lag_seconds", field = "event_loop_lag",
+      help = "Average time that an event waited for the worker over the last minute." },
+    { name = "soaig_worker_event_loop_lag_max_seconds", field = "event_loop_lag_max",
+      help = "Longest time that an event waited for the worker over the last minute." },
+    { name = "soaig_worker_saturated", field = "saturated",
+      help = "1 when the worker was full over the last minute, or when it is stuck." },
+  }
+  for _, gauge in ipairs(gauges) do
+    gauge.samples = {}
+    for i, worker in ipairs(load) do
+      local value = worker[gauge.field]
+      if gauge.field == "saturated" then
+        value = value and 1 or 0
+      end
+      gauge.samples[i] = { labels = metrics.labels({ { "worker", worker.id } }), value = value }
+    end
+  end
+  return gauges
+end
+
 function _M.metrics()
   local status = _M.collect()
   local targets = {}
@@ -89,12 +135,18 @@ function _M.metrics()
       value = target.healthy and 1 or 0,
     }
   end
-  ngx.header["Content-Type"] = "text/plain; version=0.0.4; charset=utf-8"
-  ngx.print(metrics.render({
+  local gauges = {
     { name = "soaig_node_connections_active", help = "Open client connections.", value = status.connections_active },
+    { name = "soaig_node_connections_limit", help = "Connections that the workers can hold, services included.",
+      value = status.connections_limit },
     { name = "soaig_node_snapshot_version", help = "Version of the applied snapshot.", value = status.snapshot.version },
     { name = "soaig_target_healthy", help = "Result of the health checks: 1 healthy, 0 unhealthy.", samples = targets },
-  }))
+  }
+  for _, gauge in ipairs(worker_gauges(status.worker_load)) do
+    gauges[#gauges + 1] = gauge
+  end
+  ngx.header["Content-Type"] = "text/plain; version=0.0.4; charset=utf-8"
+  ngx.print(metrics.render(gauges))
 end
 
 --- Applies the snapshot file. Only reachable on the local control socket.
