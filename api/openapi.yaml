@@ -238,6 +238,72 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/status-page:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Operations
+      operationId: getStatusPage
+      summary: Read what the public status page of a workspace shows
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Operations
+      operationId: putStatusPage
+      summary: Publish the state of services
+      description: Anybody who has the link reads the page, without signing in. A page that exists keeps its link. To
+        change the link, delete the page first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusPageDocument'
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Operations
+      operationId: deleteStatusPage
+      summary: Close the public status page of a workspace
+      description: Its link never works again.
+      responses:
+        '204':
+          description: Closed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/workspaces/{workspace}/config:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -2889,6 +2955,7 @@ components:
           - group
           - ban
           - alerts
+          - status_page
         name:
           type: string
         before:
@@ -3418,6 +3485,65 @@ components:
           $ref: '#/components/schemas/Time'
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    PublicService:
+      type: object
+      additionalProperties: false
+      required:
+      - service
+      - name
+      properties:
+        service:
+          $ref: '#/components/schemas/Name'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Name that the public reads.
+    StatusPageDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      - services
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        time_zone:
+          type: string
+          default: UTC
+          example: Europe/Paris
+        services:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PublicService'
+    StatusPage:
+      type: object
+      additionalProperties: false
+      required:
+      - enabled
+      - path
+      - title
+      - time_zone
+      - services
+      properties:
+        enabled:
+          type: boolean
+          description: False when nothing looks for problems. The link then answers 404. See `SOAIG_MONITORING`.
+        path:
+          type: string
+          description: Address of the page on this server. Who has it reads the page.
+        title:
+          type: string
+        time_zone:
+          type: string
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicService'
     AlertsDocument:
       type: object
       additionalProperties: false

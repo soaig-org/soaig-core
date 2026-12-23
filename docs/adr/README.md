@@ -47,3 +47,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0041](0041-alerts-by-email.md) | Send the problems by email, from the control plane |
 | [0042](0042-data-mapper.md) | Change JSON with filters of jq, in processes that can be lost |
 | [0043](0043-floods.md) | Limit the requests in progress by address, and ban the ones that insist |
+| [0044](0044-status-pages.md) | Publish a status page by workspace, on the port of the Admin API |

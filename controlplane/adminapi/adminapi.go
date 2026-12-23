@@ -14,6 +14,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
+	"github.com/soaig-org/soaig-core/controlplane/status"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
@@ -80,6 +81,11 @@ type Store interface {
 
 	Alerts(ctx context.Context, workspace string) (store.Alerts, error)
 	PutAlerts(ctx context.Context, wanted store.Alerts, welcome *store.Email) error
+
+	status.Store
+	StatusPage(ctx context.Context, workspace string) (store.StatusPage, error)
+	PutStatusPage(context.Context, store.StatusPage) (store.StatusPage, error)
+	DeleteStatusPage(ctx context.Context, workspace string) error
 }
 
 // Options configures the API.
@@ -127,7 +133,7 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
-	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes(), s.alertRoutes())
+	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
 }
 
 func (s *server) accountRoutes() []route {
@@ -226,6 +232,9 @@ func New(options Options) http.Handler {
 	if options.MCP {
 		api.Handle("POST "+mcpPath, s.handler(allow(user, s.agentServer().Serve)))
 		root.Handle(mcpPath, s.authenticate(api))
+	}
+	if options.Monitoring {
+		root.Handle("GET "+status.Path, status.New(options.Store, options.Now, options.Logger))
 	}
 	if options.Portal != nil {
 		root.Handle("GET "+portal.Path, options.Portal)
