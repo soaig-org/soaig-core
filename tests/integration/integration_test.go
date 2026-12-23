@@ -803,7 +803,7 @@ routes:
   - {name: french, service: echo, hosts: [HOST], paths: [/french]}
 plugins:
   # The tests run on a private network: tests/proxies.sh tries real countries.
-  - {name: private, plugin: geoip, route: private, config: {allow: [XX], header: X-Country}}
+  - {name: private, plugin: geoip, route: private, config: {allow: [XX], header_name: X-Country}}
   - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
   - {name: closed, plugin: ip-restriction, route: closed, config: {allow: [192.0.2.0/24]}}
   - {name: small, plugin: request-size-limiting, route: small, config: {max_bytes: 100000}}
