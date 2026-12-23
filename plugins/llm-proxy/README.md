@@ -62,7 +62,7 @@ The tests run against a false provider that follows the documentation of OpenAI 
 
 ## When a provider fails
 
-`fallbacks` lists other providers, tried in order. Each one is a service of the workspace, which needs no route.
+`fallbacks` lists other providers, tried in order. Each one is a service of the workspace, which needs no route. A service that is turned off is skipped.
 
 ```yaml
 services:

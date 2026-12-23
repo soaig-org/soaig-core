@@ -218,6 +218,7 @@ services:
   - {name: strict, host: echo, port: 8080, path: /status/400}
   - {name: down, host: echo, port: 8080, path: /status/503}
   - {name: unknown, host: does-not-exist.invalid}
+  - {name: "off", host: echo, port: 8080, path: /status/400, enabled: false}
   - {name: works, host: echo, port: 8080, path: /llm/v1}
 routes:
   - {name: chain, service: overloaded, hosts: [HOST], paths: [/chain]}
@@ -233,7 +234,7 @@ plugins:
     config:
       format: openai
       fallbacks: [{service: refusing}, {service: closed}, {service: slow}, {service: works, models: {large-1: small-2}}]
-  - {name: unknown, plugin: llm-proxy, route: unknown, config: {format: anthropic, fallbacks: [{service: works}]}}
+  - {name: unknown, plugin: llm-proxy, route: unknown, config: {format: anthropic, fallbacks: [{service: "off"}, {service: works}]}}
   - {name: strict, plugin: llm-proxy, route: strict, config: {format: openai, fallbacks: [{service: works}]}}
   - {name: broken, plugin: llm-proxy, route: broken, config: {format: openai, fallbacks: [{service: down}]}}
   - {name: budget, plugin: token-budget, route: chain, config: {budgets: [{window: day, tokens: 100000}], expected_output: 0}}

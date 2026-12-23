@@ -23,6 +23,7 @@ describe("fallback", function()
     local ctx = request.ctx.soaig
     ctx.snapshot.service_names = { default = {
       second = { name = "second" }, third = { name = "third" }, calls = { name = "calls", grpc = true },
+      off = { name = "off", disabled = true },
     } }
     local list = {}
     for i, name in ipairs(names) do
@@ -65,6 +66,14 @@ describe("fallback", function()
     assert.equal(4, #ctx.replacements)
     assert.equal(3, #request.logs)
     assert.matches("service none cannot replace orders", request.logs[1].message)
+  end)
+
+  it("sends nothing to a service that is turned off", function()
+    local ctx, request = call({ "off", "second" })
+    fallback.advance(ctx, 503)
+    assert.equal("second", ctx.service.name)
+    assert.is_false(fallback.advance(ctx, 503))
+    assert.equal(1, #request.logs)
   end)
 
   it("removes what was meant for the previous service", function()

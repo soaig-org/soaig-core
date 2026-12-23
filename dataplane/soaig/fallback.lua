@@ -23,7 +23,10 @@ function _M.register(ctx, replacements)
     local service = services[replacement.service]
     -- The compiler refuses both, but another plugin may build the names itself.
     if service and not service.grpc and #list < MAX_REPLACEMENTS then
-      list[#list + 1] = { service = service, change = replacement.change }
+      -- The operator turned a disabled one off: it receives nothing.
+      if not service.disabled then
+        list[#list + 1] = { service = service, change = replacement.change }
+      end
     else
       ngx.log(ngx.ERR, "service ", replacement.service, " cannot replace ", ctx.service.name)
     end
