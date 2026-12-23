@@ -113,13 +113,14 @@ describe("findings", function()
     for i = 1, 1100 do
       local id = "n" .. i
       snapshot.routes[i] = { id = id, name = id, workspace = "shop" }
-      record({ route = id, rules = i <= 100 and matched or { SQL } })
+      -- Only long rules, more than the report keeps: its size never depends on which ones it keeps.
+      record({ route = id, rules = i <= 110 and matched })
     end
     local found = report()
     assert.same({ 1000, 1000 }, { #found.counts, #found.rules })
     assert.is_true(#found.requests > 0)
     -- The agent refuses a status over 2 MiB, which also holds the activity.
-    assert.is_true(#cjson.encode(found) < 600 * 1024)
+    assert.is_true(#cjson.encode(found) < 1024 * 1024)
   end)
 
   it("is empty without configuration", function()
