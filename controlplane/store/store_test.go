@@ -115,10 +115,10 @@ func TestInstancesStartTogether(t *testing.T) {
 
 func TestWorkspaces(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "team"); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "team", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateWorkspace(ctx, "team"); !errors.Is(err, store.ErrConflict) {
+	if _, err := s.CreateWorkspace(ctx, "team", nil); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
 	list, err := s.Workspaces(ctx)
@@ -334,10 +334,11 @@ func TestDataPlanes(t *testing.T) {
 	}
 }
 
-func TestActivities(t *testing.T) {
+func TestReports(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
-		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[]}}`)},
+		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}]}}`)},
+		{Name: "b", Status: json.RawMessage(`{"activity":{"services":[]}}`)},
 		{Name: "older-version", Status: json.RawMessage(`{"workers":4}`)},
 	} {
 		if err := s.SaveDataPlane(ctx, node); err != nil {
@@ -345,7 +346,15 @@ func TestActivities(t *testing.T) {
 		}
 	}
 	got, err := s.Activities(ctx)
-	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Report) != `{"services": []}` || got[0].LastSeenAt.IsZero() {
+	if err != nil || len(got) != 2 || got[0].Cluster != "shop" || string(got[0].Content) != `{"services": []}` || got[0].LastSeenAt.IsZero() {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got, err = s.Findings(ctx)
+	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `{"counts": []}` {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got, err = s.TokenBudgets(ctx)
+	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"used": 1}]` {
 		t.Errorf("%+v, %v", got, err)
 	}
 	nodes, err := s.DataPlanes(ctx)
@@ -383,7 +392,8 @@ func TestLostDatabase(t *testing.T) {
 		"Ping":            func() error { return s.Ping(ctx) },
 		"Workspaces":      func() error { _, err := s.Workspaces(ctx); return err },
 		"Workspace":       func() error { _, err := s.Workspace(ctx, "default"); return err },
-		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "x"); return err },
+		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "x", nil); return err },
+		"LimitWorkspace":  func() error { _, err := s.LimitWorkspace(ctx, "x", nil); return err },
 		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "x") },
 		"List":            func() error { _, err := s.List(ctx, "default", config.KindKey, "", 1); return err },
 		"Get":             func() error { _, err := s.Get(ctx, "default", config.KindKey, "x"); return err },
@@ -392,6 +402,8 @@ func TestLostDatabase(t *testing.T) {
 		"Listen":          func() error { return s.Listen(ctx, func() {}) },
 		"SaveDataPlane":   func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
 		"Activities":      func() error { _, err := s.Activities(ctx); return err },
+		"Findings":        func() error { _, err := s.Findings(ctx); return err },
+		"TokenBudgets":    func() error { _, err := s.TokenBudgets(ctx); return err },
 		"DataPlanes":      func() error { _, err := s.DataPlanes(ctx); return err },
 		"Users":           func() error { _, err := s.Users(ctx, "", 1); return err },
 		"User":            func() error { _, err := s.User(ctx, "x"); return err },

@@ -19,8 +19,9 @@ Usage:
   soaigctl apply [--dry-run] FILE           bring a workspace to the state of a file
   soaigctl tools SERVICE FILE               turn an OpenAPI document into MCP tools
   soaigctl key                              generate an API key and its hash
-  soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]... [--cluster NAME]...
-                                            issue the certificates of the sync channel
+  soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]... [--cluster NAME]... [--revoke NAME]...
+                                            issue the certificates of the sync channel,
+                                            or refuse the ones of a name
   soaigctl kubernetes-certs --name NAME --host NAME...
                                             the same in a cluster, run by the Helm chart
   soaigctl version

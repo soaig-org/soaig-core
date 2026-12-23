@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -38,6 +40,27 @@ func TestKubernetesCerts(t *testing.T) {
 	}
 	if first["signing.key"] != second["signing.key"] || trust["ca.crt"] != api.Data("configmaps/x-gateway-trust")["ca.crt"] {
 		t.Error("the authority was replaced")
+	}
+}
+
+// The administrator revokes with a copy of the authority, and puts it back.
+func TestKubernetesCertsPublishTheRevokedOnes(t *testing.T) {
+	dir := t.TempDir()
+	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "node").want(t, 0, "")
+	run(t, nil, "", "certs", "--dir", dir, "--revoke", "node").want(t, 0, "")
+	authority := map[string]any{}
+	for _, file := range []string{"ca.crt", "ca.key", "signing.key", "signing.pub", "crl.pem"} {
+		content, err := os.ReadFile(filepath.Join(dir, "authority", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		authority[file] = base64.StdEncoding.EncodeToString(content)
+	}
+	api := testkube.New(t)
+	api.Put("secrets/x-authority", authority)
+	certsInCluster(t, api).want(t, 0, "")
+	if got := api.Data("secrets/x-control-plane-tls"); got["crl.pem"] != authority["crl.pem"] {
+		t.Errorf("got %v", got["crl.pem"])
 	}
 }
 

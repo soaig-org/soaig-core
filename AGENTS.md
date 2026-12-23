@@ -12,7 +12,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `dataplane/nginx/` | nginx configuration |
 | `plugins/<name>/` | Official plugins: `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
-| `waf/` | `soaig-waf`, engine of the plugin `waf`: Coraza and the OWASP rules |
+| `waf/` | `soaig-waf`, engine of the plugin `waf`, in Rust: zentinel-modsec and the OWASP rules. `reference/` compares it with Coraza |
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
@@ -24,19 +24,20 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 ```bash
 ./start.sh                # run everything in Docker
 ./start.sh test           # every test
-./start.sh test lua       # or go, stack
+./start.sh test lua       # or go, waf, stack
 go test ./...             # Go without Docker, database tests are skipped
 golangci-lint run --build-tags=integration
 ```
 
 ## Rules of this repository
 
-- Coverage stays above 97% for Go and 99% for Lua. Never lower a threshold, disable a linter or skip a test to pass.
+- Coverage stays above 97% for Go and Rust, and 99% for Lua. Never lower a threshold, disable a linter or skip a test to pass.
 - A plugin only uses the SDK, `require "soaig"`, never the internal modules of the gateway.
 - On the path of a request, nothing blocks, and what can be prepared when the configuration is loaded is not computed again.
 - The gateway keeps serving when the control plane or the database is down.
 - The contract in `api/` changes in the same commit as the code.
 - A published database migration never changes: add a new one.
+- `docs/protocol.md` changes with the agent and with `controlplane/syncserver`.
 - Do not edit `internal/syncpb`, it is generated.
 
 ## Rules of every Soaig repository

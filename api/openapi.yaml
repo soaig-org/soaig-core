@@ -78,11 +78,14 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required:
               - name
               properties:
                 name:
                   $ref: '#/components/schemas/Name'
+                hosts:
+                  $ref: '#/components/schemas/WorkspaceHosts'
       responses:
         '201':
           description: The new workspace.
@@ -121,6 +124,45 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Workspaces
+      operationId: putWorkspace
+      summary: Limit the hosts of a workspace
+      description: Only an administrator may do this. Refused when a route already breaks the new limit, in this
+        workspace or in another one, with the list of these routes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - hosts
+              properties:
+                name:
+                  type: string
+                  description: Optional. It must be the one of the URL.
+                hosts:
+                  $ref: '#/components/schemas/WorkspaceHosts'
+      responses:
+        '200':
+          description: The workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
     delete:
       tags:
       - Workspaces
@@ -1162,6 +1204,85 @@ paths:
                       HTTP has no lasting connection to show instead.
                     items:
                       $ref: '#/components/schemas/ConsumerActivity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/findings:
+    get:
+      tags:
+      - Operations
+      operationId: getFindings
+      summary: Tell what the plugins found suspicious in the requests
+      description: Joins what the plugin `waf` of each gateway found in the last 24 hours, for the workspaces that the
+        caller may read. The gateways keep it in memory and report it every 10 seconds. A gateway that restarts forgets it,
+        and one that reported nothing for 30 seconds is left out.
+      responses:
+        '200':
+          description: The findings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - since
+                - counts
+                - rules
+                - requests
+                properties:
+                  since:
+                    description: Start of the oldest hour.
+                    $ref: '#/components/schemas/Time'
+                  counts:
+                    type: array
+                    description: Suspicious requests by route, hour and finding. The oldest hour comes first.
+                    items:
+                      $ref: '#/components/schemas/FindingCount'
+                  rules:
+                    type: array
+                    description: The rules that matched them. The ones that matched the most requests come first.
+                    items:
+                      $ref: '#/components/schemas/FindingRule'
+                  requests:
+                    type: array
+                    description: The last requests that matched a rule, 20 for each route at most. The latest comes first.
+                    items:
+                      $ref: '#/components/schemas/FindingRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/token-budgets:
+    get:
+      tags:
+      - Operations
+      operationId: listTokenBudgets
+      summary: Tell what the consumers used of their token budgets
+      description: Joins what the plugin `token-budget` of each gateway counts, for the workspaces that the caller may
+        read. A consumer that made no call in the current window is missing, and so are the clients without consumer.
+        Each gateway reports every 10 seconds, 2000 budgets at most, the closest to their limit first. One that reported
+        nothing for 30 seconds is left out.
+      parameters:
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      - name: consumer
+        in: query
+        description: Only the consumers with this name.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The budgets, by workspace, then by consumer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TokenBudget'
         '401':
           $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
@@ -2541,14 +2662,27 @@ components:
     Time:
       type: string
       format: date-time
+    WorkspaceHosts:
+      description: Exact hosts, or `*.example.com` for all those under it. Each route of the workspace must then name
+        its hosts, among these ones. The other workspaces cannot use them, unless they list them too. An empty
+        list allows no route. Null means no limit.
+      type:
+      - array
+      - 'null'
+      uniqueItems: true
+      items:
+        $ref: schemas/route.json#/properties/hosts/items
     Workspace:
       type: object
       required:
       - name
+      - hosts
       - created_at
       properties:
         name:
           $ref: '#/components/schemas/Name'
+        hosts:
+          $ref: '#/components/schemas/WorkspaceHosts'
         created_at:
           $ref: '#/components/schemas/Time'
     Declaration:
@@ -2704,11 +2838,51 @@ components:
           description: Why the last configuration was refused.
         status:
           type: object
-          description: 'Last report: workers, connections, requests by status class, shared memory, plugins.'
+          description: 'Last report: workers, connections, requests by status class, shared memory, plugins. The gateway
+            decides of its content: an older one sends less.'
+          properties:
+            saturated:
+              type: boolean
+              description: A worker is saturated, or clients hold half of `connections_limit` or more.
+            connections_active:
+              type: integer
+              description: Connections opened by clients.
+            connections_limit:
+              type: integer
+              description: Connections that the workers can hold. A request on its way to a service takes a second one.
+            worker_load:
+              type: array
+              description: Load of each worker over the last minute. One that has just started is missing.
+              items:
+                $ref: '#/components/schemas/WorkerLoad'
         first_seen_at:
           $ref: '#/components/schemas/Time'
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    WorkerLoad:
+      type: object
+      required:
+      - id
+      - cpu
+      - event_loop_lag
+      - event_loop_lag_max
+      - saturated
+      properties:
+        id:
+          type: integer
+        cpu:
+          type: number
+          description: Share of one CPU that the worker used. It cannot use more than one.
+        event_loop_lag:
+          type: number
+          description: Seconds that an event waited for the worker, on average.
+        event_loop_lag_max:
+          type: number
+          description: Longest wait, in seconds.
+        saturated:
+          type: boolean
+          description: Over a whole minute, the worker used 90% of a CPU or made events wait for 10 ms on average. Or it is
+            stuck for more than 10 seconds.
     OpenAPIDocument:
       type: object
       required:
@@ -2772,6 +2946,176 @@ components:
             type: string
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    TokenBudget:
+      type: object
+      required:
+      - workspace
+      - consumer
+      - plugin_id
+      - window
+      - limit
+      - used
+      - remaining
+      - resets_at
+      - shared
+      - last_used_at
+      properties:
+        workspace:
+          type: string
+        consumer:
+          type: string
+        plugin_id:
+          type: string
+          description: Identifier of the plugin that sets the budget.
+        window:
+          type: string
+          enum:
+          - day
+          - month
+        limit:
+          type: integer
+          description: Tokens that the consumer may use in this window.
+        used:
+          type: integer
+          description: Tokens used so far, with the weights of the plugin. It holds an estimate for the calls that run. It
+            can go past the limit, by the last call or when `shared` is false.
+        remaining:
+          type: integer
+        resets_at:
+          description: Start of the next window, when the count goes back to zero.
+          $ref: '#/components/schemas/Time'
+        shared:
+          type: boolean
+          description: Whether the gateways count together, through Redis. When false, `used` adds their counts, but each
+            gateway applies the limit alone and forgets its count when it restarts.
+        last_used_at:
+          $ref: '#/components/schemas/Time'
+    FindingName:
+      type: string
+      description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.
+        `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer.'
+      example: attack
+    FindingCount:
+      type: object
+      required:
+      - workspace
+      - route
+      - at
+      - finding
+      - refused
+      - requests
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        at:
+          description: Start of the hour.
+          $ref: '#/components/schemas/Time'
+        finding:
+          $ref: '#/components/schemas/FindingName'
+        refused:
+          type: boolean
+          description: Whether the clients were refused.
+        requests:
+          type: integer
+    FindingRule:
+      type: object
+      required:
+      - workspace
+      - route
+      - plugin_id
+      - requests
+      - last_seen_at
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        plugin_id:
+          type: string
+          description: Identifier of the plugin that found it, whose settings accept an exception.
+        id:
+          type: integer
+          description: Number of a rule of OWASP. Missing for a rule of the administrator.
+          example: 942100
+        name:
+          type: string
+          description: Name of a rule of the administrator.
+        message:
+          type: string
+        field:
+          type: string
+          description: One of the fields where it matched last.
+          example: ARGS:comment
+        requests:
+          type: integer
+        last_seen_at:
+          $ref: '#/components/schemas/Time'
+    FindingRequest:
+      type: object
+      required:
+      - workspace
+      - route
+      - plugin_id
+      - at
+      - request_id
+      - method
+      - path
+      - client
+      - finding
+      - refused
+      - score
+      - rules
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        plugin_id:
+          type: string
+          description: Identifier of the plugin that found it.
+        at:
+          $ref: '#/components/schemas/Time'
+        request_id:
+          type: string
+          description: The one of the logs.
+        method:
+          type: string
+        path:
+          type: string
+          description: Its first 200 characters, without the query.
+        client:
+          type: string
+          description: Address of the client.
+        consumer:
+          type: string
+          description: Missing when the client was not authenticated.
+        finding:
+          $ref: '#/components/schemas/FindingName'
+        refused:
+          type: boolean
+        score:
+          type: integer
+        rules:
+          type: array
+          description: The first 10 rules that matched.
+          items:
+            type: object
+            required:
+            - fields
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              message:
+                type: string
+              fields:
+                type: array
+                description: Names of the fields where it matched, never their values.
+                items:
+                  type: string
     PluginManifest:
       type: object
       required:

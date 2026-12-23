@@ -2,15 +2,18 @@
 local activity = require "soaig.activity"
 local balancer = require "soaig.balancer"
 local body = require "soaig.body"
+local budgets = require "soaig.budgets"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local counters = require "soaig.counters"
 local dns = require "soaig.dns"
+local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
+local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
@@ -27,7 +30,7 @@ local _M = {}
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth",
   "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
-  "request-transformer", "response-transformer", "token-budget", "waf",
+  "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -72,7 +75,7 @@ function _M.init()
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
-  node_status.init()
+  node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end
 
 function _M.init_worker()
@@ -80,6 +83,9 @@ function _M.init_worker()
   config.init_worker()
   metrics.init_worker()
   activity.init_worker()
+  budgets.init_worker()
+  findings.init_worker()
+  saturation.init_worker()
   counters.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))

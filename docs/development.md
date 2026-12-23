@@ -15,18 +15,24 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
+The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
+
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
-The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside nginx, which runs the rules of OWASP.
+Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
+
+The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal.
 
 ### A change of configuration
 
 1. [`controlplane/adminapi`](../controlplane/adminapi) receives it, and checks in [`access.go`](../controlplane/adminapi/access.go) that the caller may do it. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
 2. [`controlplane/store`](../controlplane/store) opens a transaction, applies the change and records its author in the audit log.
-3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction.
+3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction. So does a route on a host that its workspace may not serve, see [`hosts.go`](../internal/config/hosts.go).
 4. [`controlplane/syncserver`](../controlplane/syncserver) sends the signed snapshot to every gateway.
 5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
 6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.
+
+Steps 4 and 5 are a protocol of their own, described in [`protocol.md`](protocol.md).
 
 The admin portal is a client of the Admin API like any other. Its code is in [soaig-portal](https://github.com/soaig-org/soaig-portal). The image of the control plane builds it from the commit named in [`control-plane.Dockerfile`](../docker/control-plane.Dockerfile), and [`controlplane/portal`](../controlplane/portal) serves its files. To use a newer portal, change this commit.
 
@@ -51,10 +57,11 @@ A commit is checked for secrets, format and message, a push for everything that 
 | `go test ./...` | Go code, and the interface of the plugin `mcp` in Chrome. Tests that need PostgreSQL, or Chrome when it is absent, are skipped | Go |
 | `./start.sh test go` | Go code, with PostgreSQL and the coverage | Docker |
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
+| `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 
-A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua. CI refuses a coverage under 97% for Go and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
+A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
 
 ## Write
 

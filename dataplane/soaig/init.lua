@@ -1,8 +1,10 @@
 --- Plugin SDK. This module is the only API a plugin may use.
 -- Its functions follow semantic versioning: a breaking change bumps the major
 -- number of `soaig.version`.
+local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
+local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
@@ -10,6 +12,7 @@ local metrics = require "soaig.metrics"
 local queue = require "soaig.queue"
 local random_bytes = require("resty.random").bytes
 local secrets = require "soaig.secrets"
+local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
 local uri = require "soaig.uri"
@@ -31,7 +34,11 @@ local soaig = {
   http = { request = http.request, post = http.post },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
+  -- Work done once for several requests, see soaig.shared.
+  shared = { run = shared.run },
   secrets = {},
+  findings = {},
+  budgets = {},
   llm = {},
 }
 
@@ -453,11 +460,60 @@ function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
 end
 
+--- Shows something suspicious in the page Security of the portal, in the access phase.
+-- `conf` is the configuration that the plugin received. `found` holds:
+--   finding   short name, such as "attack"
+--   refused   whether the client is refused
+--   score     how serious it is
+--   rules     what matched, as a list of { id or name, message, fields }. A finding
+--             without rules is only counted. Never put there a value sent by the client.
+function soaig.findings.record(conf, found)
+  local ctx = context()
+  local consumer = ctx.consumer
+  findings.record({
+    route = ctx.route.id,
+    plugin = conf._id,
+    finding = found.finding,
+    refused = found.refused or false,
+    score = found.score,
+    rules = found.rules,
+    request = {
+      request_id = ngx.var.request_id,
+      method = ngx.req.get_method(),
+      path = printable(ctx.path),
+      client = ngx.var.remote_addr,
+      consumer = consumer and consumer.name,
+    },
+  })
+end
+
+--- Shows a budget of the current consumer in the Admin API, each time that it is used.
+-- `conf` is the configuration that the plugin received: its field `budgets` lists the
+-- windows and their tokens. `budget` holds:
+--   index      place of the budget in this list
+--   counter    name of the counter that holds what is used
+--   resets_at  end of the current window, in seconds since 1970
+-- Requests without consumer are left out.
+function soaig.budgets.track(conf, budget)
+  local consumer = context().consumer
+  if consumer then
+    budgets.track(budget.counter, {
+      plugin = conf._id,
+      consumer = consumer.id,
+      index = budget.index,
+      window = conf.budgets[budget.index].window,
+      resets_at = budget.resets_at,
+      last_used_at = ngx.time(),
+    })
+  end
+end
+
 -- models --------------------------------------------------------------------
 
 --- Tells the other plugins what the request asks a model. `call` holds:
 --   operation    "chat", "responses", "messages" or "embeddings", or nil when the
 --                request consumes no token
+--   asks_budget  true when the client only asks for the state of its token budget
 --   format       format of the provider, "openai" or "anthropic"
 --   model        name of the model, as the provider knows it
 --   request      document sent by the client, to be read only

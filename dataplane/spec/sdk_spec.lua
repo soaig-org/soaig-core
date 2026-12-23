@@ -1,4 +1,6 @@
+local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
+local findings = require "soaig.findings"
 local soaig = require "soaig"
 
 describe("soaig SDK", function()
@@ -304,6 +306,33 @@ describe("soaig SDK", function()
     helpers.context({ credentials = { jwt = { a = { consumer = "c1" } } } })
     assert.equal("c1", soaig.credentials.find("jwt", "a").consumer)
     assert.is_nil(soaig.credentials.find("none", "a"))
+  end)
+
+  it("describes a suspicious request to the portal", function()
+    local request = helpers.context({ path = "/caf\233", consumer = { name = "app" }, var = { request_id = "42" } })
+    local rules = { { id = 1, message = "SQL", fields = { "ARGS:a" } } }
+    soaig.findings.record({ _id = "p1" }, { finding = "attack", refused = true, score = 5, rules = rules })
+    findings.flush()
+    local found = findings.report({ routes = { request.ctx.soaig.route } }).requests[1]
+    assert.same({ "p1", "attack", true, 5, rules }, { found.plugin_id, found.finding, found.refused, found.score, found.rules })
+    assert.same({ "42", "GET", "/caf%E9", "192.0.2.1", "app" },
+      { found.request_id, found.method, found.path, found.client, found.consumer })
+  end)
+
+  it("describes the budget of a consumer to the Admin API", function()
+    local conf = { _id = "p1", budgets = { { window = "day", tokens = 100 } } }
+    local consumer = { id = "c1", name = "ann", workspace = "default" }
+    local snapshot = { consumers = { c1 = consumer }, plugins = { p1 = conf } }
+    local budget = { index = 1, counter = "k", resets_at = ngx.time() + 60 }
+    helpers.context()
+    soaig.budgets.track(conf, budget)
+    budgets.flush()
+    assert.same({}, budgets.report(snapshot))
+    helpers.context({ consumer = consumer })
+    soaig.budgets.track(conf, budget)
+    budgets.flush()
+    local found = budgets.report(snapshot)[1]
+    assert.same({ "ann", "p1", "day", 100, budget.resets_at }, { found.consumer, found.plugin_id, found.window, found.limit, found.resets_at })
   end)
 
   it("hashes", function()

@@ -32,6 +32,35 @@ The first plugin applies to each consumer, with a count of its own. The second o
 
 A call that has started is never cut. Responses carry `X-Token-Budget-Limit`, `X-Token-Budget-Remaining` and `X-Token-Budget-Reset`, for the budget that is the closest to its end. While a call runs, what remains is an estimate.
 
+## Follow the consumption
+
+An administrator reads the budgets of every consumer in the Admin API, for all gateways together. `workspace` and `consumer` are optional:
+
+```bash
+curl -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" "http://localhost:8001/v1/token-budgets?workspace=default&consumer=ann"
+```
+
+```json
+{"items": [{"workspace": "default", "consumer": "ann", "plugin_id": "…", "window": "month", "limit": 20000000, "used": 1250000,
+  "remaining": 18750000, "resets_at": "2027-01-01T00:00:00Z", "shared": true, "last_used_at": "2026-12-23T09:12:40Z"}]}
+```
+
+A consumer reads its own budgets on the gateway, with its key, at `/token-budget` under the path of the route. The call consumes no token, and works when nothing is left:
+
+```bash
+curl -H "Authorization: Bearer $SOAIG_KEY" https://gateway.example.com/openai/token-budget
+```
+
+```json
+{"budgets": [{"window": "month", "limit": 20000000, "used": 1250000, "remaining": 18750000, "resets_at": "2027-01-01T00:00:00Z"}]}
+```
+
+- `used` follows the weights below, and holds an estimate for the calls that run.
+- The Admin API is up to 10 seconds late. A consumer that made no call in the current window is not in its list, nor are the clients without consumer.
+- It shows the current windows, not the past ones. For the history, use the metrics or the logs, see [`llm-proxy`](../llm-proxy#tokens).
+- A budget that another plugin replaced stays in the list until its window ends.
+- Without `shared`, `used` adds what each gateway counted alone, and can go past the limit.
+
 ## Weights
 
 An agent sends its whole history with each call, and most of it comes from the cache of the provider, for a lower price. Give each kind of token the weight of its price:

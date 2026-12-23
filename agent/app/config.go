@@ -18,8 +18,12 @@ type Config struct {
 
 	// Set by tests; they have sensible defaults.
 	ReportPeriod time.Duration
-	MinBackoff   time.Duration
-	MaxBackoff   time.Duration
+	// RetryPeriod is the delay before a snapshot that failed is tried again.
+	RetryPeriod time.Duration
+	MinBackoff  time.Duration
+	MaxBackoff  time.Duration
+	// ConnectTimeout is how long an address that does not answer is tried.
+	ConnectTimeout time.Duration
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -38,8 +42,12 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Snapshot:      or("SOAIG_SNAPSHOT", "/var/lib/soaig/snapshot.json"),
 		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),
 		ReportPeriod:  10 * time.Second,
+		RetryPeriod:   10 * time.Second,
 		MinBackoff:    time.Second,
 		MaxBackoff:    10 * time.Second,
+		// gRPC waits for 20 seconds. The address of a control plane that has just
+		// stopped can still be in the DNS, and must not hold the agent that long.
+		ConnectTimeout: 5 * time.Second,
 	}
 	if c.ControlPlane == "" {
 		return c, errors.New("SOAIG_CONTROL_PLANE is required, such as control-plane:8005")

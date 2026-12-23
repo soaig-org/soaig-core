@@ -12,6 +12,7 @@ env SOAIG_REDIS_URL;
 env SOAIG_SECRETS_DIR;
 env SOAIG_MAX_BODY_SIZE;
 env SOAIG_BODY_SIZE_CEILING;
+env SOAIG_WORKER_CONNECTIONS;
 
 events {
     worker_connections @SOAIG_WORKER_CONNECTIONS@;
@@ -24,8 +25,11 @@ http {
 
     lua_package_path "/opt/soaig/dataplane/?.lua;/opt/soaig/dataplane/?/init.lua;/opt/soaig/?.lua;/etc/soaig/?.lua;/usr/local/openresty/lualib/?.lua;;";
     lua_shared_dict soaig_activity 2m;
+    lua_shared_dict soaig_budgets 2m;
     lua_shared_dict soaig_control 1m;
     lua_shared_dict soaig_counters @SOAIG_COUNTERS_SIZE@;
+    lua_shared_dict soaig_findings 2m;
+    lua_shared_dict soaig_findings_details 6m;
     lua_shared_dict soaig_health 1m;
     lua_shared_dict soaig_metrics @SOAIG_METRICS_SIZE@;
     # Each health check is a timer.
@@ -65,7 +69,13 @@ http {
     init_by_lua_block { require("soaig.runtime").init() }
     init_worker_by_lua_block { require("soaig.runtime").init_worker() }
 
-    map $http_upgrade $soaig_connection {
+    # WebSocket is the only protocol that a client can change to. The router and the
+    # plugins only see the request that opens the connection.
+    map $http_upgrade $soaig_upgrade {
+        default         "";
+        "~*^websocket$" websocket;
+    }
+    map $soaig_upgrade $soaig_connection {
         default upgrade;
         ""      "";
     }
@@ -75,6 +85,14 @@ http {
     map $http_x_forwarded_for $soaig_forwarded_for {
         default "$http_x_forwarded_for, $realip_remote_addr";
         ""      $realip_remote_addr;
+    }
+
+    # The port that the client called, which a container or a load balancer often maps
+    # to another one. A Host header without a port means the default of its scheme.
+    map $scheme $soaig_default_port { default 80; https 443; }
+    map $http_host $soaig_forwarded_port {
+        default               $soaig_default_port;
+        "~:(?<port>[0-9]+)$"  $port;
     }
 
     # Who the client is, unless a plugin hides it from the service. nginx does not
@@ -138,12 +156,12 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Host $soaig_upstream_host;
             proxy_set_header Connection $soaig_connection;
-            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Upgrade $soaig_upgrade;
             proxy_set_header X-Real-IP $soaig_sent_address;
             proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-Host $http_host;
-            proxy_set_header X-Forwarded-Port $server_port;
+            proxy_set_header X-Forwarded-Port $soaig_forwarded_port;
             # Always written by the gateway: a client cannot forge its identity.
             proxy_set_header X-Consumer-ID $soaig_sent_consumer_id;
             proxy_set_header X-Consumer-Name $soaig_sent_consumer_name;
@@ -181,7 +199,7 @@ http {
             grpc_set_header X-Forwarded-For $soaig_sent_forwarded_for;
             grpc_set_header X-Forwarded-Proto $scheme;
             grpc_set_header X-Forwarded-Host $http_host;
-            grpc_set_header X-Forwarded-Port $server_port;
+            grpc_set_header X-Forwarded-Port $soaig_forwarded_port;
             grpc_set_header X-Consumer-ID $soaig_sent_consumer_id;
             grpc_set_header X-Consumer-Name $soaig_sent_consumer_name;
             grpc_set_header X-Consumer-Groups $soaig_sent_consumer_groups;

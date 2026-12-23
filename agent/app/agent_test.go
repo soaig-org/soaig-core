@@ -114,7 +114,8 @@ func setup(t *testing.T) fixture {
 		config: app.Config{
 			ControlPlane: listener.Addr().String(), TLSDir: filepath.Join(dir, "node"),
 			Snapshot: filepath.Join(dir, "snapshot.json"), ControlSocket: filepath.Join(dir, "control.sock"),
-			ReportPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
+			ReportPeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
+			ConnectTimeout: 5 * time.Second,
 		},
 	}
 }
@@ -241,6 +242,69 @@ func TestSnapshots(t *testing.T) {
 	}
 }
 
+// ack returns the next acknowledgement.
+func (c connection) ack(t *testing.T) *syncpb.Ack {
+	t.Helper()
+	for {
+		if ack := c.next(t).GetAck(); ack != nil {
+			return ack
+		}
+	}
+}
+
+func (g *gateway) breakWith(broken func(http.ResponseWriter)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.broken = broken
+}
+
+func answerWith(status int) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) { w.WriteHeader(status) }
+}
+
+// The control plane sends a snapshot once: the agent must not give up on it.
+func TestPassingFailuresAreRetried(t *testing.T) {
+	f := setup(t)
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	const first, second = `{"version":9}`, `{"version":10}`
+	if ack := c.push(t, first, f.key); ack.GetError() != "" {
+		t.Fatal(ack)
+	}
+
+	f.gateway.breakWith(answerWith(http.StatusServiceUnavailable))
+	if ack := c.push(t, second, f.key); ack.GetError() == "" {
+		t.Error("the failure is not reported")
+	}
+	if ack := c.ack(t); ack.GetError() == "" {
+		t.Error("the second failure is not reported")
+	}
+	f.gateway.breakWith(nil)
+	for c.ack(t).GetError() != "" {
+	}
+	if f.file(t) != second {
+		t.Errorf("file %q", f.file(t))
+	}
+
+	// Refused after all: what the gateway runs comes back, and it is over.
+	f.gateway.breakWith(answerWith(http.StatusServiceUnavailable))
+	c.push(t, first, f.key)
+	f.gateway.breakWith(answerWith(http.StatusUnprocessableEntity))
+	for !strings.Contains(c.ack(t).GetError(), "refused") {
+	}
+	if f.file(t) != second {
+		t.Errorf("file %q", f.file(t))
+	}
+	f.gateway.breakWith(nil)
+	for range 5 { // reports, over several retry periods
+		if ack := c.next(t).GetAck(); ack != nil {
+			t.Errorf("tried again: %v", ack)
+		}
+	}
+}
+
 func TestGatewayStartsAfterTheAgent(t *testing.T) {
 	f := setup(t)
 	f.startAgent(t)
@@ -345,11 +409,52 @@ func TestUnreachableControlPlane(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // a few attempts; the cleanup checks a clean stop
 }
 
+// silentFirst accepts the first connection and never answers it, as the address
+// of a stopped control plane does. It relays the next ones to target.
+func silentFirst(t *testing.T, target string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		silent, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = silent.Close() }()
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = client.Close()
+				return
+			}
+			go func() { _, _ = io.Copy(server, client); _ = server.Close() }()
+			go func() { _, _ = io.Copy(client, server); _ = client.Close() }()
+		}
+	}()
+	return listener.Addr().String()
+}
+
+func TestSilentControlPlane(t *testing.T) {
+	f := setup(t)
+	f.config.ControlPlane = silentFirst(t, f.config.ControlPlane)
+	f.config.ConnectTimeout = 100 * time.Millisecond
+	f.startGateway(t)
+	f.startAgent(t)
+	f.accept(t).hello(t)
+}
+
 func TestSettings(t *testing.T) {
 	c, err := app.ConfigFromEnv(func(name string) string {
 		return map[string]string{"SOAIG_CONTROL_PLANE": "cp:8005", "SOAIG_TLS_DIR": "/tls"}[name]
 	})
-	if err != nil || c.TLSDir != "/tls" || c.Snapshot != "/var/lib/soaig/snapshot.json" || c.ReportPeriod == 0 {
+	if err != nil || c.TLSDir != "/tls" || c.Snapshot != "/var/lib/soaig/snapshot.json" || c.ReportPeriod == 0 || c.ConnectTimeout == 0 {
 		t.Errorf("%+v, %v", c, err)
 	}
 	if _, err := app.ConfigFromEnv(func(string) string { return "" }); err == nil {

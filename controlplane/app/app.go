@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/soaig-org/soaig-core/api"
@@ -43,6 +42,7 @@ type dependencies struct {
 	catalog *config.Catalog
 	tls     *tls.Config
 	signer  ed25519.PrivateKey
+	revoked *pki.Revocations
 	pods    syncserver.PodVerifier
 	store   *store.Store
 }
@@ -60,7 +60,8 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	}
 	admin := newAdminServer(c, deps, logger)
 	configSync := syncserver.New(syncserver.Options{
-		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts, Logger: logger,
+		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts,
+		Revocations: deps.revoked, Logger: logger,
 	})
 	rpc := newSyncServer(deps.tls, configSync)
 
@@ -102,6 +103,10 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
 	}
+	revoked, err := pki.LoadRevocations(c.TLSDir)
+	if err != nil {
+		return nil, fmt.Errorf("loading the revoked certificates: %w", err)
+	}
 	pods, err := podVerifier(c)
 	if err != nil {
 		return nil, err
@@ -114,7 +119,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &dependencies{catalog: catalog, tls: tlsConfig, signer: signer, pods: pods, store: db}, nil
+	return &dependencies{catalog: catalog, tls: tlsConfig, signer: signer, revoked: revoked, pods: pods, store: db}, nil
 }
 
 // podVerifier returns nil when every data plane needs a certificate.
@@ -170,7 +175,7 @@ func openPortal(dir string, logger *slog.Logger) http.Handler {
 
 func newSyncServer(tlsConfig *tls.Config, service syncpb.ConfigSyncServer) *grpc.Server {
 	server := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(tlsConfig)),
+		grpc.Creds(syncserver.Credentials(tlsConfig)),
 		// Detects the nodes that vanished without closing their connection.
 		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 20 * time.Second, Timeout: 10 * time.Second}),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second, PermitWithoutStream: true}),

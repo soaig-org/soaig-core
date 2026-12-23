@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -24,6 +25,8 @@ const (
 	defaultRetryListen = 2 * time.Second
 	// Catches a publication whose notification was lost.
 	defaultRefreshPeriod = 30 * time.Second
+	// How often the certificates of the open connections are checked again.
+	defaultCheckPeriod = 10 * time.Second
 	// How long the name of a pod that left stays in the list of data planes.
 	ephemeralRetention = time.Hour
 )
@@ -48,7 +51,9 @@ type Options struct {
 	Pods PodVerifier
 	// ServiceAccounts are the accounts whose pods receive the whole configuration.
 	ServiceAccounts []string
-	Logger          *slog.Logger
+	// Revocations lists the certificates to refuse.
+	Revocations *pki.Revocations
+	Logger      *slog.Logger
 }
 
 // Server implements the ConfigSync service.
@@ -59,6 +64,8 @@ type Server struct {
 	retryListen time.Duration
 	// refreshPeriod is the delay between two readings of the latest snapshot.
 	refreshPeriod time.Duration
+	// checkPeriod is the delay between two checks of a certificate.
+	checkPeriod time.Duration
 
 	mu      sync.Mutex
 	latest  *publication
@@ -69,7 +76,8 @@ type Server struct {
 func New(options Options) *Server {
 	return &Server{
 		Options: options, retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
-		changed: make(chan struct{}),
+		checkPeriod: defaultCheckPeriod,
+		changed:     make(chan struct{}),
 	}
 }
 
@@ -77,6 +85,7 @@ func New(options Options) *Server {
 func (s *Server) Run(ctx context.Context) {
 	wake := make(chan struct{}, 1)
 	go s.listen(ctx, wake)
+	go s.followRevocations(ctx)
 	ticker := time.NewTicker(s.refreshPeriod)
 	defer ticker.Stop()
 	for {
@@ -90,6 +99,15 @@ func (s *Server) Run(ctx context.Context) {
 		case <-ticker.C:
 			s.forget(ctx)
 		}
+	}
+}
+
+func (s *Server) followRevocations(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := s.Revocations.Reload(); err != nil {
+			s.Logger.Error("cannot read the revoked certificates, the previous list stays", "error", err)
+		}
+		sleep(ctx, s.checkPeriod)
 	}
 }
 
@@ -155,6 +173,14 @@ func (s *Server) current() (*publication, <-chan struct{}) {
 
 // Connect serves one data plane.
 func (s *Server) Connect(stream stream) error {
+	err := s.serve(stream)
+	if status.Code(err) == codes.Unauthenticated {
+		hangUp(stream.Context())
+	}
+	return err
+}
+
+func (s *Server) serve(stream stream) error {
 	identity, err := s.identify(stream.Context())
 	if err != nil {
 		return err
@@ -204,6 +230,8 @@ func (s *Server) register(ctx context.Context, cluster string) error {
 // send pushes each new snapshot until the data plane leaves. known is the version
 // that the data plane already has.
 func (s *Server) send(stream stream, identity identity, known uint64, received <-chan error) error {
+	check := time.NewTicker(s.checkPeriod)
+	defer check.Stop()
 	for {
 		latest, changed := s.current()
 		if latest != nil && identity.moved(latest) {
@@ -220,6 +248,10 @@ func (s *Server) send(stream stream, identity identity, known uint64, received <
 		case err := <-received:
 			return err
 		case <-changed:
+		case <-check.C:
+			if err := s.stillValid(identity); err != nil {
+				return err
+			}
 		}
 	}
 }

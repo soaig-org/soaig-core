@@ -57,6 +57,11 @@ in_cluster wget -qO /dev/null --header 'X-API-Key: demo-key-do-not-use-in-produc
   failed "a cluster serves the workspace of another"
 in_cluster grep -q orders /tmp/snapshot.json && failed "a cluster holds the workspace of another"
 echo "ok: a cluster receives nothing else"
+
+compose run --rm --no-deps -v "$PWD/deploy/dev/tls:/out" --entrypoint soaigctl gateway certs --dir /out --revoke payments
+wait_for "a revoked cluster is cut off" 'docker logs "$clustered" 2>&1 | grep -q "the certificate is revoked"'
+serves /payments || failed "a revoked cluster stops serving"
+echo "ok: a revoked cluster serves what it has"
 docker rm --force "$clustered" > /dev/null
 
 # The next run starts from the same state.

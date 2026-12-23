@@ -72,8 +72,36 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 	}
 }
 
-// receive applies and acknowledges snapshots until the stream ends.
+// receive applies and acknowledges snapshots until the stream ends. One that
+// failed for a reason that may pass, such as a full disk, is tried again: the
+// control plane only sends it once.
 func (a *agent) receive(ctx context.Context, c *connection) error {
+	snapshots := make(chan *syncpb.Snapshot)
+	ended := make(chan error, 1)
+	go func() { ended <- listen(ctx, c, snapshots) }()
+
+	var pending *syncpb.Snapshot
+	var retry <-chan time.Time // nil, so never ready, when nothing is pending
+	for {
+		select {
+		case err := <-ended:
+			return err
+		case pending = <-snapshots:
+		case <-retry:
+		}
+		again, err := a.answer(ctx, c, pending)
+		if err != nil {
+			return err
+		}
+		retry = nil
+		if again {
+			retry = time.After(a.RetryPeriod)
+		}
+	}
+}
+
+// listen passes on the snapshots until the stream ends.
+func listen(ctx context.Context, c *connection, snapshots chan<- *syncpb.Snapshot) error {
 	for {
 		message, err := c.stream.Recv()
 		if err != nil {
@@ -83,15 +111,23 @@ func (a *agent) receive(ctx context.Context, c *connection) error {
 		if snapshot == nil {
 			continue // sent by a newer control plane
 		}
-		ack := &syncpb.Ack{Version: snapshot.GetVersion()}
-		if err := a.apply(ctx, snapshot); err != nil {
-			a.logger.Error("snapshot refused, the gateway keeps the previous one", "version", snapshot.GetVersion(), "error", err)
-			ack.Error = err.Error()
-		} else {
-			a.logger.Info("snapshot applied", "version", snapshot.GetVersion())
-		}
-		if err := c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Ack{Ack: ack}}); err != nil {
-			return err
+		select {
+		case snapshots <- snapshot:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
+}
+
+// answer applies a snapshot and acknowledges it. It returns whether to try again.
+func (a *agent) answer(ctx context.Context, c *connection, snapshot *syncpb.Snapshot) (again bool, err error) {
+	ack := &syncpb.Ack{Version: snapshot.GetVersion()}
+	if err := a.apply(ctx, snapshot); err != nil {
+		again = !isFinal(err)
+		a.logger.Error("snapshot not applied, the gateway keeps the previous one", "version", snapshot.GetVersion(), "error", err, "retry", again)
+		ack.Error = err.Error()
+	} else {
+		a.logger.Info("snapshot applied", "version", snapshot.GetVersion())
+	}
+	return again, c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Ack{Ack: ack}})
 }

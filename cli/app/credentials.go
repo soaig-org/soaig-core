@@ -33,21 +33,26 @@ func (n *names) Set(value string) error {
 func certs(_ context.Context, args []string, env Env) error {
 	flags := newFlags("certs")
 	dir := flags.String("dir", "", "folder to write to")
-	var hosts, dataPlanes, clusters names
+	var hosts, dataPlanes, clusters, revoked names
 	flags.Var(&hosts, "host", "name or address of the control plane, repeatable")
 	flags.Var(&dataPlanes, "data-plane", "name of a data plane, repeatable")
 	flags.Var(&clusters, "cluster", "name of a cluster, repeatable")
+	flags.Var(&revoked, "revoke", "name whose certificates are refused from now on, repeatable")
 	if err := parse(flags, args, env, 0, 0); err != nil {
 		return err
 	}
-	if *dir == "" || len(hosts)+len(dataPlanes)+len(clusters) == 0 {
+	if *dir == "" || len(hosts)+len(dataPlanes)+len(clusters)+len(revoked) == 0 {
 		_, _ = fmt.Fprint(env.Stderr, usage)
 		return errUsage
 	}
-	for _, name := range slices.Concat(dataPlanes, clusters) {
+	for _, name := range slices.Concat(dataPlanes, clusters, revoked) {
 		if !config.ValidName(name) {
 			return fmt.Errorf("%q is not a valid name", name)
 		}
+	}
+	// First, so that the same command can give a new certificate to a name.
+	if err := pki.Revoke(*dir, revoked); err != nil {
+		return err
 	}
 	if err := pki.Generate(*dir, hosts, dataPlanes); err != nil {
 		return err

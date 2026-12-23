@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -134,8 +135,12 @@ func serves(clusters []store.Cluster, cluster, workspace string) bool {
 	})
 }
 
-func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
-	reports, err := s.Store.Activities(r.Context())
+// joinReports gives add the last report of each gateway that is not silent, with
+// the workspaces that it may speak of and that the caller may read.
+func (s *server) joinReports(
+	r *http.Request, read func(context.Context) ([]store.Report, error), add func(latest store.Report, allowed func(string) bool) error,
+) error {
+	reports, err := read(r.Context())
 	if err != nil {
 		return err
 	}
@@ -144,19 +149,32 @@ func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c := callerOf(r)
-	joined := activity{services: map[ref]*serviceActivity{}, consumers: map[ref]*consumerActivity{}}
 	for _, latest := range reports {
 		if s.silent(latest.LastSeenAt) {
 			continue
 		}
-		var report activityReport
-		if err := json.Unmarshal(latest.Report, &report); err != nil {
-			s.Logger.Warn("unreadable activity of a data plane", "cluster", latest.Cluster, "error", err)
-			continue
-		}
-		joined.add(report, func(workspace string) bool {
+		err := add(latest, func(workspace string) bool {
 			return c.In(workspace) != "" && serves(clusters, latest.Cluster, workspace)
 		})
+		if err != nil {
+			s.Logger.Warn("unreadable report of a data plane", "cluster", latest.Cluster, "error", err)
+		}
+	}
+	return nil
+}
+
+func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
+	joined := activity{services: map[ref]*serviceActivity{}, consumers: map[ref]*consumerActivity{}}
+	err := s.joinReports(r, s.Store.Activities, func(latest store.Report, allowed func(string) bool) error {
+		var report activityReport
+		if err := json.Unmarshal(latest.Content, &report); err != nil {
+			return err
+		}
+		joined.add(report, allowed)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	services, consumers := joined.sorted()
 	reply(w, http.StatusOK, map[string]any{"services": services, "consumers": consumers})

@@ -71,8 +71,23 @@ local function identity()
   return consumer and "consumer:" .. consumer.id or "ip:" .. soaig.request.ip()
 end
 
+--- The budgets of the client, in their current windows.
+local function current_budgets(conf)
+  local now, base = ngx.time(), conf._id .. ":" .. identity() .. ":"
+  local all = {}
+  for i, budget in ipairs(conf.budgets) do
+    local period, reset = WINDOWS[budget.window](now)
+    all[i] = {
+      index = i, counter = base .. i .. ":" .. period, ttl = reset + MARGIN_SECONDS, budget = budget,
+      reset = reset, resets_at = now + reset,
+    }
+  end
+  return all
+end
+
 local function change(conf, held, amount)
-  local value, err = soaig.counters.add(held.key, amount, held.ttl, conf.shared)
+  local value, err = soaig.counters.add(held.counter, amount, held.ttl, conf.shared)
+  soaig.budgets.track(conf, held)
   if not value then
     -- Never block traffic because memory is full.
     soaig.log.error("token-budget: counter not updated: ", err)
@@ -87,23 +102,36 @@ end
 
 --- Holds the estimate in each budget. Returns nil once the request is refused.
 local function hold(conf, amount)
-  local now, base = ngx.time(), conf._id .. ":" .. identity() .. ":"
-  local all = {}
-  for i, budget in ipairs(conf.budgets) do
-    local period, reset = WINDOWS[budget.window](now)
-    local held = { key = base .. i .. ":" .. period, ttl = reset + MARGIN_SECONDS, budget = budget, reset = reset }
+  local all = current_budgets(conf)
+  for i, held in ipairs(all) do
     held.value = change(conf, held, amount)
-    all[i] = held
     -- The last call may go past the budget: what it will consume is unknown.
-    if held.value and held.value - amount >= budget.tokens then
-      for _, taken in ipairs(all) do
-        change(conf, taken, -amount)
+    if held.value and held.value - amount >= held.budget.tokens then
+      for j = 1, i do
+        change(conf, all[j], -amount)
       end
-      refuse(budget, reset)
+      refuse(held.budget, held.reset)
       return nil
     end
   end
   return all
+end
+
+--- Answers what the client used, without calling the provider.
+local function describe(conf)
+  local budgets = {}
+  for i, current in ipairs(current_budgets(conf)) do
+    -- Adding nothing asks Redis for the total of all gateways, for the next time.
+    local used = math.max(0, soaig.counters.add(current.counter, 0, current.ttl, conf.shared) or 0)
+    budgets[i] = {
+      window = current.budget.window,
+      limit = current.budget.tokens,
+      used = used,
+      remaining = math.max(0, current.budget.tokens - used),
+      resets_at = os.date("!%Y-%m-%dT%H:%M:%SZ", current.resets_at),
+    }
+  end
+  return soaig.response.exit(200, { budgets = budgets }, { ["Cache-Control"] = "no-store" })
 end
 
 function _M.access(conf)
@@ -111,6 +139,9 @@ function _M.access(conf)
   if not call then
     soaig.log.error("token-budget: llm-proxy must run on the same route")
     return soaig.llm.refuse(500, "internal_error", "The gateway cannot count the tokens of this request.")
+  end
+  if call.asks_budget then
+    return describe(conf)
   end
   if not call.operation then
     return

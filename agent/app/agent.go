@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 
@@ -33,6 +34,9 @@ type agent struct {
 	key      ed25519.PublicKey
 	gateway  *gateway
 	instance instance
+	// restore puts back the last file that the gateway loaded, while a newer one
+	// waits for another attempt.
+	restore func() error
 }
 
 // dial prepares the connection. The agent proves who it is with the token of its
@@ -50,6 +54,7 @@ func dial(c Config) (*grpc.ClientConn, error) {
 		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
 		grpc.WithDefaultServiceConfig(anyControlPlane),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxSnapshotBytes)),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.DefaultConfig, MinConnectTimeout: c.ConnectTimeout}),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
 	}
 	if c.TokenFile != "" {

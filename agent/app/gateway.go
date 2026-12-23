@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,9 +13,10 @@ import (
 )
 
 const (
-	reloadTimeout  = 30 * time.Second
-	reloadRetry    = 200 * time.Millisecond
-	maxStatusBytes = 1 << 20
+	reloadTimeout = 30 * time.Second
+	reloadRetry   = 200 * time.Millisecond
+	// The control plane reads messages of 4 MiB at most.
+	maxStatusBytes = 3 << 20
 	maxErrorBytes  = 64 << 10
 )
 
@@ -79,7 +81,11 @@ func (g *gateway) reload(ctx context.Context) error {
 			if response.StatusCode == http.StatusOK {
 				return nil
 			}
-			return &refusedError{message: string(bytes.TrimSpace(body))}
+			message := string(bytes.TrimSpace(body))
+			if response.StatusCode == http.StatusServiceUnavailable {
+				return errors.New("the gateway could not apply the snapshot: " + message)
+			}
+			return &refusedError{message: message}
 		}
 		select {
 		case <-ctx.Done():

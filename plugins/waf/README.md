@@ -1,6 +1,6 @@
 # waf
 
-Finds attacks in the requests, such as SQL injections and scripts, with the [OWASP Core Rule Set](https://coreruleset.org) and the [Coraza](https://coraza.io) engine. Both are in the image of the gateway: there is nothing to install.
+Finds attacks in the requests, such as SQL injections and scripts, with the [OWASP Core Rule Set](https://coreruleset.org) and the [zentinel-modsec](https://crates.io/crates/zentinel-modsec) engine. Both are in the image of the gateway: there is nothing to install.
 
 ```yaml
 plugins:
@@ -16,13 +16,13 @@ Every option is in [`schema.json`](schema.json).
 ## Turn it on without breaking anything
 
 1. Start with `mode: detect`. Nothing is refused.
-2. Look at what it finds in the logs of the gateway:
+2. Look at what it finds in the page Security of the portal: the attacks of the last 24 hours, the rules that match the most and the last suspicious requests. A button there adds the exception of the step 3. The logs of the gateway tell the same:
 
    ```json
    {"request_id":"7b74…","workspace":"default","route":"orders","waf":{"finding":"attack","refused":false,"score":5,"rules":[{"id":942100,"message":"SQL Injection Attack Detected via libinjection","fields":["ARGS:json.items.0.note"]}]}}
    ```
 
-3. When a harmless request is there, add an exception with the number of the rule and the field:
+3. When a harmless request is there, add an exception with the number of the rule and the field. A rule of OWASP names the first field that it matched:
 
    ```yaml
    exceptions:
@@ -31,7 +31,7 @@ Every option is in [`schema.json`](schema.json).
 
 4. When only attacks are left, change to `mode: block`.
 
-The plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
+The gateways keep the findings of the portal in memory, for 24 hours and until they restart, with the last 20 requests of each route. `GET /v1/findings` of the Admin API gives them. To keep them longer, the plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs and the portal hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
 
 ## Your own rules
 
@@ -83,7 +83,9 @@ The others are in the schema. `REQUEST_BODY` is empty for a JSON or XML body: us
 ## Limits
 
 - The rules read some places less than others. Attacks may pass in the attributes of an XML document, which a rule of your own can read, in the content of an uploaded file, and in a JSON body that is announced as a form.
-- An inspection costs processor time, and much more for a large body. When too many arrive, the engine refuses the ones that waited for half of the `timeout`, and `on_failure` applies. The routes with this plugin share the engine, across all the workspaces: put `rate-limiting` on them, and lower `max_body_size` to what they need.
+- An inspection costs processor time, and much more for a large body. When too many arrive, the engine refuses the ones that waited for half of the `timeout`, and `on_failure` applies. The routes with this plugin share the engine, across all the workspaces: put `rate-limiting` on them, and lower `max_body_size` to what they need. If you raise it, raise `timeout` too: a body of 1 MiB takes a few hundred milliseconds of a processor, and more with expensive rules of your own.
+- Routes with the same exceptions share their compiled rules. The engine keeps 32 different lists of exceptions: with more of them in use, it compiles them again and again and becomes slow.
+- The messages of a WebSocket connection are not inspected, only the request that opens it.
 - The answers of your services are not inspected.
 - The plugin runs after the authentication and the quotas, and before the plugins that change the request.
 - Messages for a language model often speak of code and commands, which look like attacks. Leave these routes out.

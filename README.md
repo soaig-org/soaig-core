@@ -80,6 +80,28 @@ groups:
         for: 1h
 ```
 
+## Watch the load
+
+A worker of nginx uses one CPU: it can be full while the machine looks idle. The portal shows the load of each worker and warns about the gateways that are saturated. The status port of the gateway gives the same figures to Prometheus, over the last minute:
+
+| Metric | Meaning |
+| --- | --- |
+| `soaig_worker_cpu_ratio` | Share of one CPU that the worker uses |
+| `soaig_worker_event_loop_lag_seconds`, `soaig_worker_event_loop_lag_max_seconds` | How long an event, such as a new request, waits for the worker: average and maximum |
+| `soaig_worker_saturated` | 1 when the worker used 90% of a CPU or made events wait for 10 ms on average, or when it is stuck |
+| `soaig_node_connections_active`, `soaig_node_connections_limit` | Connections of the clients, and what the workers can hold. A request on its way to a service takes a second one |
+
+```yaml
+      - alert: SoaigWorkerSaturated
+        expr: max by (instance) (soaig_worker_saturated) > 0
+        for: 5m
+      - alert: SoaigConnectionsNearLimit
+        expr: soaig_node_connections_active / soaig_node_connections_limit > 0.5
+        for: 5m
+```
+
+Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
+
 ## Change the configuration
 
 In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. To create the first users, sign in with the administrator token: `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
@@ -95,7 +117,7 @@ curl -X POST http://localhost:8001/v1/workspaces/default/services \
 
 Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigctl apply soaig.yaml`.
 
-Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what. Workspaces share the hosts and the paths of the gateways: the route of an `editor` can take the traffic of another workspace, so only give this role to people that you trust with the whole gateway.
+Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
 ```bash
 curl -X POST http://localhost:8001/v1/users \
@@ -112,6 +134,16 @@ curl -X PUT http://localhost:8001/v1/groups/platform-team \
   -d '{"administrator": false, "roles": {"default": "editor"}}'
 ```
 
+Workspaces share the hosts and the paths of the gateways. Without a limit, the route of an `editor` can take the traffic of another workspace. An administrator reserves hosts for a workspace, in the portal or through the API:
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/default \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"hosts": ["shop.example.com", "*.shop.example.com"]}'
+```
+
+Each route of this workspace must then name its hosts, among these ones, and the other workspaces cannot use them. A list that an existing route breaks is refused. `null` removes the limit. A workspace without list still receives the requests that no other route matches, if it has a route without host: for a complete separation, give a list to every workspace.
+
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
 ## Share a control plane between projects
@@ -126,6 +158,18 @@ soaigctl certs --dir tls --cluster payments # beside the authority of the contro
 ```
 
 The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with that certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
+
+## Refuse a stolen gateway
+
+Revoke its name, or the one of its cluster, beside the authority of the control plane:
+
+```bash
+soaigctl certs --dir tls --revoke edge-1
+```
+
+Copy `tls/control-plane/crl.pem` to the `SOAIG_TLS_DIR` of every instance of the control plane. Without restart, the gateway is cut off within 20 seconds and receives nothing more. It still holds its last configuration: change the keys of the consumers that it served. To replace it under the same name, run `soaigctl certs --dir tls --data-plane edge-1` afterwards.
+
+With your own authority, put its list of revoked certificates (CRL, in PEM) in this file. The [protocol](docs/protocol.md) between the gateways and the control plane has the details.
 
 ## Publish a gRPC service
 
@@ -181,12 +225,13 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Routing | Hosts, wildcards, path prefixes, methods, headers, gRPC services and methods | TCP services |
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket, gRPC | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
-| Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field | Inspection of the answers |
+| Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
-| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
+| Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
+| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops | Another model when one fails, semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on | |
 
 ## Settings
 

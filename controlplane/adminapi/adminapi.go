@@ -20,7 +20,8 @@ type Store interface {
 	Ping(context.Context) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
-	CreateWorkspace(context.Context, string) (store.Workspace, error)
+	CreateWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
+	LimitWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
 	Get(ctx context.Context, workspace string, kind config.Kind, ref string) (config.Entity, error)
@@ -30,7 +31,9 @@ type Store interface {
 	Apply(ctx context.Context, d *config.Declaration, dryRun bool) ([]config.Change, error)
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	DataPlanes(context.Context) ([]store.DataPlane, error)
-	Activities(context.Context) ([]store.Activity, error)
+	Activities(context.Context) ([]store.Report, error)
+	Findings(context.Context) ([]store.Report, error)
+	TokenBudgets(context.Context) ([]store.Report, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -122,10 +125,13 @@ func (s *server) routes() []route {
 		{"DELETE /v1/clusters/{name}", administrator, s.deleteCluster},
 		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
 		{"GET /v1/activity", signedIn, s.getActivity},
+		{"GET /v1/findings", signedIn, s.getFindings},
+		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
+		{"PUT /v1/workspaces/{workspace}", administrator, s.putWorkspace},
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
