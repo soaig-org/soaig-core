@@ -29,3 +29,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0023](0023-revoked-certificates.md) | Refuse revoked certificates with a standard list, in a file |
 | [0024](0024-waf-engine-in-rust.md) | Run the rules of OWASP with an engine in Rust |
 | [0025](0025-disabled-routes.md) | Refuse the requests of a disabled route, instead of forgetting it |
+| [0026](0026-fallback-between-services.md) | Send a request to another service when the first one fails |

@@ -27,7 +27,8 @@ local function fake_req(options, headers)
     get_method = function() return options.method or "GET" end,
     set_method = function(value) options.method = value end,
     get_headers = function()
-      return setmetatable(lowercase(headers), { __index = function(_, name) return (first(headers, name)) end })
+      local copy = lowercase(headers)
+      return setmetatable(copy, { __index = function(_, name) return rawget(copy, name:lower()) end })
     end,
     set_header = function(name, value) headers[select(2, first(headers, name)) or name] = value end,
     clear_header = function(name)

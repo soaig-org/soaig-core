@@ -6,4 +6,4 @@ category: AI
 priority: 780
 phases: [access, header_filter, body_filter]
 scopes: [service, route, consumer]
-soaig: ">=0.3.0 <1.0.0"
+soaig: ">=0.5.0 <1.0.0"

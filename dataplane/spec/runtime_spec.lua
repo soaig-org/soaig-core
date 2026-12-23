@@ -70,6 +70,65 @@ describe("runtime", function()
     assert.equal("api.local:444", request.var.soaig_upstream_host)
   end)
 
+  describe("with a service that replaces the first", function()
+    local ctx, changed
+
+    before_each(function()
+      changed = 0
+      local second = { id = "s2", workspace = "default", name = "second", path = "/v2", scheme = "http", host = "b.local", host_header = "b.local" }
+      snapshot.service_names = { default = { second = second } }
+      snapshot.route.workspace = "default"
+      snapshot.route.plan = { access = { step("llm", function()
+        require("soaig").request.fall_back({ { service = "second", change = function() changed = changed + 1 end } })
+      end) } }
+    end)
+
+    --- The request as nginx sends it to @fallback.
+    local function fail_with(request, upstream_status)
+      ctx, request.ctx.soaig, request.moved_to = request.ctx.soaig, nil, nil
+      request.var.upstream_status = upstream_status
+      request.header["WWW-Authenticate"] = "Bearer"
+      runtime.fall_back()
+    end
+
+    it("goes on after a failure", function()
+      local request = call("/orders/1", { var = { host = "api.com", request_id = "a" } })
+      assert.equal("@watched", request.moved_to)
+      assert.equal("/v1/1", request.var.soaig_uri)
+      fail_with(request, "502, 401")
+      assert.is_nil(request.moved_to)
+      assert.equal(ctx, request.ctx.soaig)
+      assert.equal("http", request.var.soaig_scheme)
+      assert.equal("b.local", request.var.soaig_upstream_host)
+      assert.equal("/v2/1", request.var.soaig_uri)
+      assert.is_nil(request.header["WWW-Authenticate"])
+      assert.same({ { service = "orders", status = 401 } }, ctx.failures)
+      assert.equal(1, changed)
+      runtime.log()
+      runtime.resume_watched()
+      assert.is_nil(request.ctx.soaig)
+    end)
+
+    it("counts a failure without status as an unreachable service", function()
+      local request = call("/orders/1", { var = { host = "api.com", request_id = "a" } })
+      fail_with(request, nil)
+      assert.equal(502, ctx.failures[1].status)
+    end)
+
+    it("goes on when the first has no address", function()
+      balancer.prepare = function(to) return to.service.name == "second", "unknown host" end
+      local request = call("/orders/1", { var = { host = "api.com", request_id = "a" } })
+      assert.is_nil(request.moved_to)
+      assert.is_nil(request.exited)
+      assert.equal("/v2/1", request.var.soaig_uri)
+
+      balancer.prepare = function() return nil, "unknown host" end
+      request = call("/orders/1", { var = { host = "api.com", request_id = "a" } })
+      assert.equal(503, request.exited)
+      assert.equal("upstream_unavailable", code(request))
+    end)
+  end)
+
   it("keeps the path and the host on demand", function()
     snapshot.route.strip_path, snapshot.route.preserve_host = false, true
     local request = call("/orders/1", { var = { host = "api.com", http_host = "API.com:8000", args = "" } })

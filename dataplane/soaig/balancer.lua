@@ -32,6 +32,12 @@ local function next_target(service)
   return sequence[chosen]
 end
 
+--- Timeouts and retries: a route may change those of its service, but says nothing
+-- of the services that replace it.
+local function limits(ctx)
+  return ctx.failures and ctx.service or ctx.route
+end
+
 --- Chooses the first target in the access phase, where DNS queries can yield.
 function _M.prepare(ctx)
   local service = ctx.service
@@ -46,7 +52,7 @@ function _M.prepare(ctx)
   ctx.target, ctx.address = target, address
 
   -- Retries happen in a phase that cannot query DNS: warm the other targets.
-  if ctx.route.retries > 0 and #service.distinct_targets > 1 then
+  if limits(ctx).retries > 0 and #service.distinct_targets > 1 then
     for _, other in ipairs(service.distinct_targets) do
       if other ~= target then
         dns.resolve(other.host)
@@ -74,16 +80,16 @@ end
 --- Runs in balancer_by_lua, once per attempt.
 function _M.run()
   local ctx = ngx.ctx.soaig
-  local route, service = ctx.route, ctx.service
+  local service, limit = ctx.service, limits(ctx)
   if ctx.attempts then
     ctx.attempts = ctx.attempts + 1
     choose_retry(ctx)
   else
     ctx.attempts = 1
-    if route.retries > 0 then
-      assert(balancer.set_more_tries(route.retries))
+    if limit.retries > 0 then
+      assert(balancer.set_more_tries(limit.retries))
     end
-    assert(balancer.set_timeouts(route.connect_timeout, route.write_timeout, route.read_timeout))
+    assert(balancer.set_timeouts(limit.connect_timeout, limit.write_timeout, limit.read_timeout))
   end
 
   -- The host names the connection pool, so that two TLS services behind the same

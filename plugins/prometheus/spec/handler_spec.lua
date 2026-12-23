@@ -9,7 +9,7 @@ describe("prometheus", function()
     if options.no_route then
       request.ctx.soaig.route = nil
     end
-    request.ctx.soaig.llm = options.llm
+    request.ctx.soaig.llm, request.ctx.soaig.failures = options.llm, options.failures
     plugin.log(conf)
     metrics.flush()
     return metrics.render()
@@ -25,6 +25,11 @@ describe("prometheus", function()
   it("can add the consumer", function()
     assert.matches('consumer="app"', call({ per_consumer = true }, { var = {}, consumer = { name = "app" } }))
     assert.matches('consumer=""', call({ per_consumer = true }, { var = {} }))
+  end)
+
+  it("counts the services that another one replaced", function()
+    local text = call({}, { var = {}, failures = { { service = "first", status = 529 } } })
+    assert.matches('soaig_http_fallbacks_total{workspace="default",service="first",route="orders",status="529"} 1', text, 1, true)
   end)
 
   it("counts requests without route", function()
