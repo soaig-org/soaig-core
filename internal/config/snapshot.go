@@ -25,9 +25,19 @@ type Snapshot struct {
 	Consumers     map[string]SnapshotConsumer            `json:"consumers"`
 	Credentials   map[string]map[string]SnapshotIdentity `json:"credentials"`
 	GlobalPlugins []SnapshotPlugin                       `json:"global_plugins"`
+	// LiftedBans are the clients that the gateways must not refuse any more.
+	LiftedBans []SnapshotLiftedBan `json:"lifted_bans,omitempty"`
 	// Clusters tells the control plane what each cluster may receive. Restrict
 	// removes it.
 	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
+}
+
+// SnapshotLiftedBan ends the bans of a client that began at this time or before.
+type SnapshotLiftedBan struct {
+	Workspace string `json:"workspace"`
+	Address   string `json:"address"`
+	// LiftedAt is in Unix seconds.
+	LiftedAt int64 `json:"lifted_at"`
 }
 
 // SnapshotCluster is a group of gateways that serve some workspaces.
@@ -51,6 +61,7 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 		Consumers:     maps.Clone(s.Consumers),
 		Credentials:   map[string]map[string]SnapshotIdentity{},
 		GlobalPlugins: s.GlobalPlugins,
+		LiftedBans:    slices.DeleteFunc(slices.Clone(s.LiftedBans), func(v SnapshotLiftedBan) bool { return foreign(v.Workspace) }),
 	}
 	for _, service := range restricted.Services {
 		if upstream, used := s.Upstreams[service.Upstream]; used {

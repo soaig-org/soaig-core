@@ -101,6 +101,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 | `upstreams`, `consumers` | By identifier |
 | `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
+| `lifted_bans` | Workspace, address and time of the bans that an editor lifted: the ones that began before do not count any more |
 | `clusters` | Only in the snapshot of the gateways without cluster |
 
 The agent accepts 256 MiB at most. In the other direction, the control plane reads messages of 4 MiB, and the agent does not send a status over 3 MiB.

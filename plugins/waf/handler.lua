@@ -7,6 +7,7 @@ local soaig = require "soaig"
 local _M = { name = "waf", version = "0.2.0", priority = 870 }
 
 local SOCKET = "/tmp/soaig/waf.sock"
+local START = "/tmp/soaig/waf.start"
 local REQUESTS = "soaig_waf_requests_total"
 local DURATION = "soaig_waf_duration_seconds"
 
@@ -18,7 +19,18 @@ local function list(values)
   return values[1] and values or nil
 end
 
+--- Asks the entrypoint of the gateway to start the engine. The pipe is gone once it
+-- has started. Opened for reading too, so that it never waits for a reader.
+local function start_engine()
+  local pipe = io.open(START, "r+")
+  if pipe then
+    pipe:write("\n")
+    pipe:close()
+  end
+end
+
 function _M.prepare(config)
+  start_engine()
   config.settings = cjson.encode({
     paranoia_level = config.paranoia_level,
     threshold = config.threshold,

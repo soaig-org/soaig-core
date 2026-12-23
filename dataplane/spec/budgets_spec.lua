@@ -1,4 +1,5 @@
 local counters = require "soaig.counters"
+local redis = require "soaig.redis"
 
 describe("budgets", function()
   local budgets, now, snapshot
@@ -14,7 +15,7 @@ describe("budgets", function()
     }
   end)
   after_each(function()
-    counters.init()
+    redis.init()
     helpers.reset()
   end)
 
@@ -49,7 +50,7 @@ describe("budgets", function()
 
   it("tells when gateways count together", function()
     use()
-    counters.init("redis://valkey")
+    redis.init("redis://valkey")
     assert.is_true(report()[1].shared)
     snapshot.plugins.p1.shared = false
     assert.is_false(report()[1].shared)

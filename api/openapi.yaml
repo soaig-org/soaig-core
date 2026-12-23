@@ -1294,6 +1294,66 @@ paths:
                       $ref: '#/components/schemas/TokenBudget'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/bans:
+    get:
+      tags:
+      - Operations
+      operationId: listBans
+      summary: List the clients that the gateways refuse for a while
+      description: Joins the bans that the plugin `waf` of each gateway decided, for the workspaces that the caller may
+        read. Each gateway reports every 10 seconds, the last 1000 bans at most. One that reported nothing for 30 seconds
+        is left out.
+      parameters:
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The current bans, the latest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Ban'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/workspaces/{workspace}/bans/{address}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - name: address
+      in: path
+      required: true
+      description: An IPv4 address, or an IPv6 network of 64 bits whose `/` is written `%2F`. An IPv6 address stands for
+        its network.
+      schema:
+        type: string
+      example: 198.51.100.7
+    delete:
+      tags:
+      - Operations
+      operationId: liftBan
+      summary: Lift the bans of a client
+      description: Every gateway accepts the client again within seconds, and forgets its earlier bans and attacks. The
+        client can be banned again. An address that is not in the list is accepted too.
+      responses:
+        '204':
+          description: Lifted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/snapshot:
     get:
       tags:
@@ -2362,6 +2422,7 @@ components:
           - user
           - cluster
           - group
+          - ban
         name:
           type: string
         before:
@@ -3017,10 +3078,44 @@ components:
             gateway applies the limit alone and forgets its count when it restarts.
         last_used_at:
           $ref: '#/components/schemas/Time'
+    Ban:
+      type: object
+      required:
+      - workspace
+      - address
+      - route
+      - attacks
+      - bans
+      - banned_at
+      - expires_at
+      properties:
+        workspace:
+          type: string
+        address:
+          type: string
+          description: An IPv4 address, or an IPv6 network of 64 bits.
+          example: 198.51.100.7
+        route:
+          type: string
+          description: Route of the last attack. The ban covers every route of the workspace that has the same setting.
+        attacks:
+          type: integer
+          description: Attacks that led to this ban.
+        abuse_score:
+          type: integer
+          description: Score of the address on AbuseIPDB, from 0 to 100. Missing when it was not asked.
+        bans:
+          type: integer
+          description: How many times the client was banned lately, with this one.
+        banned_at:
+          $ref: '#/components/schemas/Time'
+        expires_at:
+          $ref: '#/components/schemas/Time'
     FindingName:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.
-        `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer.'
+        `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer. `banned`: the address is
+        refused after several attacks, whatever the request is.'
       example: attack
     FindingCount:
       type: object

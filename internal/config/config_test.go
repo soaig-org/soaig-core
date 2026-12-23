@@ -280,6 +280,7 @@ func TestRestrict(t *testing.T) {
 			"plugins: [{name: metrics, plugin: prometheus}]\n"
 	}
 	whole := compile(t, parse(t, workspace("default")), parse(t, workspace("a-team")), parse(t, workspace("b-team")))
+	whole.LiftedBans = []config.SnapshotLiftedBan{{Workspace: "a-team", Address: "192.0.2.1", LiftedAt: 1}, {Workspace: "b-team"}}
 	whole.Clusters = map[string]config.SnapshotCluster{
 		"one": {Workspaces: []string{"a-team"}}, "two": {Workspaces: []string{"b-team", "default"}}, "none": {},
 	}
@@ -439,6 +440,8 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"A":"b\r\nC: d"}}}}`, "config.headers.set.A"},
 		{"plugin", `{"name":"p","plugin":"response-transformer","config":{"headers":{"remove":["Content-Length"]}}}`, "config.headers.remove.0: this value is not allowed here"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":204,"body":"a"}}`, "config"},
+		{"plugin", `{"name":"p","plugin":"ban","config":{"never":["10.0.0.0/40"]}}`, "config.never.0"},
+		{"plugin", `{"name":"p","plugin":"ban","config":{"abuseipdb":{"score":90}}}`, "config.abuseipdb"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header":"Host"}}`, "config.header"},
@@ -574,7 +577,7 @@ func TestManifestsNameTheirAuthor(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 22 || infos[0].Name != "acl" {
+	if len(infos) != 23 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
