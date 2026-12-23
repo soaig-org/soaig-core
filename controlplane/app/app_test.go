@@ -54,6 +54,7 @@ func TestConfigFromEnv(t *testing.T) {
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "yes"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_UPDATE_CHECK": "false"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MONITORING": "yes"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MCP": "1"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/33"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_TRUSTED_PROXIES": "proxy.local"},
@@ -72,12 +73,15 @@ func TestPortalAndUpdateCheckCanBeTurnedOff(t *testing.T) {
 }
 
 func TestMonitoringFromEnv(t *testing.T) {
-	for value, want := range map[string]bool{"": false, "on": true, "off": false} {
+	for _, test := range []struct {
+		monitoring, mcp   string
+		monitored, agents bool
+	}{{"", "", false, false}, {"on", "", true, false}, {"", "on", true, true}, {"off", "off", false, false}} {
 		c, err := app.ConfigFromEnv(environment(map[string]string{
-			"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MONITORING": value,
+			"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MONITORING": test.monitoring, "SOAIG_MCP": test.mcp,
 		}))
-		if err != nil || c.Monitoring != want {
-			t.Errorf("%q: %+v, %v", value, c, err)
+		if err != nil || c.Monitoring != test.monitored || c.MCP != test.agents {
+			t.Errorf("%+v: %+v, %v", test, c, err)
 		}
 	}
 }
@@ -115,7 +119,7 @@ func TestRun(t *testing.T) {
 		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(dir, "control-plane"),
 		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", PortalDir: portalDir,
 		// The tests are a development version, that asks nothing.
-		UpdateCheck: true, Monitoring: true,
+		UpdateCheck: true, Monitoring: true, MCP: true,
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

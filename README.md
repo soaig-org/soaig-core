@@ -114,6 +114,16 @@ With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 second
         for: 2m
 ```
 
+An AI agent can look for the cause. `SOAIG_MCP=on` opens `/mcp` on the port of the Admin API, over the [Model Context Protocol](https://modelcontextprotocol.io), with six tools that only read: problems, gateways, services, attacks, changes and token budgets. Give the agent a token of a user that opens nothing else, with the scope `monitoring`:
+
+```bash
+curl http://localhost:8001/v1/me/tokens -H "Authorization: Bearer $TOKEN_OF_THE_USER" \
+  -d '{"name":"agent","scope":"monitoring","expires_at":"2027-06-30T00:00:00Z"}'
+claude mcp add --transport http soaig http://localhost:8001/mcp --header "Authorization: Bearer $TOKEN_OF_THE_AGENT"
+```
+
+The agent sees the workspaces that this user reads. The answers never hold the path or the fields of a request, which an attacker could fill with instructions. The server also offers the events `problem.opened` and `problem.closed`, for the agents that know the [Events](https://github.com/modelcontextprotocol/modelcontextprotocol) extension, still in beta. The others call `list_problems` on a schedule.
+
 ## Change the configuration
 
 In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. To create the first users, sign in with the administrator token: `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
@@ -246,7 +256,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on, detection of the problems | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on, detection of the problems and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -291,6 +301,7 @@ Control plane:
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
+| `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.

@@ -94,7 +94,7 @@ func (w watched) Audit(_ context.Context, filter store.AuditFilter) ([]store.Aud
 }
 
 func monitored(o *adminapi.Options) {
-	o.Monitoring, o.Version, o.Now = true, "0.5.0", func() time.Time { return now }
+	o.Monitoring, o.MCP, o.Version, o.Now = true, true, "0.5.0", func() time.Time { return now }
 }
 
 func watch(t *testing.T, w watched) client {
@@ -131,6 +131,7 @@ func TestProblemsWithoutMonitoring(t *testing.T) {
 	if got := c.do("GET", "/v1/problems", "", http.StatusOK); len(objects(got)) != 0 || got["monitoring"] != false {
 		t.Errorf("%v", got)
 	}
+	c.do("POST", "/mcp", "{}", http.StatusNotFound)
 }
 
 func TestProblemMetrics(t *testing.T) {
@@ -148,6 +149,7 @@ func TestProblemMetrics(t *testing.T) {
 func TestTokenThatOnlyOpensTheMonitoring(t *testing.T) {
 	c := watch(t, watched{scope: store.ScopeMonitoring}).as("ada")
 	c.do("GET", "/v1/problems", "", http.StatusOK)
+	c.do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusOK)
 	if got := c.scrape().Code; got != http.StatusOK {
 		t.Errorf("got %d", got)
 	}

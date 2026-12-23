@@ -167,7 +167,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
 		Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
-		Monitoring: c.Monitoring, Signals: deps.signals, Logger: logger,
+		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Logger: logger,
 	}
 }
 

@@ -120,6 +120,8 @@ func (s *server) authenticate(next http.Handler) http.Handler {
 // isMonitoring tells whether a token that only opens the monitoring may do this.
 func isMonitoring(r *http.Request) bool {
 	switch r.URL.Path {
+	case mcpPath:
+		return true
 	case "/v1/problems", "/metrics":
 		return r.Method == http.MethodGet
 	default:

@@ -97,8 +97,10 @@ type Options struct {
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
 	Signals *monitoring.Signals
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// MCP opens the monitoring to agents.
+	MCP    bool
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 type server struct {
@@ -194,6 +196,10 @@ func New(options Options) http.Handler {
 	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))
 	root.Handle("/v1/", s.authenticate(api))
 	root.Handle("GET /metrics", s.authenticate(api))
+	if options.MCP {
+		api.Handle("POST "+mcpPath, s.handler(allow(user, s.agentServer().Serve)))
+		root.Handle(mcpPath, s.authenticate(api))
+	}
 	if options.Portal != nil {
 		root.Handle("GET "+portal.Path, options.Portal)
 		root.Handle("GET /{$}", http.RedirectHandler(portal.Path, http.StatusFound))

@@ -37,8 +37,8 @@ type Config struct {
 	Addresses adminapi.Addresses
 	// UpdateCheck asks GitHub whether a newer release exists.
 	UpdateCheck bool
-	// Monitoring looks for problems.
-	Monitoring bool
+	// Monitoring looks for problems. MCP opens them to agents, and needs it.
+	Monitoring, MCP bool
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -72,7 +72,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
 		return c, err
 	}
-	if c.Monitoring, err = onOrOff("SOAIG_MONITORING", "off", or); err != nil {
+	if c.Monitoring, c.MCP, err = monitoringFromEnv(or); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -92,6 +92,16 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
 	return c, err
+}
+
+// monitoringFromEnv reads two switches. Agents need something to read: the second one also
+// turns the first one on.
+func monitoringFromEnv(or func(name, fallback string) string) (monitored, agents bool, err error) {
+	if monitored, err = onOrOff("SOAIG_MONITORING", "off", or); err != nil {
+		return false, false, err
+	}
+	agents, err = onOrOff("SOAIG_MCP", "off", or)
+	return monitored || agents, agents, err
 }
 
 // onOrOff reads a switch.
