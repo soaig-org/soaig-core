@@ -14,6 +14,11 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
       "description": "Unique name in the workspace. It never changes."
     },
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "When false, the gateways refuse its requests with a 503. The route keeps its place: no other route takes them."
+    },
     "service": {
       "type": "string",
       "minLength": 1,

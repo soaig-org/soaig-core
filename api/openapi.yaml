@@ -2425,6 +2425,8 @@ components:
           readOnly: true
         name:
           $ref: schemas/service.json#/properties/name
+        enabled:
+          $ref: schemas/service.json#/properties/enabled
         protocol:
           $ref: schemas/service.json#/properties/protocol
         host:
@@ -2476,6 +2478,8 @@ components:
           readOnly: true
         name:
           $ref: schemas/route.json#/properties/name
+        enabled:
+          $ref: schemas/route.json#/properties/enabled
         service:
           $ref: schemas/route.json#/properties/service
         hosts:

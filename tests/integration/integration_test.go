@@ -337,6 +337,32 @@ routes:
 	}
 }
 
+// A disabled route must not leave its requests to a wider one, which may have no
+// authentication.
+func TestDisabled(t *testing.T) {
+	host := workspace(t, `
+services:
+  - {name: echo, host: echo, port: 8080}
+  - {name: stopped, host: echo, port: 8080, enabled: false}
+routes:
+  - {name: all, service: echo, hosts: [HOST], paths: [/]}
+  - {name: admin, service: echo, hosts: [HOST], paths: [/admin], enabled: false}
+  - {name: stopped, service: stopped, hosts: [HOST], paths: [/stopped]}
+`)
+	for path, want := range map[string]struct {
+		status int
+		text   string
+	}{
+		"/other":   {200, `"/other"`},
+		"/admin/a": {503, "route_disabled"},
+		"/stopped": {503, "service_disabled"},
+	} {
+		if response, body := send(t, host, "GET", path, "", nil); response.StatusCode != want.status || !strings.Contains(body, want.text) {
+			t.Errorf("%s: got %d, %s", path, response.StatusCode, body)
+		}
+	}
+}
+
 // The service builds its links with the port that the client called, whatever the
 // port on which the gateway listens.
 func TestForwardedPort(t *testing.T) {

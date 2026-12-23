@@ -1,4 +1,4 @@
-# 0025. Send a request to another service when the first one fails
+# 0026. Send a request to another service when the first one fails
 
 ## Context
 

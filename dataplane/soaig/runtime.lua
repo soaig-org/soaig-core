@@ -219,6 +219,9 @@ function _M.access()
   end
   ctx.route, ctx.service, ctx.prefix_length = route, route.service, prefix_length
   ctx.max_body_size = body.limit(ctx.service)
+  if route.disabled then
+    return fail(503, route.disabled .. "_disabled", "This " .. route.disabled .. " is turned off.")
+  end
 
   run(route.plan, "access", ctx, true)
   if ctx.exited then

@@ -114,6 +114,22 @@ describe("snapshot.build", function()
     assert.equal(0, built.retries)
   end)
 
+  it("knows which part of a route is turned off", function()
+    local cases = {
+      { nil, nil, nil },
+      { true, true, nil },
+      { false, true, "route" },
+      { true, false, "service" },
+      { false, false, "route" },
+    }
+    for _, case in ipairs(cases) do
+      local document = {
+        format = 1, services = { service({ enabled = case[2] }) }, routes = { route({ enabled = case[1] }) },
+      }
+      assert.equal(case[3], snapshot.build(document).routes[1].disabled)
+    end
+  end)
+
   it("lists the upstreams to check", function()
     local function upstream(check)
       return { name = "u", targets = {}, health_check = check }

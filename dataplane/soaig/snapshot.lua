@@ -78,6 +78,7 @@ local function compile_service(service, upstreams)
     id = service.id,
     name = service.name,
     workspace = service.workspace,
+    disabled = service.enabled == false,
     scheme = service.protocol,
     grpc = service.protocol == "grpc" or service.protocol == "grpcs",
     tls = tls,
@@ -107,6 +108,14 @@ local function compile_services(document)
   return services
 end
 
+--- What is turned off on the way of a request, "route" or "service", if anything.
+local function disabled_part(route, service)
+  if route.enabled == false then
+    return "route"
+  end
+  return service.disabled and "service" or nil
+end
+
 local function compile_route(route, services, prepared)
   local service = services[route.service]
   if not service then
@@ -120,6 +129,7 @@ local function compile_route(route, services, prepared)
     id = route.id,
     name = route.name,
     workspace = route.workspace,
+    disabled = disabled_part(route, service),
     hosts = route.hosts,
     paths = route.paths,
     methods = route.methods,
