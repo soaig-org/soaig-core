@@ -84,6 +84,35 @@ func TestWorkspaceHosts(t *testing.T) {
 	}
 }
 
+// A route without host serves the hosts of its workspace, whenever they change.
+func TestRoutesFollowTheirWorkspace(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	if _, err := s.Create(ctx, service(t, "s", "s")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, entity(t, "default", config.KindRoute, `{"name":"r","service":"s","paths":["/"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	published, _ := latest(t, s)
+	for _, hosts := range [][]string{{"shop.example.com"}, {"*.example.com", "example.org"}, nil} {
+		if _, err := s.LimitWorkspace(ctx, "default", hosts); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, body := latest(t, s)
+		if snapshot.Version == published.Version || !slices.Equal(body.Routes[0].Hosts, hosts) {
+			t.Errorf("version %d serves %v, want %v", snapshot.Version, body.Routes[0].Hosts, hosts)
+		}
+		published = snapshot
+	}
+	_, err := s.LimitWorkspace(ctx, "default", []string{})
+	refused(t, err, `an administrator gave no host to the workspace "default"`)
+
+	// Its document stays without host, or it would stop following.
+	if stored, err := s.Get(ctx, "default", config.KindRoute, "r"); err != nil || strings.Contains(string(stored.Spec), "hosts") {
+		t.Errorf("%s, %v", stored.Spec, err)
+	}
+}
+
 // A failure while the limits are read or saved changes nothing.
 func TestWorkspaceHostsFail(t *testing.T) {
 	for name, statement := range map[string]string{
