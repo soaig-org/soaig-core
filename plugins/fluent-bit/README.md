@@ -1,6 +1,6 @@
 # fluent-bit
 
-Sends each request and its response, with their headers and bodies, to the [HTTP input](https://docs.fluentbit.io/manual/data-pipeline/inputs/http) of Fluent Bit. For an entry without headers and bodies, use [`http-log`](../http-log).
+Sends each request and its response, with the headers and bodies that you choose, to the [HTTP input](https://docs.fluentbit.io/manual/data-pipeline/inputs/http) of Fluent Bit. For an entry without headers and bodies, use [`http-log`](../http-log).
 
 ```yaml
 plugins:
@@ -42,6 +42,24 @@ Every option is in [`schema.json`](schema.json).
 }
 ```
 
+The first fields are the summary of the request: they are always there. `include` chooses the rest, and sends everything by default:
+
+| Value | Field |
+| --- | --- |
+| `request_headers` | `request.headers` |
+| `query_parameters` | `request.query` |
+| `request_body` | `request.body` |
+| `response_headers` | `response.headers` |
+| `response_body` | `response.body` |
+
+For the headers only:
+
+```yaml
+include: [request_headers, response_headers]
+```
+
+What is not chosen is not read, and costs nothing. An empty list sends the summary alone.
+
 - The request is the one that the other plugins have left: a key that `key-auth` removed is not there.
 - A body longer than `max_body_bytes` is cut, and `body_truncated` is true.
 - A body that is not UTF-8 text, for instance a compressed one, is in base64, and `body_encoding` says so.
@@ -49,8 +67,8 @@ Every option is in [`schema.json`](schema.json).
 
 ## Personal data
 
-The values of the headers and query parameters that usually hold secrets are hidden. Add yours with `hide`. **Bodies are sent as they are**, with the passwords and personal data they hold. On a route that receives some, set `max_body_bytes` to 0, or remove the fields in Fluent Bit.
+The values of the headers and query parameters that usually hold secrets are hidden. Add yours with `hide`. **Bodies are sent as they are**, with the passwords and personal data they hold. On a route that receives some, leave `request_body` and `response_body` out of `include`, or remove the fields in Fluent Bit.
 
 ## Effect on the traffic
 
-Entries leave in batches, after the response: as soon as a batch is full, or after `flush_interval`. Streams still flow as they arrive. When Fluent Bit is slow or down, each worker keeps up to 10,000 entries or 32 MB for each configuration of the plugin, then drops the new ones and counts them in `soaig_queue_dropped_total`. While a request runs, it uses up to twice `max_body_bytes` of memory to keep the start of both bodies.
+Entries leave in batches, after the response: as soon as a batch is full, or after `flush_interval`. Streams still flow as they arrive. When Fluent Bit is slow or down, each worker keeps up to 10,000 entries or 32 MB for each configuration of the plugin, then drops the new ones and counts them in `soaig_queue_dropped_total`. While a request runs, it uses up to twice `max_body_bytes` of memory to keep the start of both bodies, or once when `include` has only one.
