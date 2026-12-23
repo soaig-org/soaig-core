@@ -28,6 +28,7 @@ http {
     lua_shared_dict soaig_activity 2m;
     lua_shared_dict soaig_bans 4m;
     lua_shared_dict soaig_budgets 2m;
+    lua_shared_dict soaig_cache @SOAIG_CACHE_SIZE@;
     lua_shared_dict soaig_control 1m;
     lua_shared_dict soaig_counters @SOAIG_COUNTERS_SIZE@;
     lua_shared_dict soaig_findings 2m;

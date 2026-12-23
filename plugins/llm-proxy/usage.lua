@@ -61,7 +61,7 @@ local function read_document(call, text)
   local document = object(cjson.decode(text))
   -- Events of Responses and of Anthropic hold the answer in a field.
   for _, holder in ipairs({ document, object(document.response), object(document.message) }) do
-    if type(holder.usage) == "table" then
+    if type(holder.usage) == "table" and not call.cached then
       readers[call.format](call, holder.usage, document)
     end
   end

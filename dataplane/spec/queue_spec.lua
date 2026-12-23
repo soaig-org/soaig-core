@@ -2,11 +2,16 @@ local metrics = require "soaig.metrics"
 local queue = require "soaig.queue"
 
 describe("queue", function()
-  local request, sent, results, slept, now
+  local request, timers, sent, results, slept, now, exiting
 
   before_each(function()
-    sent, results, slept, now = {}, {}, {}, 1000
+    timers, sent, results, slept, now, exiting = {}, {}, {}, {}, 1000, false
     request = helpers.request({ sleep = function(seconds) slept[#slept + 1] = seconds end, now = function() return now end })
+    request.worker = setmetatable({ exiting = function() return exiting end }, { __index = ngx.worker })
+    request.timer.at = function(delay, callback, ...)
+      timers[#timers + 1] = { delay = delay, callback = callback, arguments = { ... } }
+      return true
+    end
   end)
   after_each(function()
     metrics.flush()
@@ -29,21 +34,63 @@ describe("queue", function()
     })
   end
 
-  local function run(premature)
-    request.timer.callback(premature or false, unpack(request.timer.arguments))
+  --- Runs the oldest timer, and returns its delay.
+  local function run()
+    local timer = table.remove(timers, 1)
+    timer.callback(exiting, unpack(timer.arguments))
+    return timer.delay
   end
 
-  it("groups entries", function()
+  it("waits for more entries before it sends a small batch", function()
+    local q = new()
+    q:push(1)
+    assert.same({}, sent)
+    assert.equal(1, run())
+    assert.same({ "1" }, sent)
+    assert.same({}, timers)
+    q:push(2)
+    assert.equal(1, run())
+    assert.same({ "1", "2" }, sent)
+  end)
+
+  it("sends full batches without waiting", function()
     local q = new()
     for i = 1, 5 do
       q:push(i)
     end
-    assert.same({}, sent)
-    run()
+    assert.equal(2, #timers)
+    local interval = table.remove(timers, 1)
+    assert.equal(0, run())
+    assert.same({ "1,2", "3,4" }, sent)
+    timers[1] = interval
+    assert.equal(1, run())
     assert.same({ "1,2", "3,4", "5" }, sent)
-    q:push(6)
+    assert.same({}, timers)
+  end)
+
+  it("sends one batch at a time", function()
+    local q
+    q = queue.new({
+      name = "test", size = 2, interval = 1,
+      send = function(entries)
+        sent[#sent + 1] = table.concat(entries, ",")
+        if #sent == 1 then
+          -- Entries come, and the interval ends, during the first call.
+          for _, entry in ipairs({ "c", "d", "e" }) do
+            q:push(entry)
+          end
+          run()
+        end
+        return true
+      end,
+    })
+    q:push("a")
+    q:push("b")
+    table.insert(timers, 1, table.remove(timers))
     run()
-    assert.equal("6", sent[4])
+    assert.same({ "a,b", "c,d" }, sent)
+    assert.equal(1, run())
+    assert.same({ "a,b", "c,d", "e" }, sent)
   end)
 
   it("tries again, then gives up", function()
@@ -65,10 +112,14 @@ describe("queue", function()
 
   it("sends what is left when the worker stops", function()
     local q = new()
-    q:push("a")
+    for _, entry in ipairs({ "a", "b", "c" }) do
+      q:push(entry)
+    end
     results = { "refused" }
-    run(true)
-    assert.same({ "a" }, sent)
+    exiting = true
+    run()
+    run()
+    assert.same({ "a,b", "c" }, sent)
     assert.same({}, slept)
   end)
 
@@ -92,6 +143,10 @@ describe("queue", function()
     for _, entry in ipairs({ "aa", "bb", "c", "too long", "d" }) do
       q:push(entry)
     end
+    local interval = table.remove(timers, 1)
+    assert.equal(0, run())
+    assert.same({ "aa,bb", "c", "too long" }, sent)
+    timers[1] = interval
     run()
     assert.same({ "aa,bb", "c", "too long", "d" }, sent)
 
