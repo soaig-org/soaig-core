@@ -100,17 +100,22 @@ function _M.request(options)
   return fake
 end
 
---- A request with the context that the access phase prepares.
-function _M.context(options)
-  options = options or {}
-  local request = _M.request(options)
+local function index_consumers(list)
   local consumers, custom_ids = {}, {}
-  for _, consumer in ipairs(options.consumers or {}) do
+  for _, consumer in ipairs(list) do
     consumers[consumer.id] = consumer
     if consumer.custom_id then
       custom_ids[consumer.custom_id] = consumer
     end
   end
+  return consumers, custom_ids
+end
+
+--- A request with the context that the access phase prepares.
+function _M.context(options)
+  options = options or {}
+  local request = _M.request(options)
+  local consumers, custom_ids = index_consumers(options.consumers or {})
   request.ctx.soaig = {
     path = options.path or "/",
     prefix_length = options.prefix_length or 0,
@@ -121,6 +126,7 @@ function _M.context(options)
       custom_ids = { default = custom_ids },
       credentials = options.credentials or {},
       service_names = { default = options.services or {} },
+      lifted_bans = options.lifted_bans or {},
     },
     consumer = options.consumer,
     max_body_size = options.max_body_size or 1000,
@@ -145,7 +151,7 @@ end
 function _M.reset()
   _G.ngx = real
   for _, name in ipairs({
-    "soaig_activity", "soaig_budgets", "soaig_control", "soaig_counters", "soaig_findings", "soaig_findings_details",
+    "soaig_activity", "soaig_bans", "soaig_budgets", "soaig_control", "soaig_counters", "soaig_findings", "soaig_findings_details",
     "soaig_health", "soaig_metrics",
   }) do
     real.shared[name]:flush_all()

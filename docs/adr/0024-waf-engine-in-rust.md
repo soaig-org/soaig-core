@@ -11,6 +11,7 @@ Three ways were measured: Coraza with other settings of the Go compiler and of i
 ## Decision
 
 - `soaig-waf` is a program in Rust, in [`waf/`](../../waf), on the library zentinel-modsec. It answers the same messages on the same socket: the plugin, its configuration and the portal do not change.
+- The engine starts with the first configuration that uses the plugin, and runs until the gateway stops. The plugin writes in a pipe that the entrypoint reads. Without the plugin, the engine took 8 MB of memory for nothing.
 - An engine of our own was not written. The library has 35,000 lines, and attackers look for the differences between an engine and the one that the rules were made for.
 - The version of the library is fixed. The tests send it the 4,575 requests published with the rules, and compare its answers with what these tests expect and with Coraza. Each difference is listed with its reason. An update that adds one fails.
 - Coraza stays in the tests only. It is in no program that we publish.

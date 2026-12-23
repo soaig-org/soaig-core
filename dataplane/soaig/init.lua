@@ -1,6 +1,8 @@
 --- Plugin SDK. This module is the only API a plugin may use.
 -- Its functions follow semantic versioning: a breaking change bumps the major
 -- number of `soaig.version`.
+local addresses = require "soaig.addresses"
+local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
@@ -32,6 +34,10 @@ local soaig = {
   counters = { get = counters.get, add = counters.add },
   log = {},
   crypto = {},
+  -- IPv4 and IPv6 addresses, see soaig.addresses.
+  addresses = {
+    parse = addresses.parse, ranges = addresses.ranges, within = addresses.within, is_public = addresses.is_public,
+  },
   -- Calls to other services, see soaig.http.
   http = { request = http.request, post = http.post },
   -- Batches sent outside of requests, see soaig.queue.
@@ -41,6 +47,8 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
+  -- Clients refused for a while, see soaig.bans.
+  bans = { use = bans.use, add = bans.add, claim = bans.claim, hold = bans.hold },
   llm = {},
 }
 
@@ -515,6 +523,8 @@ end
 --             without rules is only counted. Never put there a value sent by the client.
 function soaig.findings.record(conf, found)
   local ctx = context()
+  ctx.findings = ctx.findings or {}
+  ctx.findings[#ctx.findings + 1] = found
   local consumer = ctx.consumer
   findings.record({
     route = ctx.route.id,
@@ -531,6 +541,12 @@ function soaig.findings.record(conf, found)
       consumer = consumer and consumer.name,
     },
   })
+end
+
+--- What the plugins found suspicious in this request, as they gave it to
+-- soaig.findings.record.
+function soaig.findings.list()
+  return context().findings or {}
 end
 
 --- Shows a budget of the current consumer in the Admin API, each time that it is used.
@@ -552,6 +568,14 @@ function soaig.budgets.track(conf, budget)
       last_used_at = ngx.time(),
     })
   end
+end
+
+--- What the workspace of the route knows of the client at this address, given in bytes.
+-- See soaig.bans.find. Every plugin that bans in this workspace shares the bans, but
+-- only the ones that look at them refuse the client. Call soaig.bans.use in `prepare`.
+function soaig.bans.find(address)
+  local ctx = context()
+  return bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
 end
 
 -- models --------------------------------------------------------------------

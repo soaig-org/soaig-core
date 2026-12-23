@@ -69,7 +69,8 @@ describe("status", function()
     assert.is_nil(public.activity)
     local _, private = answer("report")
     assert.same({
-      services = {}, consumers = {}, findings = { counts = {}, rules = {}, requests = {} }, budgets = {}, missing_secrets = {},
+      services = {}, consumers = {}, findings = { counts = {}, rules = {}, requests = {} }, bans = {}, budgets = {},
+      missing_secrets = {},
     }, private.activity)
   end)
 

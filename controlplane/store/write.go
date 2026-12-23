@@ -118,5 +118,6 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	for _, cluster := range clusters {
 		snapshot.Clusters[cluster.Name] = cluster.SnapshotCluster
 	}
-	return snapshot, nil
+	snapshot.LiftedBans, err = listLiftedBans(ctx, tx)
+	return snapshot, err
 }
