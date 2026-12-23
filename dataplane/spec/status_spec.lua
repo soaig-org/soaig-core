@@ -68,7 +68,9 @@ describe("status", function()
     local _, public = answer("status")
     assert.is_nil(public.activity)
     local _, private = answer("report")
-    assert.same({ services = {}, consumers = {} }, private.activity)
+    assert.same({
+      services = {}, consumers = {}, findings = { counts = {}, rules = {}, requests = {} },
+    }, private.activity)
   end)
 
   it("exposes metrics", function()

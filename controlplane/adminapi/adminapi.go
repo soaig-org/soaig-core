@@ -30,7 +30,8 @@ type Store interface {
 	Apply(ctx context.Context, d *config.Declaration, dryRun bool) ([]config.Change, error)
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	DataPlanes(context.Context) ([]store.DataPlane, error)
-	Activities(context.Context) ([]store.Activity, error)
+	Activities(context.Context) ([]store.Report, error)
+	Findings(context.Context) ([]store.Report, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -122,6 +123,7 @@ func (s *server) routes() []route {
 		{"DELETE /v1/clusters/{name}", administrator, s.deleteCluster},
 		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
 		{"GET /v1/activity", signedIn, s.getActivity},
+		{"GET /v1/findings", signedIn, s.getFindings},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},

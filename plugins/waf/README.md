@@ -16,7 +16,7 @@ Every option is in [`schema.json`](schema.json).
 ## Turn it on without breaking anything
 
 1. Start with `mode: detect`. Nothing is refused.
-2. Look at what it finds in the logs of the gateway:
+2. Look at what it finds in the page Security of the portal: the attacks of the last 24 hours, the rules that match the most and the last suspicious requests. A button there adds the exception of the step 3. The logs of the gateway tell the same:
 
    ```json
    {"request_id":"7b74…","workspace":"default","route":"orders","waf":{"finding":"attack","refused":false,"score":5,"rules":[{"id":942100,"message":"SQL Injection Attack Detected via libinjection","fields":["ARGS:json.items.0.note"]}]}}
@@ -31,7 +31,7 @@ Every option is in [`schema.json`](schema.json).
 
 4. When only attacks are left, change to `mode: block`.
 
-The plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
+The gateways keep the findings of the portal in memory, for 24 hours and until they restart, with the last 20 requests of each route. `GET /v1/findings` of the Admin API gives them. To keep them longer, the plugins `http-log` and `fluent-bit` send the same finding with the request, under `waf`. The logs and the portal hold the names of the fields, never their values. In a body that is not made of fields, such as plain text, the rules take the text for a name: its first characters may be there.
 
 ## Your own rules
 

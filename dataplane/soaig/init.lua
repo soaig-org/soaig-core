@@ -3,6 +3,7 @@
 -- number of `soaig.version`.
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
+local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
@@ -32,6 +33,7 @@ local soaig = {
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
   secrets = {},
+  findings = {},
   llm = {},
 }
 
@@ -451,6 +453,33 @@ end
 -- request: it may change. Returns nil when the gateway does not have it.
 function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
+end
+
+--- Shows something suspicious in the page Security of the portal, in the access phase.
+-- `conf` is the configuration that the plugin received. `found` holds:
+--   finding   short name, such as "attack"
+--   refused   whether the client is refused
+--   score     how serious it is
+--   rules     what matched, as a list of { id or name, message, fields }. A finding
+--             without rules is only counted. Never put there a value sent by the client.
+function soaig.findings.record(conf, found)
+  local ctx = context()
+  local consumer = ctx.consumer
+  findings.record({
+    route = ctx.route.id,
+    plugin = conf._id,
+    finding = found.finding,
+    refused = found.refused or false,
+    score = found.score,
+    rules = found.rules,
+    request = {
+      request_id = ngx.var.request_id,
+      method = ngx.req.get_method(),
+      path = printable(ctx.path),
+      client = ngx.var.remote_addr,
+      consumer = consumer and consumer.name,
+    },
+  })
 end
 
 -- models --------------------------------------------------------------------

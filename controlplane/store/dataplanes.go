@@ -46,7 +46,7 @@ func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) erro
 
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
-	// The activity names services and consumers of every workspace: see Activities.
+	// The activity names objects of every workspace: see Activities and Findings.
 	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at
 		FROM data_planes ORDER BY name`)
 	if err != nil {
@@ -55,18 +55,27 @@ func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[DataPlane])
 }
 
-// Activity is what a gateway last said of the services and the consumers.
-type Activity struct {
+// Report is what a gateway last said on a subject.
+type Report struct {
 	Cluster    string
 	LastSeenAt time.Time
-	Report     json.RawMessage
+	Content    json.RawMessage
 }
 
-// Activities returns the last activity of each gateway that reports one.
-func (s *Store) Activities(ctx context.Context) ([]Activity, error) {
-	rows, err := s.pool.Query(ctx, "SELECT cluster, last_seen_at, status->'activity' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+// Activities returns what each gateway said of the services and the consumers.
+func (s *Store) Activities(ctx context.Context) ([]Report, error) {
+	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+}
+
+// Findings returns what the plugins of each gateway found suspicious.
+func (s *Store) Findings(ctx context.Context) ([]Report, error) {
+	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'findings' FROM data_planes WHERE status->'activity' ? 'findings' ORDER BY name")
+}
+
+func (s *Store) reports(ctx context.Context, query string) ([]Report, error) {
+	rows, err := s.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Activity])
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Report])
 }
