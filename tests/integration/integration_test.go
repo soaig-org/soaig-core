@@ -393,6 +393,28 @@ func TestStream(t *testing.T) {
 	}
 }
 
+// Only WebSocket is relayed.
+func TestUpgradeToAnotherProtocol(t *testing.T) {
+	host := workspace(t, plain)
+	for _, protocols := range [][]string{{"custom"}, {"websocket, custom"}, {"custom", "websocket"}} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, gateway+"/upgrade", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		request.Header = http.Header{"Connection": {"Upgrade"}, "Upgrade": protocols}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		// The service answers 426 when it receives no Upgrade header.
+		if response.StatusCode != http.StatusUpgradeRequired {
+			t.Errorf("Upgrade: %q: got %d", protocols, response.StatusCode)
+		}
+	}
+}
+
 func TestUpgrade(t *testing.T) {
 	host := workspace(t, plain)
 	conn, err := net.Dial("tcp", strings.TrimPrefix(gateway, "http://"))

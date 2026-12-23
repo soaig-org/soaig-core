@@ -68,7 +68,13 @@ http {
     init_by_lua_block { require("soaig.runtime").init() }
     init_worker_by_lua_block { require("soaig.runtime").init_worker() }
 
-    map $http_upgrade $soaig_connection {
+    # WebSocket is the only protocol that a client can change to. The router and the
+    # plugins only see the request that opens the connection.
+    map $http_upgrade $soaig_upgrade {
+        default         "";
+        "~*^websocket$" websocket;
+    }
+    map $soaig_upgrade $soaig_connection {
         default upgrade;
         ""      "";
     }
@@ -149,7 +155,7 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Host $soaig_upstream_host;
             proxy_set_header Connection $soaig_connection;
-            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Upgrade $soaig_upgrade;
             proxy_set_header X-Real-IP $soaig_sent_address;
             proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
