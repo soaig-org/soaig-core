@@ -106,7 +106,7 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err != nil {
 		return nil, err
 	}
-	if err := limits.Check(entities); err != nil {
+	if err := limits.Check(s.withProvided(entities)); err != nil {
 		return nil, err
 	}
 	limits.Complete(snapshot)

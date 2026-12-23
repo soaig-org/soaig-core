@@ -3,6 +3,8 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // entityKeyword marks, in the schema of a plugin, a field that names an entity of the
@@ -18,9 +20,7 @@ type reference struct {
 
 // addReferences finds the services that the configuration of a plugin names.
 func (c *compiler) addReferences(e Entity, spec PluginSpec) {
-	var config any
-	_ = json.Unmarshal(spec.Config, &config) // Normalize has read it already
-	walk(c.catalog.plugins[spec.Plugin].schema.document, config, "config", func(path, name string) {
+	c.catalog.plugins[spec.Plugin].schema.references(spec.Config, func(path, name string) {
 		id, ok := c.ids[refKey(e.Workspace, KindService, name)]
 		if !ok {
 			c.fail(e, path, "service %q does not exist", name)
@@ -30,7 +30,21 @@ func (c *compiler) addReferences(e Entity, spec PluginSpec) {
 	})
 }
 
-// walk calls found for each value whose schema has the keyword.
+// references calls found for each service that the configuration of a plugin names.
+func (s schema) references(config json.RawMessage, found func(path, name string)) {
+	var document any
+	_ = json.Unmarshal(config, &document) // Normalize has read it already
+	walk(s.document, document, "config", found)
+}
+
+// services lists the services that the configuration of a plugin names, in order.
+func (s schema) services(config json.RawMessage) []string {
+	var names []string
+	s.references(config, func(_, name string) { names = append(names, name) })
+	return names
+}
+
+// walk calls found for each value whose schema has the keyword, always in the same order.
 func walk(schema map[string]any, value any, path string, found func(path, name string)) {
 	switch value := value.(type) {
 	case string:
@@ -39,9 +53,9 @@ func walk(schema map[string]any, value any, path string, found func(path, name s
 		}
 	case map[string]any:
 		properties, _ := schema["properties"].(map[string]any)
-		for name, item := range value {
+		for _, name := range slices.Sorted(maps.Keys(value)) {
 			property, _ := properties[name].(map[string]any)
-			walk(property, item, path+"."+name, found)
+			walk(property, value[name], path+"."+name, found)
 		}
 	case []any:
 		items, _ := schema["items"].(map[string]any)

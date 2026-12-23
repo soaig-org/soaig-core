@@ -573,7 +573,7 @@ func TestLuaMatchesManifests(t *testing.T) {
 		}
 		var phases []string
 		for _, match := range regexp.MustCompile(`function _M\.(\w+)\(`).FindAllStringSubmatch(string(source), -1) {
-			if match[1] != "prepare" {
+			if match[1] != "prepare" && match[1] != "secrets" {
 				phases = append(phases, match[1])
 			}
 		}

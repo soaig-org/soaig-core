@@ -181,6 +181,16 @@ local function index_custom_ids(consumers)
   return index
 end
 
+--- Names of the secrets that the plugins of the routes need, by workspace.
+local function index_secrets(document, prepared)
+  local index = {}
+  for _, route in ipairs(document.routes or {}) do
+    index[route.workspace] = index[route.workspace] or {}
+    plugins.collect_secrets(route.plugins, prepared, index[route.workspace])
+  end
+  return index
+end
+
 --- When the bans of a client were lifted, by the key of the client.
 local function index_lifted_bans(lifted)
   local index = {}
@@ -239,6 +249,7 @@ function _M.build(document)
     global_plan = global_plan,
     lifted_bans = index_lifted_bans(document.lifted_bans),
     plugins = prepared,
+    secrets = index_secrets(document, prepared),
   }
 end
 

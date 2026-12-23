@@ -12,7 +12,8 @@ describe("balancer", function()
   end
 
   local function context(to, retries)
-    return { service = to, route = { retries = retries or 2, connect_timeout = 1, write_timeout = 2, read_timeout = 3 } }
+    local route = { service = to, retries = retries or 2, connect_timeout = 1, write_timeout = 2, read_timeout = 3 }
+    return { service = to, route = route }
   end
 
   before_each(function()
@@ -54,7 +55,7 @@ describe("balancer", function()
     local replacement = service({ target("b") })
     replacement.retries, replacement.connect_timeout, replacement.write_timeout, replacement.read_timeout = 0, 4, 5, 6
     local ctx = context(replacement)
-    ctx.failures = { {} }
+    ctx.route.service = service({ target("a") })
     request.ctx.soaig = ctx
     assert.is_true(balancer.prepare(ctx))
     balancer.run()

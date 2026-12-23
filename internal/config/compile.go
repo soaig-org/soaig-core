@@ -1,7 +1,6 @@
 package config
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -26,14 +25,12 @@ func (c *Catalog) Compile(entities []Entity, version uint64) (*Snapshot, error) 
 }
 
 func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error) {
-	entities = slices.Clone(entities)
-	slices.SortFunc(entities, func(a, b Entity) int {
-		return cmp.Or(strings.Compare(a.Workspace, b.Workspace), strings.Compare(string(a.Kind), string(b.Kind)), strings.Compare(a.Name, b.Name))
-	})
+	entities = slices.Concat(entities, c.catalog.Provided(entities))
+	slices.SortFunc(entities, compareEntities)
 	for _, e := range entities {
 		key := refKey(e.Workspace, e.Kind, e.Name)
 		if _, exists := c.ids[key]; exists {
-			c.fail(e, "", "this name is already used")
+			c.failName(e)
 		}
 		c.ids[key] = e.ID
 	}
@@ -70,6 +67,14 @@ func refKey(workspace string, kind Kind, name string) string {
 
 func (c *compiler) fail(e Entity, path, format string, args ...any) {
 	c.problems = append(c.problems, Problem{Entity: e.ref(), Path: path, Message: fmt.Sprintf(format, args...)})
+}
+
+func (c *compiler) failName(e Entity) {
+	if e.ProvidedBy != "" {
+		c.fail(e, "name", "a %s already has the name %q, which this plugin gives to its own", e.Kind, e.Name)
+		return
+	}
+	c.fail(e, "", "this name is already used")
 }
 
 // lookup returns the identifier of a referenced entity of the same workspace.
@@ -164,6 +169,9 @@ func (c *compiler) addBinding(e Entity) {
 	if !spec.Enabled {
 		return
 	}
+	if len(spec.Paths) > 0 && !c.enterRoute(e, &spec) {
+		return
+	}
 	scope := strings.Join([]string{e.Workspace, spec.Plugin, spec.Service, spec.Route, spec.Consumer}, "/")
 	if other, exists := c.seen[scope]; exists {
 		c.fail(e, "", "%s already runs plugin %s in the same scope", other.ref(), spec.Plugin)
@@ -177,6 +185,17 @@ func (c *compiler) addBinding(e Entity) {
 		c.bindings[e.Workspace] = in
 	}
 	in.add(binding{entity: e, spec: spec})
+}
+
+// enterRoute limits a plugin with paths of its own to the route that it brings.
+func (c *compiler) enterRoute(e Entity, spec *PluginSpec) bool {
+	id, exists := c.ids[refKey(e.Workspace, KindRoute, e.Name)]
+	spec.Route = id
+	if !exists && len(c.catalog.plugins[spec.Plugin].schema.services(spec.Config)) == 0 {
+		c.fail(e, "config", "names no service to send the requests to")
+		return false
+	}
+	return true
 }
 
 // checkPath refuses the paths that no normalized request can match.

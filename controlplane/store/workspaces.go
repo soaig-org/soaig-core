@@ -99,7 +99,7 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 		if err := record(ctx, tx, entry); err != nil {
 			return err
 		}
-		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(entities, saved.Name))
+		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(s.withProvided(entities), saved.Name))
 	})
 	if err != nil {
 		return Workspace{}, err

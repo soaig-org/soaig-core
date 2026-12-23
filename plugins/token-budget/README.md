@@ -1,6 +1,6 @@
 # token-budget
 
-Gives each consumer an amount of LLM tokens per day or per month. It needs [`llm-proxy`](../llm-proxy) on the same route, and refuses every request without it.
+Gives each consumer an amount of LLM tokens per day or per month. It needs [`llm-proxy`](../llm-proxy) on the same route, and refuses every request without it. For an `llm-proxy` with paths of its own, `route` is the name of that plugin.
 
 ```yaml
 plugins:

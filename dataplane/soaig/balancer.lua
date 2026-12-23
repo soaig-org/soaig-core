@@ -33,9 +33,9 @@ local function next_target(service)
 end
 
 --- Timeouts and retries: a route may change those of its service, but says nothing
--- of the services that replace it.
+-- of the others.
 local function limits(ctx)
-  return ctx.failures and ctx.service or ctx.route
+  return ctx.service == ctx.route.service and ctx.route or ctx.service
 end
 
 --- Chooses the first target in the access phase, where DNS queries can yield.

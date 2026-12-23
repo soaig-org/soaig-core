@@ -33,6 +33,11 @@ function _M.prepare(config)
   }
 end
 
+--- Names of the secrets that the gateway needs, to tell when one is missing.
+function _M.secrets(conf)
+  return { conf.abuseipdb and conf.abuseipdb.secret }
+end
+
 --- The client of this request, or nil when it must never be banned. A private address is
 -- often the one of a load balancer, which speaks for everybody.
 local function client_of(conf)

@@ -29,6 +29,11 @@ function _M.prepare(config)
   }
 end
 
+--- Names of the secrets that the gateway needs, to tell when one is missing.
+function _M.secrets(conf)
+  return { conf.secret }
+end
+
 --- The grant of this application. It changes with the secret.
 local function grant_of(conf, secret)
   if conf.granted_with ~= secret then

@@ -82,12 +82,15 @@ type activityReport struct {
 		Service    string `json:"service"`
 		LastSeenAt int64  `json:"last_seen_at"`
 	} `json:"consumers"`
+	MissingSecrets []ref `json:"missing_secrets"`
 }
 
 // activity joins the reports of the gateways.
 type activity struct {
 	services  map[ref]*serviceActivity
 	consumers map[ref]*consumerActivity
+	// secrets are the ones that at least one gateway needs and does not have.
+	secrets map[ref]bool
 }
 
 // add keeps what a report says of the workspaces that allowed accepts.
@@ -110,6 +113,11 @@ func (a activity) add(report activityReport, allowed func(workspace string) bool
 			a.consumers[use.ref] = &consumerActivity{ref: use.ref}
 		}
 		a.consumers[use.ref].add(use.Service, time.Unix(use.LastSeenAt, 0).UTC())
+	}
+	for _, secret := range report.MissingSecrets {
+		if allowed(secret.Workspace) {
+			a.secrets[secret] = true
+		}
 	}
 }
 
@@ -164,7 +172,7 @@ func (s *server) joinReports(
 }
 
 func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
-	joined := activity{services: map[ref]*serviceActivity{}, consumers: map[ref]*consumerActivity{}}
+	joined := activity{services: map[ref]*serviceActivity{}, consumers: map[ref]*consumerActivity{}, secrets: map[ref]bool{}}
 	err := s.joinReports(r, s.Store.Activities, func(latest store.Report, allowed func(string) bool) error {
 		var report activityReport
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
@@ -177,6 +185,8 @@ func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	services, consumers := joined.sorted()
-	reply(w, http.StatusOK, map[string]any{"services": services, "consumers": consumers})
+	secrets := slices.AppendSeq([]ref{}, maps.Keys(joined.secrets))
+	slices.SortFunc(secrets, ref.compare)
+	reply(w, http.StatusOK, map[string]any{"services": services, "consumers": consumers, "missing_secrets": secrets})
 	return nil
 }

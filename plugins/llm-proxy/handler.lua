@@ -3,6 +3,7 @@
 -- stays the same: only the address and the key change for the client.
 local cjson = require "cjson.safe"
 local json = require "plugins.llm-proxy.json"
+local providers = require "plugins.llm-proxy.providers"
 local soaig = require "soaig"
 local usage = require "plugins.llm-proxy.usage"
 
@@ -15,13 +16,23 @@ local ENDPOINTS = {
     ["/chat/completions"] = "chat",
     ["/responses"] = "responses",
     ["/responses/compact"] = "responses",
-    ["/responses/input_tokens"] = "free",
+    ["/responses/input_tokens"] = "responses",
     ["/embeddings"] = "embeddings",
   },
   anthropic = {
     ["/messages"] = "messages",
-    ["/messages/count_tokens"] = "free",
+    ["/messages/count_tokens"] = "messages",
   },
+}
+
+-- The ones that consume no token.
+local FREE = { ["/responses/input_tokens"] = true, ["/messages/count_tokens"] = true }
+
+local REFUSALS = {
+  unknown_endpoint = { 404, "unknown_endpoint", "The gateway does not serve this address of the provider." },
+  model_not_allowed = { 403, "model_not_allowed", "This model is not allowed here." },
+  provider_key_missing = { 503, "provider_key_missing", "The gateway has no key for this provider." },
+  service_disabled = { 503, "service_disabled", "This service is turned off." },
 }
 
 local CREDENTIALS = { "Authorization", "X-API-Key", "API-Key" }
@@ -36,48 +47,73 @@ for _, name in ipairs({
 end
 
 function _M.prepare(config)
-  local allowed
-  for _, model in ipairs(config.models) do
-    allowed = allowed or {}
-    allowed[model] = true
-  end
-  local fallbacks = {}
-  -- A configuration saved before version 0.5.0 does not have this field.
-  for i, provider in ipairs(config.fallbacks or {}) do
-    fallbacks[i] = {
-      service = provider.service,
-      secret = provider.secret,
-      models = next(provider.models) and provider.models,
-      stream_usage = provider.stream_usage,
-    }
-  end
+  local list = providers.prepare(config)
   return {
+    -- Nil on the paths of the plugin, where the call tells the format.
     format = config.format,
-    endpoints = ENDPOINTS[config.format],
-    secret = config.secret,
-    aliases = config.aliases,
-    allowed = allowed,
-    stream_usage = config.stream_usage,
-    fallbacks = fallbacks,
+    providers = list,
+    models = config.providers and providers.models(list),
   }
 end
 
---- "chat", "responses", "messages" or "embeddings" for a call that consumes
--- tokens, "free" for one that does not, "models" for their list, "budget" for what
--- token-budget answers, or nil.
-local function endpoint(conf)
+--- Names of the secrets that the gateway needs, to tell when one is missing.
+function _M.secrets(conf)
+  local names = {}
+  for _, provider in ipairs(conf.providers) do
+    names[#names + 1] = provider.secret
+  end
+  return names
+end
+
+local function refuse(reason)
+  return soaig.llm.refuse(unpack(REFUSALS[reason]))
+end
+
+--- Finds a call among the ones of a format, or of any of them.
+local function find_operation(format, path)
+  for name, operations in pairs(ENDPOINTS) do
+    if operations[path] and (not format or format == name) then
+      return { name = operations[path], format = name, free = FREE[path] }
+    end
+  end
+end
+
+--- What a GET asks for.
+local function read_operation(format, path)
+  if path:find("/token%-budget$") then
+    return { name = "budget", format = format or "openai" }
+  elseif path:find("/models$") or path:find("/models/[^/]+$") then
+    -- Only the clients of Anthropic send this header.
+    return { name = "models", format = format or soaig.request.header("anthropic-version") and "anthropic" or "openai" }
+  end
+end
+
+--- What a request wants, or nil: `name` is "chat", "responses", "messages" or
+-- "embeddings" for a call to a model, "models" for their list, "budget" for what
+-- token-budget answers.
+local function operation_of(conf)
   local path, method = soaig.request.path(), soaig.request.method()
   if path:find("%", 1, true) then
     -- The provider could read another path than this one.
     return nil
+  elseif method == "GET" then
+    return read_operation(conf.format, path)
+  elseif method ~= "POST" then
+    return nil
+  elseif not conf.format then
+    return find_operation(nil, soaig.request.route_path())
   end
-  if method == "POST" then
-    return conf.endpoints[path:match("(/[^/]+/[^/]+)$")] or conf.endpoints[path:match("(/[^/]+)$")]
+  return find_operation(conf.format, path:match("(/[^/]+/[^/]+)$")) or find_operation(conf.format, path:match("(/[^/]+)$"))
+end
+
+--- Lists the models that clients may ask for, in a document that the clients of
+-- OpenAI and of Anthropic both read.
+local function list_models(names)
+  local data = {}
+  for i, name in ipairs(names) do
+    data[i] = { id = name, object = "model", type = "model", display_name = name, created = 0, owned_by = "soaig" }
   end
-  if method == "GET" and path:find("/token%-budget$") then
-    return "budget"
-  end
-  return method == "GET" and (path:find("/models$") or path:find("/models/[^/]+$")) and "models" or nil
+  return soaig.response.exit(200, { object = "list", data = data, has_more = false })
 end
 
 --- Places of the fields of a JSON object, or nil and what is wrong. The provider
@@ -114,7 +150,8 @@ local function is_on(value)
   return value and value ~= cjson.null
 end
 
---- Reads the document sent by the client. Returns nil once it has been refused.
+--- Reads the document sent by the client, as { body, document, fields }. Returns nil
+-- once it has been refused.
 local function read_request()
   local size = soaig.request.body_size()
   local body = soaig.request.body()
@@ -136,13 +173,13 @@ local function read_request()
     soaig.llm.refuse(400, "background_not_supported", "The gateway cannot count the tokens of a background call.")
     return nil
   end
-  return body, document, fields
+  return { body = body, document = document, fields = fields }
 end
 
 --- Options of a stream, with the consumption, or nil when they are fine already.
 -- OpenAI only gives it when it is asked to.
-local function stream_options(provider, operation, document)
-  if operation ~= "chat" or not is_on(document.stream) or not provider.stream_usage then
+local function stream_options(taker, operation, document)
+  if operation ~= "chat" or not is_on(document.stream) or not taker.stream_usage then
     return nil
   end
   local options = type(document.stream_options) == "table" and document.stream_options or {}
@@ -156,43 +193,7 @@ local function stream_options(provider, operation, document)
   return cjson.encode(changed)
 end
 
---- Prepares the call and its body for a provider. `received` is what the client sent.
-local function adapt(call, received, provider, model)
-  local document = call.request
-  local options = stream_options(provider, received.operation, document)
-  local changes = { model = model ~= document.model and cjson.encode(model) or nil, stream_options = options }
-  call.model = model
-  -- The client did not ask for the event that holds the consumption.
-  call.hide_usage = options ~= nil
-  return next(changes) and json.change(received.body, received.fields, changes) or received.body
-end
-
---- Returns the call for the other plugins and what the client sent, or nil once it
--- has been refused.
-local function open_call(conf, operation)
-  local body, document, fields = read_request()
-  if not document then
-    return nil
-  end
-  local model = conf.aliases[document.model] or document.model
-  if conf.allowed and not conf.allowed[model] then
-    soaig.llm.refuse(403, "model_not_allowed", "This model is not allowed here.")
-    return nil
-  end
-  local call = {
-    format = conf.format,
-    operation = operation ~= "free" and operation or nil,
-    request = document,
-    started = ngx.now(),
-  }
-  local received = { operation = operation, body = body, fields = fields }
-  local sent = adapt(call, received, conf, model)
-  if sent ~= body then
-    soaig.request.set_body(sent)
-  end
-  return call, received
-end
-
+--- Puts the credentials of a provider in place of the ones of the client.
 local function present(format, secret)
   for _, name in ipairs(CREDENTIALS) do
     soaig.request.clear_header(name)
@@ -207,80 +208,119 @@ local function present(format, secret)
   end
 end
 
---- Key of a provider. Returns false when the gateway should have one and does not.
-local function key_of(provider)
-  local secret = provider.secret and soaig.secrets.get(provider.secret)
-  if provider.secret and not secret then
-    soaig.log.error("llm-proxy: no secret named ", provider.secret, " in SOAIG_SECRETS_DIR for this workspace")
-    return false
-  end
-  return secret
+--- Prepares the call for a provider. Returns the body to send, which is the one of
+-- the client when nothing has to change.
+local function adapt(call, received, taker)
+  local document = received.document
+  local options = stream_options(taker, call.operation, document)
+  local changes = {
+    model = taker.model ~= document.model and cjson.encode(taker.model) or nil,
+    stream_options = options,
+  }
+  call.model = taker.model
+  -- The client did not ask for the event that holds the consumption.
+  call.hide_usage = options ~= nil
+  return next(changes) and json.change(received.body, received.fields, changes) or received.body
 end
 
---- Model to ask another provider for, or nil when it cannot take the call.
-local function replacement_model(call, provider)
-  local model = call.model
-  if provider.models then
-    model = provider.models[call.request.model] or provider.models[model]
+--- Sends the request to the first provider that is not turned off, and removes the
+-- ones before it. Returns nil when they all are.
+local function choose(takers)
+  while takers[1] and takers[1].service and not soaig.request.set_service(takers[1].service) do
+    table.remove(takers, 1)
   end
-  -- The vectors of two models cannot be compared: an index would silently break.
-  if call.operation == "embeddings" and model ~= call.model then
-    return nil
-  end
-  return model
+  return takers[1]
 end
 
---- Names the providers to try when this one fails.
-local function fall_back(conf, call, received)
-  local request = call.request
+--- Names the providers to try when the first one fails.
+local function fall_back(call, received, takers)
+  local document = received.document
   -- The conversation is stored at the first provider: another one would not find it.
-  if not call.operation or is_on(request.previous_response_id) or is_on(request.conversation) then
+  if #takers < 2 or is_on(document.previous_response_id) or is_on(document.conversation) then
     return
   end
   local replacements = {}
-  for _, provider in ipairs(conf.fallbacks) do
-    local model, secret = replacement_model(call, provider), key_of(provider)
-    if model and secret ~= false then
-      replacements[#replacements + 1] = {
-        service = provider.service,
-        change = function()
-          soaig.request.set_body(adapt(call, received, provider, model))
-          present(conf.format, secret)
-        end,
-      }
-    end
+  for i = 2, #takers do
+    local taker = takers[i]
+    replacements[i - 1] = {
+      service = taker.service,
+      change = function()
+        soaig.request.set_body(adapt(call, received, taker))
+        present(call.format, taker.secret)
+      end,
+    }
   end
-  if #replacements > 0 then
-    soaig.request.fall_back(replacements)
+  soaig.request.fall_back(replacements)
+end
+
+--- Starts a call to a model, as the other plugins see it.
+local function open_call(operation, received, taker)
+  local call = {
+    format = operation.format,
+    operation = not operation.free and operation.name or nil,
+    request = received.document,
+    started = ngx.now(),
+  }
+  local sent = adapt(call, received, taker)
+  if sent ~= received.body then
+    soaig.request.set_body(sent)
+  end
+  return call
+end
+
+--- What the providers must serve to take the request, if anything.
+local function wanted(operation)
+  if operation.name == "models" then
+    return operation.format == "anthropic" and "messages" or "chat"
+  end
+  return operation.name ~= "budget" and operation.name or nil
+end
+
+--- Providers for the request, the first one being ready to receive it, or nil once
+-- it has been refused.
+local function find_takers(conf, operation, received)
+  local takers, reason = providers.takers(conf.providers, wanted(operation), received and received.document.model)
+  if takers and choose(takers) then
+    return takers
+  end
+  refuse(takers and "service_disabled" or reason)
+end
+
+--- Sends the call to the first provider that can take it.
+local function forward(conf, operation, received)
+  local takers = find_takers(conf, operation, received)
+  if not takers then
+    return
+  end
+  local call = received and open_call(operation, received, takers[1]) or { asks_budget = operation.name == "budget" }
+  soaig.llm.start(call)
+  present(operation.format, takers[1].secret)
+  soaig.request.hide_client()
+  -- A compressed answer could not be read.
+  soaig.request.clear_header("Accept-Encoding")
+  if call.operation then
+    fall_back(call, received, takers)
   end
 end
 
 function _M.access(conf)
-  local operation = endpoint(conf)
+  if not conf.format then
+    -- The SDK of Anthropic adds /v1 to the address, the one of OpenAI does not. The
+    -- services already have it.
+    soaig.request.set_path((soaig.request.route_path():gsub("^/v1/", "/")))
+  end
+  local operation = operation_of(conf)
   if not operation then
-    return soaig.llm.refuse(404, "unknown_endpoint", "The gateway does not serve this address of the provider.")
+    return refuse("unknown_endpoint")
+  elseif operation.name == "budget" then
+    return forward(conf, operation)
+  elseif operation.name ~= "models" then
+    local received = read_request()
+    return received and forward(conf, operation, received)
+  elseif conf.models then
+    return list_models(conf.models)
   end
-  local secret = key_of(conf)
-  if secret == false then
-    return soaig.llm.refuse(503, "provider_key_missing", "The gateway has no key for this provider.")
-  end
-  local call, received
-  if operation == "models" or operation == "budget" then
-    call = { asks_budget = operation == "budget" }
-  else
-    call, received = open_call(conf, operation)
-  end
-  if not call then
-    return
-  end
-  soaig.llm.start(call)
-  present(conf.format, secret)
-  soaig.request.hide_client()
-  -- A compressed answer could not be read.
-  soaig.request.clear_header("Accept-Encoding")
-  if received then
-    fall_back(conf, call, received)
-  end
+  return forward(conf, operation)
 end
 
 --- The call, when this plugin has to read its answer.
