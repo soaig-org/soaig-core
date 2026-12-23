@@ -40,8 +40,8 @@ func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
-		Name  string   `json:"name"`
-		Hosts []string `json:"hosts"`
+		Name string `json:"name"`
+		store.Limits
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -49,10 +49,10 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if !config.ValidName(body.Name) {
 		return invalidField("name", "is not a valid name")
 	}
-	if err := s.Catalog.ValidateHosts(body.Hosts); err != nil {
+	if err := s.validateLimits(body.Limits); err != nil {
 		return err
 	}
-	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Hosts)
+	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Limits)
 	if err != nil {
 		return err
 	}
@@ -60,35 +60,59 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// limitsDocument is raw, because a missing list must not be read as the end of the
+// limit.
+type limitsDocument struct {
+	Name    string          `json:"name"`
+	Hosts   json.RawMessage `json:"hosts"`
+	Plugins json.RawMessage `json:"plugins"`
+}
+
+// change replaces the limits that the document names, and keeps the others.
+func (d *limitsDocument) change(limits *store.Limits) error {
+	if d.Hosts != nil && json.Unmarshal(d.Hosts, &limits.Hosts) != nil {
+		return invalidField("hosts", "must be a list of hosts, or null for no limit")
+	}
+	if d.Plugins != nil && json.Unmarshal(d.Plugins, &limits.Plugins) != nil {
+		return invalidField("plugins", "must be a list of plugins, or null for no limit")
+	}
+	return nil
+}
+
 func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("workspace")
-	var body struct {
-		Name string `json:"name"`
-		// Raw, because a missing list must not be read as the end of the limit.
-		Hosts json.RawMessage `json:"hosts"`
-	}
+	var body limitsDocument
 	if err := decode(r, &body); err != nil {
 		return err
 	}
 	if body.Name != "" && body.Name != name {
 		return invalidField("name", "does not match the URL")
 	}
-	if body.Hosts == nil {
-		return invalidField("hosts", "is required: a list of hosts, or null for no limit")
+	if body.Hosts == nil && body.Plugins == nil {
+		return invalidField("hosts", "is required, unless plugins is there: a list, or null for no limit")
 	}
-	var hosts []string
-	if err := json.Unmarshal(body.Hosts, &hosts); err != nil {
-		return invalidField("hosts", "must be a list of hosts, or null for no limit")
-	}
-	if err := s.Catalog.ValidateHosts(hosts); err != nil {
+	var given store.Limits
+	if err := body.change(&given); err != nil {
 		return err
 	}
-	workspace, err := s.Store.LimitWorkspace(r.Context(), name, hosts)
+	if err := s.validateLimits(given); err != nil {
+		return err
+	}
+	workspace, err := s.Store.LimitWorkspace(r.Context(), name, func(limits *store.Limits) {
+		_ = body.change(limits) // it was read once already
+	})
 	if err != nil {
 		return err
 	}
 	reply(w, http.StatusOK, workspace)
 	return nil
+}
+
+func (s *server) validateLimits(limits store.Limits) error {
+	if err := s.Catalog.ValidateHosts(limits.Hosts); err != nil {
+		return err
+	}
+	return s.Catalog.ValidatePlugins(limits.Plugins)
 }
 
 func (s *server) getWorkspace(w http.ResponseWriter, r *http.Request) error {

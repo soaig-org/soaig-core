@@ -35,10 +35,40 @@ func TestWorkspaceHosts(t *testing.T) {
 	admin.do("PUT", "/v1/workspaces/none", `{"hosts":null}`, http.StatusNotFound)
 }
 
-func TestInvalidWorkspaceHosts(t *testing.T) {
+func TestWorkspacePlugins(t *testing.T) {
+	admin, _ := newClient(t)
+	const path = "/v1/workspaces/shop"
+	created := admin.do("POST", "/v1/workspaces", `{"name":"shop","plugins":["key-auth"]}`, http.StatusCreated)
+	if plugins := created["plugins"].([]any); len(plugins) != 1 || created["hosts"] != nil {
+		t.Errorf("%v", created)
+	}
+	editor := admin.signIn("ada", `"roles":{"shop":"editor"}`)
+	if plugins := editor.do("GET", path, "", http.StatusOK)["plugins"].([]any); len(plugins) != 1 {
+		t.Errorf("an editor does not see the limit: %v", plugins)
+	}
+	editor.do("PUT", path, `{"plugins":null}`, http.StatusForbidden)
+	editor.do("POST", path+"/plugins", `{"name":"auth","plugin":"key-auth"}`, http.StatusCreated)
+	answer := editor.do("POST", path+"/plugins", `{"name":"c","plugin":"correlation-id"}`, http.StatusUnprocessableEntity)
+	problem := answer["error"].(map[string]any)["problems"].([]any)[0].(map[string]any)
+	if problem["entity"] != "plugin/c" || problem["path"] != "plugin" {
+		t.Errorf("%v", problem)
+	}
+	admin.do("PUT", path, `{"plugins":[]}`, http.StatusUnprocessableEntity) // key-auth is in use
+
+	// What the document does not name stays.
+	if saved := admin.do("PUT", path, `{"hosts":["shop.example.com"]}`, http.StatusOK); saved["plugins"] == nil {
+		t.Errorf("the plugins lost their limit: %v", saved)
+	}
+	if saved := admin.do("PUT", path, `{"plugins":null}`, http.StatusOK); saved["hosts"] == nil || saved["plugins"] != nil {
+		t.Errorf("%v", saved)
+	}
+}
+
+func TestInvalidWorkspaceLimits(t *testing.T) {
 	c, s := newClient(t)
 	for _, body := range []string{
 		`{`, `{}`, `{"name":"default"}`, `{"name":"other","hosts":null}`, `{"host":[]}`,
+		`{"plugins":"cors"}`, `{"plugins":["none"]}`, `{"plugins":["cors","cors"]}`, `{"plugin":[]}`,
 		`{"hosts":"example.com"}`, `{"hosts":["*"]}`, `{"hosts":["https://example.com"]}`,
 	} {
 		c.do("PUT", "/v1/workspaces/default", body, http.StatusUnprocessableEntity)
@@ -46,6 +76,7 @@ func TestInvalidWorkspaceHosts(t *testing.T) {
 	// A misspelled limit must not create a workspace without limit.
 	c.do("POST", "/v1/workspaces", `{"name":"a","host":["example.com"]}`, http.StatusUnprocessableEntity)
 	c.do("POST", "/v1/workspaces", `{"name":"a","hosts":["*"]}`, http.StatusUnprocessableEntity)
+	c.do("POST", "/v1/workspaces", `{"name":"a","plugins":["none"]}`, http.StatusUnprocessableEntity)
 	s.Close()
 	c.do("PUT", "/v1/workspaces/default", `{"hosts":null}`, http.StatusInternalServerError)
 }

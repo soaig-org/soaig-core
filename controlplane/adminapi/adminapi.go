@@ -21,8 +21,8 @@ type Store interface {
 	Ping(context.Context) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
-	CreateWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
-	LimitWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
+	CreateWorkspace(ctx context.Context, name string, limits store.Limits) (store.Workspace, error)
+	LimitWorkspace(ctx context.Context, name string, change func(*store.Limits)) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
 	Provided(ctx context.Context, workspace string) ([]config.Entity, error)
