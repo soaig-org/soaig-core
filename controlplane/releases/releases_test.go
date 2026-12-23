@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,24 +16,49 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/releases"
 )
 
+type answer struct {
+	status int
+	body   string
+	err    error
+}
+
 // github answers in place of the real one.
 type github struct {
-	status   int
-	body     string
-	err      error
-	requests []*http.Request
+	mutex    sync.Mutex
+	next     answer
+	received []*http.Request
 }
 
 func (g *github) RoundTrip(r *http.Request) (*http.Response, error) {
-	g.requests = append(g.requests, r)
-	if g.err != nil {
-		return nil, g.err
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	g.received = append(g.received, r)
+	if g.next.err != nil {
+		return nil, g.next.err
 	}
-	return &http.Response{StatusCode: g.status, Status: http.StatusText(g.status), Body: io.NopCloser(strings.NewReader(g.body))}, nil
+	return &http.Response{
+		StatusCode: g.next.status, Status: http.StatusText(g.next.status), Body: io.NopCloser(strings.NewReader(g.next.body)),
+	}, nil
 }
 
-func (g *github) publish(tag string) {
-	*g = github{status: 200, body: `{"tag_name":"` + tag + `"}`, requests: g.requests}
+func (g *github) will(next answer) {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	g.next = next
+}
+
+func (g *github) publish(tag string) { g.will(answer{status: 200, body: `{"tag_name":"` + tag + `"}`}) }
+
+func (g *github) requests() []*http.Request {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	return g.received
+}
+
+// sleep also lets the checker finish what it had to do meanwhile.
+func sleep(duration time.Duration) {
+	time.Sleep(duration)
+	synctest.Wait()
 }
 
 // start runs a checker until the end of the test, on the clock of synctest.
@@ -82,8 +108,8 @@ func TestDevelopmentVersionsAskNothing(t *testing.T) {
 			g := &github{}
 			g.publish("v9.0.0")
 			checker, _ := start(t, running, g)
-			if len(g.requests) != 0 || checker.Newer() != nil {
-				t.Errorf("%q: %d requests, %+v", running, len(g.requests), checker.Newer())
+			if len(g.requests()) != 0 || checker.Newer() != nil {
+				t.Errorf("%q: %d requests, %+v", running, len(g.requests()), checker.Newer())
 			}
 		})
 	}
@@ -95,15 +121,15 @@ func TestAsksOnceADayWithoutTheVersion(t *testing.T) {
 		g.publish("v0.4.0")
 		checker, _ := start(t, "0.4.0", g)
 		g.publish("v0.5.0")
-		time.Sleep(23 * time.Hour)
-		if len(g.requests) != 1 {
-			t.Errorf("%d requests on the first day", len(g.requests))
+		sleep(23 * time.Hour)
+		if len(g.requests()) != 1 {
+			t.Errorf("%d requests on the first day", len(g.requests()))
 		}
-		time.Sleep(2 * time.Hour)
-		if len(g.requests) != 2 || checker.Newer() == nil {
-			t.Errorf("%d requests, %+v", len(g.requests), checker.Newer())
+		sleep(2 * time.Hour)
+		if len(g.requests()) != 2 || checker.Newer() == nil {
+			t.Errorf("%d requests, %+v", len(g.requests()), checker.Newer())
 		}
-		request := g.requests[0]
+		request := g.requests()[0]
 		if request.URL.String() != "https://api.github.com/repos/soaig-org/soaig-core/releases/latest" ||
 			len(request.Header) != 1 || request.UserAgent() != "soaig" {
 			t.Errorf("got %s %v", request.URL, request.Header)
@@ -112,7 +138,7 @@ func TestAsksOnceADayWithoutTheVersion(t *testing.T) {
 }
 
 func TestFailures(t *testing.T) {
-	for name, failure := range map[string]github{
+	for name, failure := range map[string]answer{
 		"no network":  {err: errors.New("no route to host")},
 		"too many":    {status: http.StatusTooManyRequests},
 		"not JSON":    {status: 200, body: "<html>"},
@@ -124,10 +150,8 @@ func TestFailures(t *testing.T) {
 				g.publish("v0.5.0")
 				checker, logs := start(t, "0.4.0", g)
 
-				failure.requests = g.requests
-				*g = failure
-				time.Sleep(30 * time.Hour)
-				synctest.Wait()
+				g.will(failure)
+				sleep(30 * time.Hour)
 				if count := strings.Count(logs.String(), "SOAIG_UPDATE_CHECK=off"); count != 1 {
 					t.Errorf("%d lines in the log:\n%s", count, logs)
 				}
@@ -136,8 +160,7 @@ func TestFailures(t *testing.T) {
 				}
 
 				g.publish("v0.6.0")
-				time.Sleep(time.Hour)
-				synctest.Wait()
+				sleep(time.Hour)
 				if newer := checker.Newer(); newer.Version != "0.6.0" {
 					t.Errorf("an hour later: %+v", newer)
 				}
