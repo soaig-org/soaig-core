@@ -1,7 +1,7 @@
 --- Allows or denies a consumer according to its groups.
 local soaig = require "soaig"
 
-local _M = { name = "acl", version = "0.1.0", priority = 950 }
+local _M = { name = "acl", version = "0.2.0", priority = 950 }
 
 local function in_any(groups)
   for _, group in ipairs(groups) do

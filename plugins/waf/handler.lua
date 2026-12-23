@@ -4,7 +4,7 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "waf", version = "0.1.0", priority = 870 }
+local _M = { name = "waf", version = "0.2.0", priority = 870 }
 
 local SOCKET = "/tmp/soaig/waf.sock"
 local REQUESTS = "soaig_waf_requests_total"

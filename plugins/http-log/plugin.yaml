@@ -1,5 +1,5 @@
 name: http-log
-version: 0.1.0
+version: 0.2.0
 author: Soaig
 summary: Sends an entry for each request to an HTTP server, in batches.
 category: observability

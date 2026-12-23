@@ -7,7 +7,7 @@ local soaig = require "soaig"
 local ceil = math.ceil
 local floor = math.floor
 
-local _M = { name = "rate-limiting", version = "0.1.0", priority = 900 }
+local _M = { name = "rate-limiting", version = "0.2.0", priority = 900 }
 
 local SECONDS = { second = 1, minute = 60, hour = 3600, day = 86400 }
 

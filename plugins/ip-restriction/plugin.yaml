@@ -1,5 +1,5 @@
 name: ip-restriction
-version: 0.1.0
+version: 0.2.0
 author: Soaig
 summary: Allows or denies clients according to their address.
 category: security

@@ -1,7 +1,7 @@
 --- Gives every request an identifier, sent to the upstream and to the client.
 local soaig = require "soaig"
 
-local _M = { name = "correlation-id", version = "0.1.0", priority = 3000 }
+local _M = { name = "correlation-id", version = "0.2.0", priority = 3000 }
 
 -- What a client sends ends up in logs: accept only harmless identifiers.
 local PATTERN = "^[%w%-_.:]+$"

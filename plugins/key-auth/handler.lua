@@ -3,7 +3,7 @@
 -- fast hash is enough: there is nothing to guess.
 local soaig = require "soaig"
 
-local _M = { name = "key-auth", version = "0.1.0", priority = 1000 }
+local _M = { name = "key-auth", version = "0.2.0", priority = 1000 }
 
 local MAX_KEY_LENGTH = 512
 

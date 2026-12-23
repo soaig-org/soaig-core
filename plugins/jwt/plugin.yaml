@@ -1,5 +1,5 @@
 name: jwt
-version: 0.1.0
+version: 0.3.1
 author: Soaig
 summary: Identifies the consumer from a signed token, such as those of an OpenID Connect provider.
 category: authentication
