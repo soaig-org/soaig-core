@@ -274,6 +274,7 @@ Control plane:
 | `SOAIG_OIDC_GROUPS_CLAIM` | `groups` | Field of the identity token that lists the groups |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
+| `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.

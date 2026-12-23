@@ -35,6 +35,8 @@ type Config struct {
 	AccountDir    string
 	// Addresses limits who may reach the Admin API.
 	Addresses adminapi.Addresses
+	// UpdateCheck asks GitHub whether a newer release exists.
+	UpdateCheck bool
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -58,12 +60,15 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	switch portal := or("SOAIG_PORTAL", "on"); portal {
-	case "on":
+	withPortal, err := onOrOff("SOAIG_PORTAL", or)
+	if err != nil {
+		return c, err
+	}
+	if withPortal {
 		c.PortalDir = portalDir
-	case "off":
-	default:
-		return c, fmt.Errorf("SOAIG_PORTAL must be on or off, not %q", portal)
+	}
+	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", or); err != nil {
+		return c, err
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("SOAIG_DATABASE_URL is required")
@@ -71,7 +76,6 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if len(c.AdminToken) < minTokenLength {
 		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
 	}
-	var err error
 	if c.Addresses.Allowed, err = prefixes("SOAIG_ADMIN_ALLOWED_IPS", getenv); err != nil {
 		return c, err
 	}
@@ -83,6 +87,15 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
 	return c, err
+}
+
+// onOrOff reads a switch that is on by default.
+func onOrOff(name string, or func(name, fallback string) string) (bool, error) {
+	value := or(name, "on")
+	if value != "on" && value != "off" {
+		return false, fmt.Errorf("%s must be on or off, not %q", name, value)
+	}
+	return value == "on", nil
 }
 
 // prefixes reads a list of addresses and ranges, such as "10.0.0.0/8,192.0.2.7".

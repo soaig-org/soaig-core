@@ -43,7 +43,7 @@ func environment(values map[string]string) func(string) string {
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal",
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
 		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir}
 	if err != nil || !reflect.DeepEqual(c, want) {
 		t.Errorf("%+v, %v", c, err)
@@ -52,6 +52,7 @@ func TestConfigFromEnv(t *testing.T) {
 		{"SOAIG_ADMIN_TOKEN": token},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": "short"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "yes"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_UPDATE_CHECK": "false"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/33"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_TRUSTED_PROXIES": "proxy.local"},
@@ -62,9 +63,9 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
-func TestPortalCanBeTurnedOff(t *testing.T) {
-	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off"}))
-	if err != nil || c.PortalDir != "" {
+func TestPortalAndUpdateCheckCanBeTurnedOff(t *testing.T) {
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off", "SOAIG_UPDATE_CHECK": "off"}))
+	if err != nil || c.PortalDir != "" || c.UpdateCheck {
 		t.Errorf("%+v, %v", c, err)
 	}
 }
@@ -101,6 +102,8 @@ func TestRun(t *testing.T) {
 	config := app.Config{
 		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(dir, "control-plane"),
 		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", PortalDir: portalDir,
+		// The tests are a development version, that asks nothing.
+		UpdateCheck: true,
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

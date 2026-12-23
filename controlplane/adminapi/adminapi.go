@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/portal"
+	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
@@ -70,7 +71,9 @@ type Options struct {
 	Store Store
 	// Version of this control plane, that the gateways should run too.
 	Version string
-	Catalog *config.Catalog
+	// NewerRelease returns nil when this version is the last one, as far as is known.
+	NewerRelease func() *releases.Release
+	Catalog      *config.Catalog
 	// Token opens everything, without a user. It creates the first one.
 	Token   string
 	OpenAPI []byte
