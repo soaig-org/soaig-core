@@ -1,0 +1,27 @@
+[package]
+name = "soaig-waf-rust"
+description = "Prototype of the engine of the plugin waf on zentinel-modsec"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+httparse = "1.10"
+# The allocator of Alpine is slow when several threads use it.
+mimalloc = { version = "0.1", default-features = false }
+quick-xml = "0.41"
+regex = "1.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Its behavior changes with each version: update it with the comparison with Coraza.
+zentinel-modsec = "=0.20.0"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
