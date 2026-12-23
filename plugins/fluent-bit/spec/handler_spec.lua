@@ -21,6 +21,7 @@ describe("fluent-bit", function()
     options = options or {}
     return plugin.prepare({
       url = "http://fluent-bit:9880/soaig", headers = options.headers or {}, hide = options.hide or {},
+      include = options.include,
       max_body_bytes = options.max_body_bytes or 100, batch_size = 10, flush_interval = 1,
     })
   end
@@ -100,6 +101,32 @@ describe("fluent-bit", function()
     entry = entry_of(prepare({ max_body_bytes = 0 }), { body = "secret", chunks = { "secret" } })
     assert.is_nil(posted.body:find("secret", 1, true))
     assert.is_nil(entry.request.body_truncated)
+  end)
+
+  it("only sends what is chosen", function()
+    local exchange = {
+      body = "question", chunks = { "answer" }, args = { page = "2" },
+      headers = { Accept = "*/*" }, response_headers = { Vary = "A" },
+    }
+    local function sent(...)
+      local entry = entry_of(prepare({ include = { ... } }), exchange)
+      assert.equal(200, entry.status)
+      return { entry.request, entry.response }
+    end
+    assert.same({ {}, {} }, sent())
+    assert.same({ { headers = { accept = "*/*" } }, {} }, sent("request_headers"))
+    assert.same({ { query = { page = "2" } }, {} }, sent("query_parameters"))
+    assert.same({ { body = "question" }, {} }, sent("request_body"))
+    assert.same({ {}, { headers = { vary = "A" } } }, sent("response_headers"))
+    assert.same({ {}, { body = "answer" } }, sent("response_body"))
+  end)
+
+  it("does not read a body that is not chosen", function()
+    local read = spy.on(soaig.request, "body")
+    serve(prepare({ include = { "request_headers" } }), { body = "question", chunks = { "answer" } })
+    read:revert()
+    assert.spy(read).was_not.called()
+    assert.is_nil(soaig.state("fluent-bit").chunks)
   end)
 
   it("sends several entries together", function()

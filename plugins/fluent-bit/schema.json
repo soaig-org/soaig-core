@@ -25,6 +25,15 @@
       },
       "default": {}
     },
+    "include": {
+      "description": "What each entry holds, in addition to the summary of the request: its time, address, path, status, duration, route and consumer.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["request_headers", "query_parameters", "request_body", "response_headers", "response_body"]
+      },
+      "default": ["request_headers", "query_parameters", "request_body", "response_headers", "response_body"]
+    },
     "max_body_bytes": {
       "description": "Longest part of each body to send, in bytes. The rest is cut. 0 sends no body.",
       "type": "integer",
