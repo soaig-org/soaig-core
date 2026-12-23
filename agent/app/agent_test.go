@@ -114,7 +114,7 @@ func setup(t *testing.T) fixture {
 		config: app.Config{
 			ControlPlane: listener.Addr().String(), TLSDir: filepath.Join(dir, "node"),
 			Snapshot: filepath.Join(dir, "snapshot.json"), ControlSocket: filepath.Join(dir, "control.sock"),
-			ReportPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
+			ReportPeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
 			ConnectTimeout: 5 * time.Second,
 		},
 	}
@@ -239,6 +239,69 @@ func TestSnapshots(t *testing.T) {
 	close(c.done)
 	if got := f.accept(t).hello(t); got.GetSnapshotVersion() != 9 {
 		t.Errorf("%v", got)
+	}
+}
+
+// ack returns the next acknowledgement.
+func (c connection) ack(t *testing.T) *syncpb.Ack {
+	t.Helper()
+	for {
+		if ack := c.next(t).GetAck(); ack != nil {
+			return ack
+		}
+	}
+}
+
+func (g *gateway) breakWith(broken func(http.ResponseWriter)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.broken = broken
+}
+
+func answerWith(status int) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) { w.WriteHeader(status) }
+}
+
+// The control plane sends a snapshot once: the agent must not give up on it.
+func TestPassingFailuresAreRetried(t *testing.T) {
+	f := setup(t)
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	const first, second = `{"version":9}`, `{"version":10}`
+	if ack := c.push(t, first, f.key); ack.GetError() != "" {
+		t.Fatal(ack)
+	}
+
+	f.gateway.breakWith(answerWith(http.StatusServiceUnavailable))
+	if ack := c.push(t, second, f.key); ack.GetError() == "" {
+		t.Error("the failure is not reported")
+	}
+	if ack := c.ack(t); ack.GetError() == "" {
+		t.Error("the second failure is not reported")
+	}
+	f.gateway.breakWith(nil)
+	for c.ack(t).GetError() != "" {
+	}
+	if f.file(t) != second {
+		t.Errorf("file %q", f.file(t))
+	}
+
+	// Refused after all: what the gateway runs comes back, and it is over.
+	f.gateway.breakWith(answerWith(http.StatusServiceUnavailable))
+	c.push(t, first, f.key)
+	f.gateway.breakWith(answerWith(http.StatusUnprocessableEntity))
+	for !strings.Contains(c.ack(t).GetError(), "refused") {
+	}
+	if f.file(t) != second {
+		t.Errorf("file %q", f.file(t))
+	}
+	f.gateway.breakWith(nil)
+	for range 5 { // reports, over several retry periods
+		if ack := c.next(t).GetAck(); ack != nil {
+			t.Errorf("tried again: %v", ack)
+		}
 	}
 }
 

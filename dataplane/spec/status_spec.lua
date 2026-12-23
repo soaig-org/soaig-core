@@ -94,5 +94,7 @@ describe("status", function()
     assert.same({ 200, { version = 8 } }, { answer("reload", { method = "POST" }) })
     config.reload = function() return nil, "bad file" end
     assert.same({ 422, { error = "bad file" } }, { answer("reload", { method = "POST" }) })
+    config.reload = function() return nil, "too slow", true end
+    assert.same({ 503, { error = "too slow" } }, { answer("reload", { method = "POST" }) })
   end)
 end)

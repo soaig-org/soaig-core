@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -80,7 +81,11 @@ func (g *gateway) reload(ctx context.Context) error {
 			if response.StatusCode == http.StatusOK {
 				return nil
 			}
-			return &refusedError{message: string(bytes.TrimSpace(body))}
+			message := string(bytes.TrimSpace(body))
+			if response.StatusCode == http.StatusServiceUnavailable {
+				return errors.New("the gateway could not apply the snapshot: " + message)
+			}
+			return &refusedError{message: message}
 		}
 		select {
 		case <-ctx.Done():
