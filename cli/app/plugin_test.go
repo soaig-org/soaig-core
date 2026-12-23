@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 // publish makes a package of a plugin in a folder that holds its catalog.
-func publish(t *testing.T, keys, plugin string) string {
+func publish(t *testing.T, keys, plugin, repository string) string {
 	t.Helper()
 	dir := t.TempDir()
 	packed := run(t, nil, "", "plugin", "pack", "--key", filepath.Join(keys, "control-plane", "signing.key"),
@@ -17,7 +18,7 @@ func publish(t *testing.T, keys, plugin string) string {
 	version := map[string]any{"version": "0.1.0", "soaig": ">=0.1.0", "packages": []any{json.RawMessage(packed.stdout)}}
 	catalog, err := json.Marshal(map[string]any{
 		"format":  "soaig-marketplace/v1",
-		"plugins": []any{map[string]any{"name": "hello", "versions": []any{version}}},
+		"plugins": []any{map[string]any{"name": "hello", "repository": repository, "versions": []any{version}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func TestPlugin(t *testing.T) {
 	run(t, nil, "", "certs", "--dir", keys, "--host", "cp", "--data-plane", "node").want(t, 0, "")
 	writeFile(t, filepath.Join(plugin, "plugin.yaml"), "name: hello\nversion: 0.1.0\nscopes: [global]\nsoaig: \">=0.1.0\"")
 	writeFile(t, filepath.Join(plugin, "schema.json"), "{}")
-	market := publish(t, keys, plugin)
+	market := publish(t, keys, plugin, "https://github.com/soaig-org/soaig-core")
 	public := filepath.Join(keys, "node", "signing.pub")
 
 	install := func(args ...string) result {
@@ -60,6 +61,25 @@ func TestPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	install("--key", public, "hello").want(t, 1, "no such file")
+}
+
+func TestPluginOfAThirdParty(t *testing.T) {
+	keys, plugin := t.TempDir(), t.TempDir()
+	run(t, nil, "", "certs", "--dir", keys, "--host", "cp", "--data-plane", "node").want(t, 0, "")
+	writeFile(t, filepath.Join(plugin, "plugin.yaml"), "name: hello\nversion: 0.1.0\nsoaig: \">=0.1.0\"")
+	const warning = "Soaig is not responsible for its code"
+	for repository, warned := range map[string]bool{
+		"https://github.com/soaig-org/soaig-core":    false,
+		"https://github.com/soaig-org-x/soaig-hello": true,
+		"": true,
+	} {
+		got := run(t, nil, "", "plugin", "install", "--from", publish(t, keys, plugin, repository),
+			"--key", filepath.Join(keys, "node", "signing.pub"), "--dir", t.TempDir(), "hello")
+		got.want(t, 0, "installed: hello 0.1.0")
+		if strings.Contains(got.stderr, warning) != warned {
+			t.Errorf("%q: got %q", repository, got.stderr)
+		}
+	}
 }
 
 func TestPluginPack(t *testing.T) {

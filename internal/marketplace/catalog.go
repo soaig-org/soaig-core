@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Format is the version of the catalog that this package reads.
@@ -22,8 +23,9 @@ type Catalog struct {
 
 // Plugin is a plugin with its versions, the newest first.
 type Plugin struct {
-	Name     string    `json:"name"`
-	Versions []Version `json:"versions"`
+	Name       string    `json:"name"`
+	Repository string    `json:"repository"`
+	Versions   []Version `json:"versions"`
 }
 
 // Version is a published version of a plugin.
@@ -46,7 +48,18 @@ type Package struct {
 // Release is a package with the plugin and the version that it holds.
 type Release struct {
 	Name, Version string
+	Repository    string // of the source, empty when it is not known
 	Package       Package
+}
+
+// ThirdPartyWarning goes with each plugin that ThirdParty tells apart. The format of the
+// marketplace gives its text.
+const ThirdPartyWarning = "This plugin comes from a third party. Soaig is not responsible for its code, " +
+	"which sees all the traffic of the gateway. Install it only if you trust its author."
+
+// ThirdParty tells whether the source is somewhere else than in the repositories of Soaig.
+func (r *Release) ThirdParty() bool {
+	return !strings.HasPrefix(r.Repository, "https://github.com/soaig-org/")
 }
 
 // ParseCatalog reads marketplace.json.
@@ -78,6 +91,7 @@ func (c *Catalog) Find(name, version, soaig, platform string) (*Release, error) 
 		}
 		found, err := v.find(name, soaig, platform)
 		if err == nil {
+			found.Repository = c.Plugins[i].Repository
 			return found, nil
 		}
 		if version != "" {

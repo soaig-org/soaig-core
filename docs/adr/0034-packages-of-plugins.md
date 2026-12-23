@@ -19,6 +19,7 @@ A plugin runs in the gateway and sees all the traffic. Installing one means runn
 ## Consequences
 
 - `soaigctl plugin install` serves the standalone gateway, in an image made from ours or in a volume. The installation by the control plane is not written yet.
+- `soaigctl` warns before it installs a plugin whose source is out of the organization `soaig-org`: Soaig is not responsible for its code. The warning informs, only the key protects.
 - The key of the official marketplace does not exist yet. Until then, `--key` is required.
 - Whoever holds the private key can run code in every gateway that trusts it. It only lives in the environment of the repository that publishes, behind an approval.
 - The signature does not cover `withdrawn` nor the list of versions: whoever changes the catalog can hide a version, or offer an old one that was signed.

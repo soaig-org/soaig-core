@@ -56,6 +56,9 @@ func pluginInstall(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
+	if release.ThirdParty() {
+		_, _ = fmt.Fprintln(env.Stderr, "warning: "+marketplace.ThirdPartyWarning)
+	}
 	content, err := from.Package(ctx, release)
 	if err != nil {
 		return err
