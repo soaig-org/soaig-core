@@ -32,3 +32,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0026](0026-fallback-between-services.md) | Send a request to another service when the first one fails |
 | [0027](0027-countries.md) | Find the country of a client in a file of the gateway |
 | [0029](0029-hosts-from-the-workspace.md) | Give the hosts of the workspace to the routes that name none |
+| [0030](0030-bans.md) | Ban the addresses that attack, in the gateways, and lift the bans with the snapshot |
