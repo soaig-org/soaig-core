@@ -4,7 +4,6 @@
 local cjson = require "cjson.safe"
 local decode_base64url = require("ngx.base64").decode_base64url
 local pkey = require "resty.openssl.pkey"
-local semaphore = require "ngx.semaphore"
 local soaig = require "soaig"
 
 local _M = { name = "jwt", version = "0.1.0", priority = 1010 }
@@ -39,7 +38,7 @@ end
 
 -- key sets ------------------------------------------------------------------
 
--- By address: { keys, expires, fetched, waiting }.
+-- By address: { keys, expires, fetched }.
 local key_sets = {}
 
 local function parse_key_set(body)
@@ -82,22 +81,7 @@ end
 
 --- Reads the key set again. Concurrent requests wait for the same answer.
 local function refresh(set, uri)
-  local waiting = set.waiting
-  if waiting then
-    waiting.count = waiting.count + 1
-    waiting.semaphore:wait(TIMEOUT_MS / 1000 * 2)
-    return
-  end
-  waiting = { count = 0, semaphore = semaphore.new() }
-  set.waiting = waiting
-  local ok, err = pcall(fetch, set, uri)
-  set.waiting = nil
-  if waiting.count > 0 then
-    waiting.semaphore:post(waiting.count)
-  end
-  if not ok then
-    error(err, 0)
-  end
+  soaig.shared.run(set, fetch, set, uri)
 end
 
 local function key_set(uri)

@@ -356,6 +356,11 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"response-transformer","config":{"headers":{"remove":["Content-Length"]}}}`, "config.headers.remove.0: this value is not allowed here"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":204,"body":"a"}}`, "config"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header":"Host"}}`, "config.header"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query":"b"}}`, "config.query"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query":"b","scheme":"c"}}`, "config.scheme"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","oauth2":{"token_url":"https://a","client_id":"b"}}}`, "config.oauth2"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
 		if got := problems(t, err); !strings.Contains(got, test.want) {
@@ -464,7 +469,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 20 || infos[0].Name != "acl" {
+	if len(infos) != 21 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
