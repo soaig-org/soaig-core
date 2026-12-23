@@ -1,0 +1,64 @@
+# A bookshop on the internet: keys, quotas, a firewall and bans.
+# In the workspace "default", which always exists.
+format: soaig/v1
+
+services:
+  - { name: books, host: 127.0.0.1, port: 9000 }
+  - { name: orders, host: 127.0.0.1, port: 9000 }
+  - { name: reviews, host: 127.0.0.1, port: 9000 }
+  # Nothing listens there: the portal shows a service that is down.
+  - { name: newsletter, host: 127.0.0.1, port: 9999, retries: 0 }
+
+routes:
+  - { name: books, service: books, paths: [/books], methods: [GET], strip_path: false }
+  - { name: orders, service: orders, paths: [/orders], methods: [POST], strip_path: false }
+  - { name: reviews, service: reviews, paths: [/reviews], methods: [GET], strip_path: false }
+  - { name: newsletter, service: newsletter, paths: [/newsletter], methods: [GET], strip_path: false }
+
+consumers:
+  - { name: web-shop, groups: [shops] }
+  - { name: mobile-app, groups: [shops] }
+  - { name: price-comparator, groups: [partners] }
+  - { name: visitor }
+
+# Their keys are "demo-" and the name of the consumer. The one of the visitors is in the
+# README. They only open this demonstration.
+keys:
+  - { name: web-shop, consumer: web-shop, sha256: d25609d3ba89bdec4185a20547540e43ceb6b59e433558321254efe37ae4ec98 }
+  - { name: mobile-app, consumer: mobile-app, sha256: 4f010e560ab9f664a56057d1dba1ac58fec851c2ac4075f8cd2bc54a3d32f955 }
+  - { name: price-comparator, consumer: price-comparator, sha256: 4bca2b8bbf574caa1d95d27bc4852ae0136878d46cfce12e0a310c4b1b1bc1c0 }
+  - { name: visitor, consumer: visitor, sha256: 4c9c103750da7864e8841dded84364f347c3d247a4dd2c91398edcc980dbfd82 }
+
+plugins:
+  - { name: request-id, plugin: correlation-id }
+  - { name: metrics, plugin: prometheus }
+  - { name: countries, plugin: geoip }
+
+  - { name: books-key, plugin: key-auth, route: books }
+  - { name: orders-key, plugin: key-auth, route: orders }
+  - name: orders-groups
+    plugin: acl
+    route: orders
+    config: { allow: [shops] }
+
+  - name: partner-quota
+    plugin: rate-limiting
+    consumer: price-comparator
+    config:
+      limits: [{ window: minute, limit: 25 }]
+  # One visitor cannot use the quota of the others.
+  - name: visitor-quota
+    plugin: rate-limiting
+    consumer: visitor
+    config:
+      by: ip
+      limits: [{ window: minute, limit: 60 }]
+
+  - name: reviews-firewall
+    plugin: waf
+    route: reviews
+    config: { mode: block }
+  - name: reviews-ban
+    plugin: ban
+    route: reviews
+    config: { attacks: 5, duration: 600, max_duration: 3600 }
