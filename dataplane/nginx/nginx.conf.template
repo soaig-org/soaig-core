@@ -35,6 +35,7 @@ http {
     lua_shared_dict soaig_findings_details 6m;
     lua_shared_dict soaig_health 1m;
     lua_shared_dict soaig_metrics @SOAIG_METRICS_SIZE@;
+    lua_shared_dict soaig_traffic 1m;
     # Each health check is a timer.
     lua_max_running_timers 4096;
     lua_max_pending_timers 4096;

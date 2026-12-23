@@ -1,11 +1,14 @@
 local soaig = require "soaig"
 local plugin = require "plugins.geoip.handler"
+local traffic = require "soaig.traffic"
 
 describe("geoip", function()
   local country
   local find = soaig.request.country
 
   before_each(function()
+    traffic.flush()
+    helpers.reset()
     soaig.request.country = function() return country end
   end)
   after_each(function()
@@ -51,5 +54,16 @@ describe("geoip", function()
   it("tells the country to the plugins that write logs, refused or not", function()
     assert.equal("FR", call({}, "FR").ctx.soaig.annotations.country)
     assert.equal("US", call({ deny = { "US" } }, "US").ctx.soaig.annotations.country)
+  end)
+
+  it("shows the requests to the portal by country, refused or not", function()
+    call({}, "FR")
+    call({ deny = { "FR" } }, "FR")
+    call({}, nil)
+    traffic.flush()
+    assert.same({
+      { workspace = "default", country = "FR", requests = 2 },
+      { workspace = "default", country = "XX", requests = 1 },
+    }, traffic.report())
   end)
 end)

@@ -71,6 +71,7 @@ describe("status", function()
     assert.same({
       services = {}, consumers = {}, findings = { counts = {}, rules = {}, requests = {} }, bans = {}, budgets = {},
       missing_secrets = {},
+      countries = {},
     }, private.activity)
   end)
 

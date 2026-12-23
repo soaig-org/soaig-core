@@ -832,6 +832,38 @@ plugins:
 	}
 }
 
+// The gateways tell the control plane where the requests come from.
+func TestTrafficByCountry(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes:
+  - {name: open, service: echo, hosts: [HOST], paths: [/open]}
+  - {name: french, service: echo, hosts: [HOST], paths: [/french]}
+  - {name: silent, service: echo, hosts: [HOST], paths: [/silent]}
+plugins:
+  - {name: open, plugin: geoip, route: open}
+  - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
+`)
+	for _, path := range []string{"/open", "/french", "/silent"} {
+		send(t, host, "GET", path, "", nil)
+	}
+	var got []any
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		for _, item := range manage(t, "GET", "/v1/traffic/countries", "", 200)["items"].([]any) {
+			traffic := item.(map[string]any)
+			if traffic["workspace"] != "testtrafficbycountry" {
+				continue
+			}
+			got = append(got, traffic)
+			// The private network of the tests has no country.
+			if traffic["country"] == "XX" && traffic["requests"] == 2.0 {
+				return
+			}
+		}
+	}
+	t.Errorf("got %v", got)
+}
+
 func TestMock(t *testing.T) {
 	// Nothing answers at this address: only the last route may call it.
 	host := workspace(t, `
