@@ -102,6 +102,7 @@ func (s *server) listDataPlanes(w http.ResponseWriter, r *http.Request) error {
 	}
 	reply(w, http.StatusOK, map[string]any{
 		"items": items, "snapshot_version": snapshot.Version, "control_plane_version": s.Version,
+		"newer_release": s.NewerRelease(),
 	})
 	return nil
 }

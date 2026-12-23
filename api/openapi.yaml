@@ -1172,6 +1172,22 @@ paths:
                   control_plane_version:
                     type: string
                     description: Version of Soaig that the control plane runs.
+                  newer_release:
+                    type:
+                    - object
+                    - 'null'
+                    description: Last release of Soaig, when it is newer than the control plane. Null when none is known.
+                      `SOAIG_UPDATE_CHECK=off` never looks for it.
+                    required:
+                    - version
+                    - url
+                    properties:
+                      version:
+                        type: string
+                      url:
+                        type: string
+                        format: uri
+                        description: Page with the release notes.
         '401':
           $ref: '#/components/responses/Unauthorized'
   /v1/activity:

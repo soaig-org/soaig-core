@@ -16,6 +16,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/apikey"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -60,8 +61,9 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 	t.Helper()
 	options := adminapi.Options{
 		Store: s, Catalog: newCatalog(t), Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
-		Portal: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Portal:       http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		NewerRelease: func() *releases.Release { return nil },
 	}
 	change(&options)
 	return adminapi.New(options)
