@@ -363,6 +363,35 @@ routes:
 	}
 }
 
+// A route without host serves the hosts of its workspace, and nothing else.
+func TestHostsOfTheWorkspace(t *testing.T) {
+	name := strings.ToLower(t.Name())
+	host, moved := name+".test", name+"-moved.test"
+	manage(t, "POST", "/v1/workspaces", `{"name":"`+name+`","hosts":["`+host+`"]}`, 201)
+	t.Cleanup(func() {
+		empty := "format: soaig/v1\nworkspace: " + name + "\nservices:\nroutes:\n"
+		manage(t, "PUT", "/v1/workspaces/"+name+"/config", empty, 200)
+		manage(t, "DELETE", "/v1/workspaces/"+name, "", 204)
+	})
+	apply(t, name, `
+services: [{name: echo, host: echo, port: 8080}]
+routes: [{name: all, service: echo, paths: [/followed]}]
+`)
+	status := func(host string, want int) {
+		t.Helper()
+		if response, body := send(t, host, "GET", "/followed", "", nil); response.StatusCode != want {
+			t.Errorf("%s: got %d, want %d: %s", host, response.StatusCode, want, body)
+		}
+	}
+	status(host, 200)
+	status(moved, 404)
+
+	manage(t, "PUT", "/v1/workspaces/"+name, `{"hosts":["`+moved+`"]}`, 200)
+	settle(t)
+	status(host, 404)
+	status(moved, 200)
+}
+
 // The service builds its links with the port that the client called, whatever the
 // port on which the gateway listens.
 func TestForwardedPort(t *testing.T) {
