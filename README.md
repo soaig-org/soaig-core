@@ -228,6 +228,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket, gRPC | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
+| Bans | [`ban`](plugins/ban): the addresses that attack again and again are refused for a while, on every gateway, with the opinion of AbuseIPDB if you want it. List of the bans in the portal, to lift them | |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, another provider when one fails | Semantic cache, masking of secrets |
@@ -250,7 +251,7 @@ Gateway:
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
 | `SOAIG_SECRETS_DIR` | | Keys that plugins present to other services: `<workspace>/<name>`. Changes are applied within 10 seconds |
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. They must replace the `X-Forwarded-Proto` of the client |
-| `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, such as `rediss://user:password@redis:6379/0` |
+| `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas and bans, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |

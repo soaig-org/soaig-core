@@ -34,6 +34,9 @@ type Store interface {
 	Activities(context.Context) ([]store.Report, error)
 	Findings(context.Context) ([]store.Report, error)
 	TokenBudgets(context.Context) ([]store.Report, error)
+	Bans(context.Context) ([]store.Report, error)
+	LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error)
+	LiftBan(ctx context.Context, workspace, address string) error
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -127,6 +130,7 @@ func (s *server) routes() []route {
 		{"GET /v1/activity", signedIn, s.getActivity},
 		{"GET /v1/findings", signedIn, s.getFindings},
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
+		{"GET /v1/bans", signedIn, s.listBans},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
@@ -135,6 +139,7 @@ func (s *server) routes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
+		{"DELETE /v1/workspaces/{workspace}/bans/{address}", editor, s.liftBan},
 		{"GET /v1/workspaces/{workspace}/{collection}", viewer, s.listEntities},
 		{"POST /v1/workspaces/{workspace}/{collection}", editor, s.createEntity},
 		{"GET /v1/workspaces/{workspace}/{collection}/{name}", viewer, s.getEntity},
