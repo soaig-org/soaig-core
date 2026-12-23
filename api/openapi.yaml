@@ -86,6 +86,8 @@ paths:
                   $ref: '#/components/schemas/Name'
                 hosts:
                   $ref: '#/components/schemas/WorkspaceHosts'
+                plugins:
+                  $ref: '#/components/schemas/WorkspacePlugins'
       responses:
         '201':
           description: The new workspace.
@@ -128,9 +130,11 @@ paths:
       tags:
       - Workspaces
       operationId: putWorkspace
-      summary: Limit the hosts of a workspace
-      description: Only an administrator may do this. Refused when a route already breaks the new limit, in this
-        workspace or in another one, with the list of these routes. The routes without host follow at once.
+      summary: Limit the hosts and the plugins of a workspace
+      description: Only an administrator may do this. A limit that is missing from the document does not change.
+        Refused when a route already breaks the new hosts, in this workspace or in another one, or when the
+        workspace already uses a plugin that the new list leaves out, with the list of these objects. The routes
+        without host follow at once.
       requestBody:
         required: true
         content:
@@ -138,14 +142,19 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-              - hosts
+              anyOf:
+              - required:
+                - hosts
+              - required:
+                - plugins
               properties:
                 name:
                   type: string
                   description: Optional. It must be the one of the URL.
                 hosts:
                   $ref: '#/components/schemas/WorkspaceHosts'
+                plugins:
+                  $ref: '#/components/schemas/WorkspacePlugins'
       responses:
         '200':
           description: The workspace.
@@ -2676,17 +2685,29 @@ components:
       uniqueItems: true
       items:
         $ref: schemas/route.json#/properties/hosts/items
+    WorkspacePlugins:
+      description: Names of the plugins that the workspace may configure, as `GET /v1/plugins` lists them. An empty
+        list allows no plugin. Null means no limit.
+      type:
+      - array
+      - 'null'
+      uniqueItems: true
+      items:
+        $ref: schemas/plugin.json#/properties/plugin
     Workspace:
       type: object
       required:
       - name
       - hosts
+      - plugins
       - created_at
       properties:
         name:
           $ref: '#/components/schemas/Name'
         hosts:
           $ref: '#/components/schemas/WorkspaceHosts'
+        plugins:
+          $ref: '#/components/schemas/WorkspacePlugins'
         created_at:
           $ref: '#/components/schemas/Time'
     Declaration:

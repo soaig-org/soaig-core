@@ -146,6 +146,16 @@ curl -X PUT http://localhost:8001/v1/workspaces/default \
 
 The routes of this workspace that name no host then serve all of these ones, and follow the list when it changes. The others may only name hosts of the list. The other workspaces cannot use them. A list that an existing route breaks is refused. `null` removes the limit. A workspace without list still receives the requests that no other route matches, if it has a route without host: for a complete separation, give a list to every workspace.
 
+Every workspace may use all the plugins. An administrator can choose them, in the portal or with the same operation. What the document does not name stays as it is:
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/default \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"plugins": ["key-auth", "rate-limiting"]}'
+```
+
+A plugin outside the list is refused, whoever configures it. A list that leaves out a plugin still in use, even disabled, is refused too: delete it from the workspace first. `null` allows every plugin again.
+
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
 ## Share a control plane between projects
@@ -233,7 +243,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, another provider when one fails | Semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on | |
 
 ## Settings
 

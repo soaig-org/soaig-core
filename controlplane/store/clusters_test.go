@@ -13,7 +13,7 @@ import (
 
 func TestClusters(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "payments", nil); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "payments", store.Limits{}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := latest(t, s)
