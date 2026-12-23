@@ -16,6 +16,7 @@ type compiler struct {
 	ids      map[string]string  // identifiers of the entities, by refKey
 	seen     map[string]Entity  // owners of the values that must be unique
 	bindings map[string]*scopes // by workspace
+	called   []reference        // services that a plugin calls
 }
 
 // Compile resolves entities into a snapshot. Entities must come from Normalize.
@@ -54,6 +55,7 @@ func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error)
 		s.Routes[i].Plugins = resolve(c.bindings[route.Workspace], route.Service, route.ID)
 	}
 	c.checkCalls(s)
+	c.checkCalled(s)
 	s.GlobalPlugins = append(s.GlobalPlugins, resolve(c.bindings[DefaultWorkspace], "", "")...)
 
 	if len(c.problems) > 0 {
@@ -167,6 +169,7 @@ func (c *compiler) addBinding(e Entity) {
 		c.fail(e, "", "%s already runs plugin %s in the same scope", other.ref(), spec.Plugin)
 	}
 	c.seen[scope] = e
+	c.addReferences(e, spec)
 
 	in := c.bindings[e.Workspace]
 	if in == nil {

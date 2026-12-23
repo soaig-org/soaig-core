@@ -194,6 +194,34 @@ plugins:
 	}
 }
 
+func TestServicesNamedByAPlugin(t *testing.T) {
+	compileWith := func(fallbacks string) error {
+		_, err := catalog(t).Compile(entities(parse(t, `
+services:
+  - {name: first, host: a.b}
+  - {name: second, host: c.d}
+  - {name: calls, host: e.f, protocol: grpc}
+plugins: [{name: llm, plugin: llm-proxy, service: first, config: {format: openai, fallbacks: [`+fallbacks+`]}}]
+`)), 1)
+		return err
+	}
+	if err := compileWith("{service: second}, {service: first, models: {a: b}}"); err != nil {
+		t.Errorf("got %v", err)
+	}
+	got := problems(t, compileWith("{service: second}, {service: none}, {service: calls}"))
+	for _, want := range []string{
+		`plugin/llm: config.fallbacks.1.service: service "none" does not exist`,
+		"plugin/llm: config.fallbacks.2.service: a gRPC service cannot be used here",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "fallbacks.0") {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestCompileIsDeterministic(t *testing.T) {
 	d := parse(t, complete)
 	reversed := entities(d)

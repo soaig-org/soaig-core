@@ -151,6 +151,33 @@ http {
         server_name _;
         access_log @SOAIG_ACCESS_LOG@;
 
+        # For every location that calls a service with HTTP.
+        proxy_http_version 1.1;
+        proxy_set_header Host $soaig_upstream_host;
+        proxy_set_header Connection $soaig_connection;
+        proxy_set_header Upgrade $soaig_upgrade;
+        proxy_set_header X-Real-IP $soaig_sent_address;
+        proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $soaig_client_scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Port $soaig_forwarded_port;
+        # Always written by the gateway: a client cannot forge its identity.
+        proxy_set_header X-Consumer-ID $soaig_sent_consumer_id;
+        proxy_set_header X-Consumer-Name $soaig_sent_consumer_name;
+        proxy_set_header X-Consumer-Groups $soaig_sent_consumer_groups;
+
+        # Streams (SSE, LLM answers) are relayed as they arrive.
+        proxy_buffering off;
+        # The balancer sets how many times. Without "non_idempotent", nginx never
+        # repeats a POST or a PATCH that it has already sent.
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $soaig_upstream_name;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 5;
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
         location / {
             set $soaig_scheme http;
             set $soaig_uri "";
@@ -166,35 +193,37 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
-            proxy_http_version 1.1;
-            proxy_set_header Host $soaig_upstream_host;
-            proxy_set_header Connection $soaig_connection;
-            proxy_set_header Upgrade $soaig_upgrade;
-            proxy_set_header X-Real-IP $soaig_sent_address;
-            proxy_set_header X-Forwarded-For $soaig_sent_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $soaig_client_scheme;
-            proxy_set_header X-Forwarded-Host $http_host;
-            proxy_set_header X-Forwarded-Port $soaig_forwarded_port;
-            # Always written by the gateway: a client cannot forge its identity.
-            proxy_set_header X-Consumer-ID $soaig_sent_consumer_id;
-            proxy_set_header X-Consumer-Name $soaig_sent_consumer_name;
-            proxy_set_header X-Consumer-Groups $soaig_sent_consumer_groups;
-
-            # Streams (SSE, LLM answers) are relayed as they arrive.
-            proxy_buffering off;
-            # The balancer sets how many times. Without "non_idempotent", nginx never
-            # repeats a POST or a PATCH that it has already sent.
-            proxy_next_upstream error timeout http_502 http_503 http_504;
-            proxy_ssl_server_name on;
-            proxy_ssl_name $soaig_upstream_name;
-            proxy_ssl_verify on;
-            proxy_ssl_verify_depth 5;
-            proxy_ssl_protocols TLSv1.2 TLSv1.3;
-            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
-        # Services that speak gRPC. The location above has done all the work of the
+        # The same, for a request that has another service to go to: a failure is not
+        # shown to the client, it leads to @fallback.
+        location @watched {
+            rewrite_by_lua_block { require("soaig.runtime").resume_watched() }
+            header_filter_by_lua_block { require("soaig.runtime").header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").body_filter() }
+            log_by_lua_block { require("soaig.runtime").log() }
+
+            proxy_intercept_errors on;
+            recursive_error_pages on;
+            # The service is down or slow, has no room left, or refuses the key of the
+            # gateway. 520 to 524 come from Cloudflare, 529 from Anthropic.
+            error_page 401 402 403 408 429 500 502 503 504 520 521 522 523 524 529 = @fallback;
+            proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
+        }
+
+        # Chooses the next service. The last one is called from here: the client
+        # receives its answer, whatever it is.
+        location @fallback {
+            access_by_lua_block { require("soaig.runtime").fall_back() }
+            header_filter_by_lua_block { require("soaig.runtime").header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").body_filter() }
+            log_by_lua_block { require("soaig.runtime").log() }
+
+            proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
+        }
+
+        # Services that speak gRPC. The location `/` has done all the work of the
         # access phase before it sends a call here.
         location @grpc {
             rewrite_by_lua_block { require("soaig.runtime").resume() }

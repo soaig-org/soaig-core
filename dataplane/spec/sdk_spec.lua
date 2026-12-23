@@ -58,6 +58,14 @@ describe("soaig SDK", function()
     assert.equal("GET", summary.method)
   end)
 
+  it("tells which services failed", function()
+    local request = helpers.context()
+    assert.is_nil(soaig.request.failures())
+    request.ctx.soaig.failures = { { service = "first", status = 503 } }
+    assert.same({ { service = "first", status = 503 } }, soaig.request.failures())
+    assert.same(soaig.request.failures(), soaig.request.summary().failures)
+  end)
+
   it("measures the body", function()
     local function size(options)
       helpers.context(options)

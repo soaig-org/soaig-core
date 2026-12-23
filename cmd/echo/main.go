@@ -1,8 +1,8 @@
 // Command echo is the upstream used in development and tests. It describes the
 // request it received.
 //
-//	/status/503   answers with that status
-//	/delay/250    waits 250 ms first
+//	/status/503   answers with that status, also to the paths below
+//	/delay/250    waits 250 ms first, also for the paths below
 //	/stream/5     sends 5 server-sent events, 100 ms apart
 //	/bytes/1024   sends that many bytes
 //	/connections  counts the connections accepted since the start
@@ -74,6 +74,25 @@ func upgrade(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(conn, stream)
 }
 
+func answerStatus(w http.ResponseWriter, r *http.Request) {
+	status := number(r)
+	if status < 200 || status > 599 {
+		status = http.StatusBadRequest
+	}
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+	describe(w, r, status)
+}
+
+func answerLate(w http.ResponseWriter, r *http.Request) {
+	select {
+	case <-r.Context().Done():
+	case <-time.After(time.Duration(number(r)) * time.Millisecond):
+		describe(w, r, http.StatusOK)
+	}
+}
+
 func handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/connections", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, connections.Load()) })
@@ -85,20 +104,10 @@ func handler() http.Handler {
 		w.Header().Set("Set-Cookie", "session=1")
 		describe(w, r, http.StatusOK)
 	})
-	mux.HandleFunc("/status/{n}", func(w http.ResponseWriter, r *http.Request) {
-		status := number(r)
-		if status < 200 || status > 599 {
-			status = http.StatusBadRequest
-		}
-		describe(w, r, status)
-	})
-	mux.HandleFunc("/delay/{n}", func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(time.Duration(number(r)) * time.Millisecond):
-			describe(w, r, http.StatusOK)
-		}
-	})
+	for _, below := range []string{"", "/{path...}"} {
+		mux.HandleFunc("/status/{n}"+below, answerStatus)
+		mux.HandleFunc("/delay/{n}"+below, answerLate)
+	}
 	mux.HandleFunc("/stream/{n}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for i := range number(r) {

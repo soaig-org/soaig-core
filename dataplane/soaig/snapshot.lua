@@ -158,6 +158,16 @@ local function compile_routes(document, services, prepared)
   return routes
 end
 
+--- Services by workspace, then by name.
+local function index_names(services)
+  local index = {}
+  for _, service in pairs(services) do
+    index[service.workspace] = index[service.workspace] or {}
+    index[service.workspace][service.name] = service
+  end
+  return index
+end
+
 --- Consumers by workspace, then by custom_id.
 local function index_custom_ids(consumers)
   local index = {}
@@ -210,6 +220,7 @@ function _M.build(document)
     version = document.version,
     routes = routes,
     services = services,
+    service_names = index_names(services),
     checked_upstreams = select_checked(document.upstreams or {}),
     router = router.new(routes),
     consumers = consumers,

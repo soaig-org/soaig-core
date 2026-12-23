@@ -4,6 +4,7 @@
 local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
+local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local http = require "soaig.http"
@@ -226,6 +227,23 @@ function soaig.request.set_body(body)
   ngx.req.set_body_data(body)
 end
 
+--- Names the services of the workspace that replace the one of the route, in order,
+-- while the current one is down, slow, overloaded or refuses the credentials. Each
+-- item holds:
+--   service  name of the service, which must speak HTTP
+--   change   function called before the request goes there, to change it
+-- For the access phase, with 4 items at most. The headers and the query start again
+-- from what they are now: what later plugins add, such as credentials, is only for the
+-- service of the route. Once an answer has begun, it is too late.
+function soaig.request.fall_back(replacements)
+  fallback.register(context(), replacements)
+end
+
+--- Services that failed before the current one, as a list of { service, status }, or nil.
+function soaig.request.failures()
+  return context().failures
+end
+
 --- Stops telling the upstream who the client is: no address and no consumer. For
 -- the services of third parties.
 function soaig.request.hide_client()
@@ -292,6 +310,8 @@ function soaig.request.summary()
     -- The last ones, when the request was tried on several targets.
     upstream = (var.upstream_addr or ""):match("([^%s,]+)$"),
     upstream_duration = tonumber((var.upstream_response_time or ""):match("([%d.]+)$")),
+    -- Services that failed before the one above answered.
+    failures = ctx.failures,
     llm = consumption(ctx.llm),
   }
   for name, value in pairs(ctx.annotations or {}) do

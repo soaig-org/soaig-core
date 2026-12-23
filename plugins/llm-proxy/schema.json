@@ -32,6 +32,41 @@
       "description": "Ask for the consumption of the Chat Completions streams with `stream_options`. Turn it off for a service that refuses this field.",
       "type": "boolean",
       "default": true
+    },
+    "fallbacks": {
+      "description": "Other providers of the same format, tried in order while the one before is down, slow or overloaded, or refuses the key of the gateway.",
+      "type": "array",
+      "maxItems": 4,
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service"],
+        "properties": {
+          "service": {
+            "description": "Name of the service that calls this provider, in the same workspace. It needs no route.",
+            "type": "string",
+            "minLength": 1,
+            "x-soaig-entity": "service"
+          },
+          "secret": {
+            "description": "Name of the file that holds the key of this provider. Leave it out for a service without key.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+          },
+          "models": {
+            "description": "Model to use here in place of each model, by the name that the client gives or that the first provider knows. A model that is not in the list is not tried here. Leave it empty when the names are the same.",
+            "type": "object",
+            "additionalProperties": { "type": "string", "minLength": 1 },
+            "default": {}
+          },
+          "stream_usage": {
+            "description": "Same as the option of the first provider, for this one.",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      }
     }
   }
 }

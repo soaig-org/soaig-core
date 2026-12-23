@@ -60,6 +60,43 @@ The tests run against a false provider that follows the documentation of OpenAI 
 - When it only listens on `127.0.0.1`, Ollama answers 403 to the names that it does not know. IP addresses, `localhost`, `host.docker.internal` and the names in `.local` pass.
 - `format: anthropic`, without `path`, works too, except the count of tokens before a call.
 
+## When a provider fails
+
+`fallbacks` lists other providers, tried in order. Each one is a service of the workspace, which needs no route. A service that is turned off is skipped.
+
+```yaml
+services:
+  - { name: openai, protocol: https, host: api.openai.com, path: /v1, read_timeout: 60000 }
+  - { name: mistral, protocol: https, host: api.mistral.ai, path: /v1, read_timeout: 600000 }
+
+plugins:
+  - name: openai
+    plugin: llm-proxy
+    service: openai
+    config:
+      format: openai
+      secret: openai
+      aliases: { fast: a-model-of-openai }
+      fallbacks:
+        - service: mistral
+          secret: mistral
+          stream_usage: false
+          models: { fast: a-model-of-mistral }
+```
+
+The next provider is tried when the one before cannot be reached, does not answer in time, or answers 401, 402, 403, 408, 429, 500, 502, 503, 504, 520 to 524 or 529. Any other answer goes to the client: the request itself is wrong, or it worked. The client receives the answer of the last provider, whatever it is.
+
+- **One format.** The gateway does not translate: a request in the format of OpenAI can only go to a service compatible with OpenAI, and one in the format of Anthropic to a service compatible with Anthropic. The table above tells which.
+- **Models.** `models` gives the model to use in place of the one that the client asked for. A model that is not in it is not tried there. Leave `models` out when the names are the same, as from OpenAI to Azure OpenAI. The list of allowed models only applies to the first provider.
+- **Before the answer only.** Once a stream has begun, a failure cuts it as before.
+- **Timeouts.** Every request starts with the first provider. When it accepts connections but stays silent, each request waits for its `read_timeout`, which is also the longest silence inside an answer: lower it if your models answer fast. The `retries` of a service come before the next provider.
+- **What stays with the first provider.** Embeddings, unless the model keeps its name: the vectors of two models cannot be compared. The calls of Responses that continue a stored conversation, with `previous_response_id` or `conversation`. The count of tokens and the list of the models.
+- **Data.** Prompts go to each provider that is tried. Only list the ones that may receive them.
+
+A request that names something else stored at the first provider, such as a file, fails at the next one, and the client receives that error.
+
+The logs name the service that answered, and `failures` lists the ones before it with their status. The metric `soaig_http_fallbacks_total` of [`prometheus`](../prometheus) counts them, and the portal shows the state of each service. A budget counts the answer that the client receives: a provider may also bill a call that the gateway gave up after a timeout.
+
 ## What passes
 
 Only the calls whose tokens can be counted, and the ones that consume none: `/chat/completions`, `/responses`, `/embeddings`, `/messages`, the count of tokens, the list of the models, and [what is left of a token budget](../token-budget#follow-the-consumption). Anything else gets a 404, because the key of the gateway would also open the files and the batches of your account.
@@ -80,4 +117,5 @@ Prompts and answers are never stored. The request is changed only where it must 
 ## Limits
 
 - An answer that is not a stream, or one event of a stream, is not read above 8 MB. It still reaches the client.
+- The fallbacks were tested with false providers, not with two real ones.
 - WebSocket connections to a provider are not supported.
