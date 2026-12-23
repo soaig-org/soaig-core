@@ -20,6 +20,8 @@ type Config struct {
 	ReportPeriod time.Duration
 	MinBackoff   time.Duration
 	MaxBackoff   time.Duration
+	// ConnectTimeout is how long an address that does not answer is tried.
+	ConnectTimeout time.Duration
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -40,6 +42,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		ReportPeriod:  10 * time.Second,
 		MinBackoff:    time.Second,
 		MaxBackoff:    10 * time.Second,
+		// gRPC waits for 20 seconds. The address of a control plane that has just
+		// stopped can still be in the DNS, and must not hold the agent that long.
+		ConnectTimeout: 5 * time.Second,
 	}
 	if c.ControlPlane == "" {
 		return c, errors.New("SOAIG_CONTROL_PLANE is required, such as control-plane:8005")
