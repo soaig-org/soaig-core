@@ -42,6 +42,7 @@
       }
     },
     "query": {
+      "description": "Parameters of the URL.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

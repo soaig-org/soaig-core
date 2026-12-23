@@ -556,6 +556,43 @@ func TestManifestsNameTheirAuthor(t *testing.T) {
 	}
 }
 
+// The portal and the documentation show the description of each option.
+func TestOptionsHaveADescription(t *testing.T) {
+	for _, info := range catalog(t).Plugins() {
+		var schema option
+		if err := json.Unmarshal(info.Schema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range schema.undescribed(info.Name) {
+			t.Errorf("%s has no description", name)
+		}
+	}
+}
+
+type option struct {
+	Description string
+	Const       any
+	Properties  map[string]option
+	Items       *option
+}
+
+// undescribed lists the options under this one, at every level, that say nothing.
+func (o option) undescribed(path string) []string {
+	var names []string
+	for name, child := range o.Properties {
+		place := path + "." + name
+		// A constant leaves nothing to choose.
+		if child.Description == "" && child.Const == nil {
+			names = append(names, place)
+		}
+		names = append(names, child.undescribed(place)...)
+	}
+	if o.Items != nil {
+		names = append(names, o.Items.undescribed(path+"[]")...)
+	}
+	return names
+}
+
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
