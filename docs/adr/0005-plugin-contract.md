@@ -15,4 +15,4 @@ The operator lists the plugins that a gateway may load in `SOAIG_PLUGINS`. A gat
 ## Consequences
 
 - Plugins run in the process of the gateway. They are trusted code: review them before allowing them.
-- The declared range of versions is not enforced yet.
+- The declared range of versions is enforced when a package is installed, see [0034](0034-packages-of-plugins.md), and not when the gateway loads a plugin.

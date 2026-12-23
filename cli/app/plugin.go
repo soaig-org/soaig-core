@@ -1,0 +1,125 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/soaig-org/soaig-core/internal"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/pki"
+)
+
+var errNoKey = errors.New("--key is required")
+
+func plugin(ctx context.Context, args []string, env Env) error {
+	commands := map[string]func(context.Context, []string, Env) error{"install": pluginInstall, "pack": pluginPack}
+	if len(args) > 0 {
+		if command, ok := commands[args[0]]; ok {
+			return command(ctx, args[1:], env)
+		}
+	}
+	_, _ = fmt.Fprint(env.Stderr, usage)
+	return errUsage
+}
+
+func pluginInstall(ctx context.Context, args []string, env Env) error {
+	flags := newFlags("plugin install")
+	source := flags.String("from", marketplace.Official, "address of a catalog, or folder that holds it with the packages")
+	keyFile := flags.String("key", "", "public key of the marketplace")
+	dir := flags.String("dir", "/etc/soaig/plugins", "folder of the plugins")
+	platform := flags.String("platform", "linux/"+runtime.GOARCH, "platform of the gateway")
+	if err := parse(flags, args, env, 1, 1); err != nil {
+		return err
+	}
+	if *keyFile == "" {
+		return errNoKey
+	}
+	key, err := pki.LoadVerifyingKey(*keyFile)
+	if err != nil {
+		return err
+	}
+	from := marketplace.Source(*source)
+	catalog, err := from.Catalog(ctx)
+	if err != nil {
+		return err
+	}
+	name, version, _ := strings.Cut(flags.Arg(0), "@")
+	release, err := catalog.Find(name, version, internal.Version, *platform)
+	if err != nil {
+		return err
+	}
+	content, err := from.Package(ctx, release)
+	if err != nil {
+		return err
+	}
+	if err := release.Install(content, key, internal.Version, *dir); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(env.Stdout, "installed: %s %s in %s\n", release.Name, release.Version, filepath.Join(*dir, release.Name))
+	return err
+}
+
+// pluginPack writes the package of a plugin, and prints its entry in the catalog.
+func pluginPack(_ context.Context, args []string, env Env) error {
+	flags := newFlags("plugin pack")
+	keyFile := flags.String("key", "", "private key of the marketplace")
+	platform := flags.String("platform", marketplace.AnyPlatform, "platform of the compiled code, if any")
+	output := flags.String("output", ".", "folder to write to")
+	url := flags.String("url", "", "address of the folder where the package will be published")
+	if err := parse(flags, args, env, 1, 1); err != nil {
+		return err
+	}
+	if *keyFile == "" {
+		return errNoKey
+	}
+	key, err := pki.LoadSigningKey(*keyFile)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains([]string{marketplace.AnyPlatform, "linux/amd64", "linux/arm64"}, *platform) {
+		return fmt.Errorf("%q is not a platform of the gateway", *platform)
+	}
+	dir := flags.Arg(0)
+	manifest, err := readPlugin(dir)
+	if err != nil {
+		return err
+	}
+	content, err := marketplace.Pack(dir, manifest.Name)
+	if err != nil {
+		return err
+	}
+	file := fmt.Sprintf("%s-%s-%s.tar.gz", manifest.Name, manifest.Version, strings.ReplaceAll(*platform, "/", "-"))
+	release := marketplace.Release{Name: manifest.Name, Version: manifest.Version}
+	release.Package = marketplace.Package{Platform: *platform, URL: strings.TrimSuffix(*url, "/") + "/" + file}
+	release.Sign(content, key)
+	if err := os.WriteFile(filepath.Join(*output, file), content, 0o644); err != nil { // #nosec G306 -- it is public
+		return err
+	}
+	encoder := json.NewEncoder(env.Stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(release.Package)
+}
+
+// readPlugin returns the manifest of a plugin that can be published.
+func readPlugin(dir string) (*config.Manifest, error) {
+	manifest, err := marketplace.ReadManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !config.ValidName(manifest.Name) || manifest.Version == "" {
+		return nil, fmt.Errorf("%s: plugin.yaml needs a name and a version", dir)
+	}
+	// A package can be made for a later version of Soaig.
+	if err := marketplace.Supports(manifest.Soaig, internal.Version); err != nil && !errors.Is(err, marketplace.ErrUnsupported) {
+		return nil, err
+	}
+	return manifest, nil
+}
