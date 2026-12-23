@@ -76,7 +76,7 @@ local function receive(text)
   store(ban, text, ban.banned_at)
 end
 
---- Bans a client that _M.find described. `ban` holds:
+--- Bans a client that _M.find described, with its `country` when it is known. `ban` holds:
 --   duration     in seconds
 --   memory       how long the ban counts in `bans` after its end, in seconds
 --   route        name of the route where it was decided
@@ -86,8 +86,8 @@ end
 function _M.add(client, ban)
   local now = ngx.time()
   local entry = {
-    workspace = client.workspace, address = client.address, route = ban.route, attacks = ban.attacks,
-    abuse_score = ban.abuse_score, bans = client.bans + 1,
+    workspace = client.workspace, address = client.address, country = client.country, route = ban.route,
+    attacks = ban.attacks, abuse_score = ban.abuse_score, bans = client.bans + 1,
     banned_at = now, expires_at = now + ban.duration, forgotten_at = now + ban.duration + ban.memory,
   }
   local text = cjson.encode(entry)

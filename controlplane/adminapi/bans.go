@@ -25,6 +25,7 @@ type bannedClient struct {
 // ban is written by dataplane/soaig/bans.lua.
 type ban struct {
 	bannedClient
+	Country    string   `json:"country,omitempty"`
 	Route      string   `json:"route"`
 	Attacks    int      `json:"attacks"`
 	AbuseScore *int     `json:"abuse_score,omitempty"`

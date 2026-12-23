@@ -555,6 +555,13 @@ function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
 end
 
+--- Country of the client, when a plugin found it before this one. Nobody looks for it
+-- on a route that does not ask for it.
+local function known_country(ctx)
+  local country = ctx.annotations and ctx.annotations.country
+  return country and country:match("^%u%u$")
+end
+
 --- Shows something suspicious in the page Security of the portal, in the access phase.
 -- `conf` is the configuration that the plugin received. `found` holds:
 --   finding   short name, such as "attack"
@@ -572,6 +579,7 @@ function soaig.findings.record(conf, found)
     plugin = conf._id,
     finding = found.finding,
     refused = found.refused or false,
+    country = known_country(ctx),
     score = found.score,
     rules = found.rules,
     request = {
@@ -624,7 +632,9 @@ end
 -- only the ones that look at them refuse the client. Call soaig.bans.use in `prepare`.
 function soaig.bans.find(address)
   local ctx = context()
-  return bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
+  local client = bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
+  client.country = known_country(ctx)
+  return client
 end
 
 --- Shows a request on the map of the portal, under the country of its client: a code of

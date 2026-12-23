@@ -1304,6 +1304,7 @@ paths:
                 required:
                 - since
                 - counts
+                - countries
                 - rules
                 - requests
                 properties:
@@ -1315,6 +1316,12 @@ paths:
                     description: Suspicious requests by route, hour and finding. The oldest hour comes first.
                     items:
                       $ref: '#/components/schemas/FindingCount'
+                  countries:
+                    type: array
+                    description: The same requests by route, country and finding, for the ones whose country the plugin `geoip`
+                      found. The largest counts come first.
+                    items:
+                      $ref: '#/components/schemas/FindingCountry'
                   rules:
                     type: array
                     description: The rules that matched them. The ones that matched the most requests come first.
@@ -3444,6 +3451,8 @@ components:
           type: string
           description: An IPv4 address, or an IPv6 network of 64 bits.
           example: 198.51.100.7
+        country:
+          $ref: '#/components/schemas/Country'
         route:
           type: string
           description: Route of the last attack. The ban covers every route of the workspace that has the same setting.
@@ -3460,6 +3469,12 @@ components:
           $ref: '#/components/schemas/Time'
         expires_at:
           $ref: '#/components/schemas/Time'
+    Country:
+      type: string
+      pattern: ^[A-Z]{2}$
+      description: ISO 3166 code of a country, which the plugin `geoip` found. XX stands for the addresses without a known
+        country.
+      example: FR
     CountryTraffic:
       type: object
       required:
@@ -3473,10 +3488,7 @@ components:
           type: string
           description: Cluster of the gateways that received the requests. Absent for the gateways without cluster.
         country:
-          type: string
-          pattern: ^[A-Z]{2}$
-          description: ISO 3166 code of the country. XX stands for the addresses without a known country.
-          example: FR
+          $ref: '#/components/schemas/Country'
         requests:
           type: integer
           description: Requests in the last hour.
@@ -3542,6 +3554,30 @@ components:
           description: Whether the clients were refused.
         requests:
           type: integer
+    FindingCountry:
+      type: object
+      required:
+      - workspace
+      - route
+      - country
+      - finding
+      - refused
+      - requests
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        country:
+          $ref: '#/components/schemas/Country'
+        finding:
+          $ref: '#/components/schemas/FindingName'
+        refused:
+          type: boolean
+          description: Whether the clients were refused.
+        requests:
+          type: integer
+          description: Requests in the last 24 hours.
     FindingRule:
       type: object
       required:
@@ -3611,6 +3647,8 @@ components:
         client:
           type: string
           description: Address of the client.
+        country:
+          $ref: '#/components/schemas/Country'
         consumer:
           type: string
           description: Missing when the client was not authenticated.
