@@ -409,7 +409,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","EU"]}}`, "config.allow.1: 'EU' is not valid country: two letters are expected"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["?"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":[1]}}`, "config.allow.0"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"header":"X-Forwarded-For"}}`, "config.header"},
+		{"plugin", `{"name":"p","plugin":"geoip","config":{"header_name":"X-Forwarded-For"}}`, "config.header_name"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/33"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":["fe80::1%eth0"]}}`, "config.deny.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":[1]}}`, "config.deny.0"},
@@ -426,9 +426,9 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header":"Host"}}`, "config.header"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query":"b"}}`, "config.query"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query":"b","scheme":"c"}}`, "config.scheme"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header_name":"Host"}}`, "config.header_name"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query_name":"b"}}`, "config.query_name"},
+		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query_name":"b","scheme":"c"}}`, "config.scheme"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","oauth2":{"token_url":"https://a","client_id":"b"}}}`, "config.oauth2"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))

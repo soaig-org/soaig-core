@@ -227,7 +227,7 @@ routes:
   - {name: broken, service: closed, hosts: [HOST], paths: [/broken]}
 plugins:
   - {name: metrics, plugin: prometheus}
-  - {name: account, plugin: upstream-auth, route: chain, config: {secret: account, header: X-Account}}
+  - {name: account, plugin: upstream-auth, route: chain, config: {secret: account, header_name: X-Account}}
   - name: chain
     plugin: llm-proxy
     route: chain

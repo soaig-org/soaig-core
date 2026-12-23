@@ -16,7 +16,7 @@ describe("upstream-auth", function()
   end)
 
   local function prepare(options)
-    local config = { secret = "crm", header = "Authorization", hide_client = true }
+    local config = { secret = "crm", header_name = "Authorization", hide_client = true }
     for name, value in pairs(options or {}) do
       config[name] = value
     end
@@ -54,14 +54,14 @@ describe("upstream-auth", function()
       local function headers(options)
         return call(prepare(options), { headers = { Authorization = "Bearer mine" } }).request_headers
       end
-      assert.same({ ["X-API-Key"] = "s3cret" }, headers({ header = "X-API-Key" }))
-      assert.same({ ["X-API-Key"] = "Key s3cret" }, headers({ header = "X-API-Key", scheme = "Key" }))
+      assert.same({ ["X-API-Key"] = "s3cret" }, headers({ header_name = "X-API-Key" }))
+      assert.same({ ["X-API-Key"] = "Key s3cret" }, headers({ header_name = "X-API-Key", scheme = "Key" }))
       assert.same({ Authorization = "Token s3cret" }, headers({ scheme = "Token" }))
-      assert.same({ authorization = "s3cret" }, headers({ header = "authorization", scheme = "none" }))
+      assert.same({ authorization = "s3cret" }, headers({ header_name = "authorization", scheme = "none" }))
     end)
 
     it("replaces a query parameter", function()
-      local request = call(prepare({ query = "api_key" }), { args = { api_key = { "a", "b" }, page = "2" } })
+      local request = call(prepare({ query_name = "api_key" }), { args = { api_key = { "a", "b" }, page = "2" } })
       assert.same({ api_key = "s3cret", page = "2" }, request.req.get_uri_args())
       assert.same({}, request.request_headers)
     end)

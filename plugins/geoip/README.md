@@ -9,14 +9,14 @@ plugins:
     route: shop
     config:
       allow: [FR, BE, CH]
-      header: X-Country-Code
+      header_name: X-Country-Code
 ```
 
 | Option | Effect |
 | --- | --- |
 | `allow` | Only these countries pass. The others get a 403 |
 | `deny` | These countries are refused, even if `allow` lists them |
-| `header` | Header that tells the country to the service. The client cannot forge it |
+| `header_name` | Header that tells the country to the service. The client cannot forge it |
 
 Without any option, the plugin refuses nobody. The country is always in the field `country` of what [`http-log`](../http-log) and [`fluent-bit`](../fluent-bit) send.
 
