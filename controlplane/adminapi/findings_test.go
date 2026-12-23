@@ -39,6 +39,7 @@ func TestFindingsAreJoined(t *testing.T) {
 	const (
 		first = `{"counts":[
 				{"workspace":"shop","route":"b","at":1767222000,"finding":"attack","refused":true,"requests":2},
+				{"workspace":"shop","route":"b","at":1767222000,"finding":"attack","refused":false,"requests":7},
 				{"workspace":"shop","route":"a","at":1767218400,"finding":"failed","refused":false,"requests":1}],
 			"rules":[
 				{"workspace":"shop","route":"b","plugin_id":"p1","id":942100,"message":"SQL","field":"ARGS:old","requests":2,"last_seen_at":1767222001},
@@ -53,6 +54,7 @@ func TestFindingsAreJoined(t *testing.T) {
 	got, _ := json.Marshal(found)
 	want := `{"counts":[` +
 		`{"at":"2025-12-31T22:00:00Z","finding":"failed","refused":false,"requests":1,"route":"a","workspace":"shop"},` +
+		`{"at":"2025-12-31T23:00:00Z","finding":"attack","refused":false,"requests":7,"route":"b","workspace":"shop"},` +
 		`{"at":"2025-12-31T23:00:00Z","finding":"attack","refused":true,"requests":5,"route":"b","workspace":"shop"}],` +
 		`"requests":[],"rules":[` +
 		`{"field":"ARGS:new","id":942100,"last_seen_at":"2025-12-31T23:00:02Z","message":"SQL","plugin_id":"p1","requests":5,"route":"b","workspace":"shop"},` +

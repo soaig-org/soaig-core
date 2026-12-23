@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -142,7 +143,8 @@ func (f *findings) sortedCounts() []findingCount {
 		counts = append(counts, findingCount{kind, requests})
 	}
 	slices.SortFunc(counts, func(x, y findingCount) int {
-		return cmp.Or(x.At.Compare(y.At.Time), x.compare(y.routeRef), cmp.Compare(x.Finding, y.Finding))
+		return cmp.Or(x.At.Compare(y.At.Time), x.compare(y.routeRef), cmp.Compare(x.Finding, y.Finding),
+			cmp.Compare(strconv.FormatBool(x.Refused), strconv.FormatBool(y.Refused)))
 	})
 	return counts
 }
