@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,45 +12,112 @@ import (
 
 // Workspace isolates the entities of a team or an environment.
 type Workspace struct {
-	Name      string    `json:"name"`
+	Name string `json:"name"`
+	// Hosts are the only ones that its routes may name. Nil when there is no limit.
+	Hosts     []string  `json:"hosts"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Workspaces lists the workspaces by name.
-func (s *Store) Workspaces(ctx context.Context) ([]Workspace, error) {
-	rows, err := s.pool.Query(ctx, "SELECT name, created_at FROM workspaces ORDER BY name")
+const workspaceColumns = "name, hosts, created_at"
+
+func listWorkspaces(ctx context.Context, q querier) ([]Workspace, error) {
+	rows, err := q.Query(ctx, "SELECT "+workspaceColumns+" FROM workspaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Workspace])
 }
 
-// Workspace returns one workspace.
-func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
-	rows, err := s.pool.Query(ctx, "SELECT name, created_at FROM workspaces WHERE name = $1", name)
+// queryWorkspace runs a statement that returns one workspace.
+func queryWorkspace(ctx context.Context, q querier, sql string, args ...any) (Workspace, error) {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return Workspace{}, err
 	}
 	return one(pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Workspace]))
 }
 
-// CreateWorkspace adds an empty workspace.
-func (s *Store) CreateWorkspace(ctx context.Context, name string) (Workspace, error) {
-	var workspace Workspace
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "INSERT INTO workspaces (name) VALUES ($1) RETURNING name, created_at", name)
-		if err != nil {
-			return err
-		}
-		if workspace, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Workspace]); err != nil {
-			return err
-		}
-		return record(ctx, tx, AuditEntry{Action: config.ActionCreate, Workspace: &name, Kind: kindWorkspace, Name: name})
+func getWorkspace(ctx context.Context, q querier, name string) (Workspace, error) {
+	return queryWorkspace(ctx, q, "SELECT "+workspaceColumns+" FROM workspaces WHERE name = $1", name)
+}
+
+// Workspaces lists the workspaces by name.
+func (s *Store) Workspaces(ctx context.Context) ([]Workspace, error) {
+	return listWorkspaces(ctx, s.pool)
+}
+
+// Workspace returns one workspace.
+func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
+	return getWorkspace(ctx, s.pool, name)
+}
+
+// CreateWorkspace adds an empty workspace, limited to these hosts unless they are nil.
+func (s *Store) CreateWorkspace(ctx context.Context, name string, hosts []string) (Workspace, error) {
+	created, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
+		workspace, err := queryWorkspace(ctx, tx,
+			"INSERT INTO workspaces (name, hosts) VALUES ($1, $2) RETURNING "+workspaceColumns, name, hosts)
+		return workspace, AuditEntry{Action: config.ActionCreate}, err
 	})
 	if sqlState(err) == uniqueViolation {
 		return Workspace{}, ErrConflict
 	}
-	return workspace, err
+	return created, err
+}
+
+// LimitWorkspace replaces the hosts that a workspace may serve. Nil removes the limit.
+func (s *Store) LimitWorkspace(ctx context.Context, name string, hosts []string) (Workspace, error) {
+	return s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
+		before, err := getWorkspace(ctx, tx, name)
+		if err != nil {
+			return Workspace{}, AuditEntry{}, err
+		}
+		after, err := queryWorkspace(ctx, tx,
+			"UPDATE workspaces SET hosts = $2 WHERE name = $1 RETURNING "+workspaceColumns, name, hosts)
+		return after, AuditEntry{Action: config.ActionUpdate, Before: describeWorkspace(before)}, err
+	})
+}
+
+// changeWorkspace runs change alone, then checks that the routes of every workspace
+// respect the limits. The gateways have nothing to receive: no route changes.
+func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Workspace, AuditEntry, error)) (Workspace, error) {
+	var saved Workspace
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		entities, err := lockEntities(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var entry AuditEntry
+		if saved, entry, err = change(tx); err != nil {
+			return err
+		}
+		if err := checkHosts(ctx, tx, entities); err != nil {
+			return err
+		}
+		entry.Workspace, entry.Kind, entry.Name, entry.After = &saved.Name, kindWorkspace, saved.Name, describeWorkspace(saved)
+		return record(ctx, tx, entry)
+	})
+	if err != nil {
+		return Workspace{}, err
+	}
+	return saved, nil
+}
+
+// checkHosts refuses the routes whose hosts belong to other workspaces.
+func checkHosts(ctx context.Context, tx pgx.Tx, entities []config.Entity) error {
+	workspaces, err := listWorkspaces(ctx, tx)
+	if err != nil {
+		return err
+	}
+	limits := config.HostLimits{}
+	for _, workspace := range workspaces {
+		limits[workspace.Name] = workspace.Hosts
+	}
+	return limits.Check(entities)
+}
+
+func describeWorkspace(w Workspace) json.RawMessage {
+	document, _ := json.Marshal(map[string][]string{"hosts": w.Hosts}) // strings only
+	return document
 }
 
 // DeleteWorkspace removes an empty workspace, and the roles that users and

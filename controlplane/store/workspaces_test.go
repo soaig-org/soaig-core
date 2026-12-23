@@ -1,0 +1,110 @@
+package store_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/testdb"
+)
+
+// refused checks that the hosts of a route are what is wrong.
+func refused(t *testing.T, err error, reason string) {
+	t.Helper()
+	var invalid *config.ValidationError
+	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), reason) {
+		t.Errorf("got %v, want %q", err, reason)
+	}
+}
+
+func TestWorkspaceHosts(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	route := func(workspace, name, host string) config.Entity {
+		return entity(t, workspace, config.KindRoute, `{"name":"`+name+`","service":"s","hosts":["`+host+`"]}`)
+	}
+	shop, err := s.CreateWorkspace(ctx, "shop", []string{"shop.example.com"})
+	if err != nil || !slices.Equal(shop.Hosts, []string{"shop.example.com"}) {
+		t.Fatalf("%+v, %v", shop, err)
+	}
+	for _, workspace := range []string{"default", "shop"} {
+		if _, err := s.Create(ctx, entity(t, workspace, config.KindService, `{"name":"s","host":"s"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Create(ctx, route("shop", "r", "shop.example.com")); err != nil {
+		t.Error(err)
+	}
+	_, err = s.Put(ctx, route("shop", "r", "other.example.com"))
+	refused(t, err, `"shop" may not serve other.example.com`)
+	_, err = s.Create(ctx, route("default", "thief", "shop.example.com"))
+	refused(t, err, `"default" may not serve shop.example.com`)
+	declaration := &config.Declaration{Workspace: "default", Entities: map[config.Kind][]config.Entity{
+		config.KindRoute: {route("default", "thief", "shop.example.com")},
+	}}
+	_, err = s.Apply(ctx, declaration, true)
+	refused(t, err, `"default" may not serve shop.example.com`)
+
+	// A limit never breaks a route that exists, in any workspace.
+	if _, err := s.Create(ctx, route("default", "r", "api.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := latest(t, s)
+	_, err = s.LimitWorkspace(ctx, "shop", []string{"*.example.com"})
+	refused(t, err, `"default" may not serve api.example.com`)
+	_, err = s.LimitWorkspace(ctx, "shop", []string{})
+	refused(t, err, `"shop" may not serve shop.example.com`)
+	_, err = s.CreateWorkspace(ctx, "new", []string{"api.example.com"})
+	refused(t, err, `"default" may not serve api.example.com`)
+	if kept, err := s.Workspace(ctx, "shop"); err != nil || !slices.Equal(kept.Hosts, shop.Hosts) {
+		t.Errorf("%+v, %v", kept, err)
+	}
+
+	if free, err := s.LimitWorkspace(ctx, "shop", nil); err != nil || free.Hosts != nil {
+		t.Errorf("%+v, %v", free, err)
+	}
+	if after, _ := latest(t, s); after.Version != before.Version {
+		t.Error("the gateways receive a limit that does not concern them")
+	}
+	if closed, err := s.CreateWorkspace(ctx, "closed", []string{}); err != nil || closed.Hosts == nil {
+		t.Errorf("an empty list became no limit: %+v, %v", closed, err)
+	}
+	if _, err := s.LimitWorkspace(ctx, "none", nil); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+
+	log, err := s.Audit(ctx, store.AuditFilter{Workspace: "shop", Kind: "workspace", Limit: 9})
+	if err != nil || len(log) != 2 {
+		t.Fatalf("%+v, %v", log, err)
+	}
+	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"hosts": ["shop.example.com"]}` || string(log[0].After) != `{"hosts": null}` {
+		t.Errorf("%s: %s, %s", log[0].Action, log[0].Before, log[0].After)
+	}
+}
+
+// A failure while the limits are read or saved changes nothing.
+func TestWorkspaceHostsFail(t *testing.T) {
+	for name, statement := range map[string]string{
+		"reading": "ALTER TABLE workspaces RENAME COLUMN created_at TO made_at",
+		"saving":  "ALTER TABLE workspaces ADD CHECK (hosts IS NULL)",
+		"tracing": "ALTER TABLE audit_log ADD CHECK (kind <> 'workspace')",
+	} {
+		t.Run(name, func(t *testing.T) {
+			url := testdb.New(t)
+			s := open(t, url)
+			execute(t, url, statement)
+			if _, err := s.LimitWorkspace(t.Context(), "default", []string{"example.com"}); err == nil {
+				t.Error("the failure is hidden")
+			}
+			execute(t, url, "DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM workspaces WHERE hosts IS NOT NULL); END $$")
+		})
+	}
+	url := testdb.New(t)
+	s := open(t, url)
+	execute(t, url, "ALTER TABLE workspaces RENAME COLUMN created_at TO made_at")
+	if _, err := s.Create(t.Context(), service(t, "s", "s")); err == nil {
+		t.Error("a change is saved without checking the limits")
+	}
+}

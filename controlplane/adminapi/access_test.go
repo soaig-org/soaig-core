@@ -58,6 +58,7 @@ func TestRoles(t *testing.T) {
 		{"PUT", "/v1/workspaces/other/consumers/c", document, [5]int{200, 404, 404, 403, 404}},
 		{"DELETE", "/v1/workspaces/payments/consumers/none", "", [5]int{404, 404, 403, 403, 404}},
 		{"POST", "/v1/workspaces", `{"name":"payments"}`, [5]int{409, 403, 403, 403, 403}},
+		{"PUT", "/v1/workspaces/payments", `{"hosts":null}`, [5]int{200, 403, 403, 403, 403}},
 		{"DELETE", "/v1/workspaces/default", "", [5]int{409, 403, 403, 403, 403}},
 		{"GET", "/v1/users", "", [5]int{200, 403, 403, 403, 403}},
 		{"GET", "/v1/users/root", "", [5]int{200, 403, 403, 403, 403}},
