@@ -76,9 +76,17 @@ pub fn find(rules: &[Arc<AddedRule>], request: &Request, readable: &Readable) ->
     Ok((found, score))
 }
 
+/// The target with the path that chose the route. Only REQUEST_URI_RAW and REQUEST_LINE
+/// keep what the client wrote.
+fn routed_target(path: &[u8], target: &[u8]) -> Vec<u8> {
+    let end = target.iter().position(|byte| matches!(byte, b'?' | b'#')).unwrap_or(target.len());
+    [path, &target[end..]].concat()
+}
+
 fn read(request: &Request, readable: &Readable) -> RequestData {
     let mut data = RequestData::new();
-    data.set_uri(&String::from_utf8_lossy(readable.target));
+    data.set_uri(&String::from_utf8_lossy(&routed_target(&request.path, readable.target)));
+    data.uri_raw = String::from_utf8_lossy(readable.target).into_owned();
     data.set_method(&String::from_utf8_lossy(&request.method));
     data.set_protocol(&String::from_utf8_lossy(&request.protocol));
     for (name, value) in &request.headers {

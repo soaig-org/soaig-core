@@ -26,7 +26,7 @@ fn start(name: &str) -> UnixStream {
 
 fn call(stream: &mut UnixStream, settings: &str, message: &str) -> (u16, String) {
     let head = format!(
-        "POST / HTTP/1.1\r\nHost: waf\r\nSoaig-Settings: {settings}\r\nContent-Length: {}\r\n\r\n",
+        "POST / HTTP/1.1\r\nHost: waf\r\nSoaig-Settings: {settings}\r\nSoaig-Path: /routed\r\nContent-Length: {}\r\n\r\n",
         message.len()
     );
     // In several parts, as a socket may give them.
@@ -66,6 +66,13 @@ fn answers_several_requests_on_a_connection() {
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+}
+
+#[test]
+fn gives_the_path_of_the_gateway_to_the_rules() {
+    let settings = r#"{"paranoia_level":1,"threshold":5,"timeout":10000,"rules":[{"name":"path","field":"REQUEST_FILENAME","pattern":"^/routed$","score":5}]}"#;
+    let (_, body) = call(&mut start("path"), settings, "GET /sent HTTP/1.1\nhost: a.test\n\n");
+    assert!(body.contains(r#""name":"path""#), "{body}");
 }
 
 /// The first inspection compiles the rules, which takes longer than this timeout.
