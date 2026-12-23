@@ -43,6 +43,11 @@ function _M.parse(url)
   }
 end
 
+--- Whether the gateways that ask for it count together.
+function _M.are_shared()
+  return settings ~= nil
+end
+
 function _M.get(key)
   return ngx.shared.soaig_counters:get(key) or 0
 end

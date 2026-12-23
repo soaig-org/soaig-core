@@ -119,7 +119,7 @@ describe("findings", function()
     local found = report()
     assert.same({ 1000, 1000 }, { #found.counts, #found.rules })
     assert.is_true(#found.requests > 0)
-    -- The agent refuses a status over 2 MiB, which also holds the activity.
+    -- The agent refuses a status over 3 MiB, which also holds the activity and the budgets.
     assert.is_true(#cjson.encode(found) < 1024 * 1024)
   end)
 

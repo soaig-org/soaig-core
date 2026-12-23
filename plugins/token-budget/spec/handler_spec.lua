@@ -200,6 +200,24 @@ describe("token-budget", function()
     assert.is_nil(left())
   end)
 
+  it("tells a client what it used, even when nothing is left", function()
+    local conf = prepare({ { window = "day", tokens = 100 }, { window = "month", tokens = 1000 } })
+    local function ask()
+      start(conf, { llm = { asks_budget = true } })
+      plugin.log(conf)
+      assert.equal(200, request.exited)
+      return cjson.decode(request.body()).budgets
+    end
+    assert.same({ 0, 100 }, { ask()[1].used, ask()[1].remaining })
+    start(conf)
+    finish(conf, usage(120, 0))
+    assert.same({
+      { window = "day", limit = 100, used = 120, remaining = 0, resets_at = "2026-12-30T00:00:00Z" },
+      { window = "month", limit = 1000, used = 120, remaining = 880, resets_at = "2027-01-01T00:00:00Z" },
+    }, ask())
+    assert.equal("no-store", request.header["Cache-Control"])
+  end)
+
   it("refuses to run without llm-proxy", function()
     local conf = prepare({ { window = "day", tokens = 1 } })
     assert.equal(500, start(conf, { llm = false }).exited)

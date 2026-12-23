@@ -15,7 +15,7 @@ const (
 	reloadTimeout = 30 * time.Second
 	reloadRetry   = 200 * time.Millisecond
 	// The control plane reads messages of 4 MiB at most.
-	maxStatusBytes = 2 << 20
+	maxStatusBytes = 3 << 20
 	maxErrorBytes  = 64 << 10
 )
 

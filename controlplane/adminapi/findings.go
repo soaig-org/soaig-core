@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
 const (
@@ -174,9 +176,9 @@ func (f *findings) latestRequests() []findingRequest {
 
 func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
 	joined := findings{counts: map[findingKind]uint64{}, rules: map[findingRuleKey]*findingRule{}}
-	err := s.joinReports(r, s.Store.Findings, func(content json.RawMessage, allowed func(string) bool) error {
+	err := s.joinReports(r, s.Store.Findings, func(latest store.Report, allowed func(string) bool) error {
 		var report findingsReport
-		if err := json.Unmarshal(content, &report); err != nil {
+		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
 		}
 		joined.add(report, allowed)

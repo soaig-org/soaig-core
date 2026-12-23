@@ -18,7 +18,7 @@ local MAX_REQUESTS = 20
 -- A request may match many rules, and its client chooses the names of the fields.
 local MAX_RULES = 10
 local MAX_PATH = 200
--- The agent refuses a status over 2 MiB, which also holds the activity.
+-- The agent refuses a status over 3 MiB, which also holds the activity and the budgets.
 local MAX_ITEMS = 1000
 local MAX_BYTES = 256 * 1024
 
