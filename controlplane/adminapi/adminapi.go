@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
@@ -121,6 +122,10 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
+	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes())
+}
+
+func (s *server) accountRoutes() []route {
 	return []route{
 		{"DELETE /v1/session", signedIn, s.closeSession},
 		{"GET /v1/me", signedIn, s.getMe},
@@ -138,7 +143,11 @@ func (s *server) routes() []route {
 		{"GET /v1/groups/{name}", administrator, s.getGroup},
 		{"PUT /v1/groups/{name}", administrator, s.putGroup},
 		{"DELETE /v1/groups/{name}", administrator, s.deleteGroup},
+	}
+}
 
+func (s *server) fleetRoutes() []route {
+	return []route{
 		// These only show what the caller may read.
 		{"GET /v1/clusters", signedIn, s.listClusters},
 		{"GET /v1/clusters/{name}", signedIn, s.getCluster},
@@ -153,6 +162,16 @@ func (s *server) routes() []route {
 		{"GET /v1/costs", signedIn, s.getCosts},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/problems", signedIn, s.listProblems},
+
+		{"GET /metrics", signedIn, s.getMetrics},
+		{"GET /v1/snapshot", signedIn, s.getSnapshot},
+		{"GET /v1/plugins", signedIn, s.listPlugins},
+		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
+	}
+}
+
+func (s *server) workspaceRoutes() []route {
+	return []route{
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
@@ -167,11 +186,6 @@ func (s *server) routes() []route {
 		{"GET /v1/workspaces/{workspace}/{collection}/{name}", viewer, s.getEntity},
 		{"PUT /v1/workspaces/{workspace}/{collection}/{name}", editor, s.putEntity},
 		{"DELETE /v1/workspaces/{workspace}/{collection}/{name}", editor, s.deleteEntity},
-
-		{"GET /metrics", signedIn, s.getMetrics},
-		{"GET /v1/snapshot", signedIn, s.getSnapshot},
-		{"GET /v1/plugins", signedIn, s.listPlugins},
-		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
 	}
 }
 
