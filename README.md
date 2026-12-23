@@ -124,9 +124,12 @@ Give each person an account rather than this token. An `editor` changes a worksp
 ```bash
 curl -X POST http://localhost:8001/v1/users \
   -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
-  -d '{"name": "ada", "password": "change me at once", "roles": {"default": "editor"}}'
+  -d '{"name": "ada", "first_name": "Ada", "last_name": "Lovelace", "email": "ada@example.com",
+       "password": "change me at once", "roles": {"default": "editor"}}'
 curl "http://localhost:8001/v1/audit?workspace=default" -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN"
 ```
+
+Ada signs in with `ada` or with this email address. The names and the address are optional, and the audit log only tells that they changed.
 
 People can also sign in with the OpenID Connect provider of your company. Set the `SOAIG_OIDC_` variables below, declare `<SOAIG_PUBLIC_URL>/v1/session/oidc/callback` at the provider, then give rights to its groups:
 

@@ -53,9 +53,9 @@ type Store interface {
 
 	Users(ctx context.Context, after string, limit int) ([]store.User, error)
 	User(ctx context.Context, name string) (store.User, error)
-	PasswordHash(ctx context.Context, name string) (string, error)
-	CreateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
-	UpdateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
+	Credentials(ctx context.Context, login string) (store.Credentials, error)
+	CreateUser(ctx context.Context, name string, profile store.Profile, rights store.Rights, passwordHash string) (store.User, error)
+	UpdateUser(ctx context.Context, name string, profile store.ProfileUpdate, rights store.Rights, passwordHash string) (store.User, error)
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
 	DeleteUser(ctx context.Context, name string) error
 

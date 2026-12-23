@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -22,7 +24,7 @@ const (
 	requestTimeout = 10 * time.Second
 	// How long a person has to sign in at the provider.
 	signInDuration = 10 * time.Minute
-	maxNameLength  = 200
+	maxTextLength  = 254
 	groupsScope    = "groups"
 )
 
@@ -46,8 +48,10 @@ type Person struct {
 	// Subject never changes, and is unique among all providers.
 	Subject string
 	// Name is for people to read.
-	Name   string
-	Groups []string
+	Name string
+	// What the provider tells about the person, empty when it does not.
+	FirstName, LastName, Email string
+	Groups                     []string
 }
 
 // Client talks to one provider.
@@ -147,20 +151,33 @@ func (c *Client) person(token *oidc.IDToken) (Person, error) {
 		return Person{}, fmt.Errorf("reading the identity token: %w", err)
 	}
 	return Person{
-		Subject: token.Issuer + " " + token.Subject,
-		Name:    name(claims, token.Subject),
-		Groups:  texts(claims[c.config.GroupsClaim]),
+		Subject:   token.Issuer + " " + token.Subject,
+		Name:      name(claims, token.Subject),
+		FirstName: text(claims["given_name"]),
+		LastName:  text(claims["family_name"]),
+		Email:     text(claims["email"]),
+		Groups:    texts(claims[c.config.GroupsClaim]),
 	}, nil
 }
 
 // name chooses what people call this person.
 func name(claims map[string]any, subject string) string {
 	for _, claim := range []string{"preferred_username", "email"} {
-		if value, _ := claims[claim].(string); value != "" && len(value) <= maxNameLength {
+		if value := text(claims[claim]); value != "" {
 			return value
 		}
 	}
 	return subject
+}
+
+// text reads a value to show to people. One that is too long, or that has control
+// characters, is as good as absent.
+func text(claim any) string {
+	value, _ := claim.(string)
+	if len(value) > maxTextLength || strings.ContainsFunc(value, unicode.IsControl) {
+		return ""
+	}
+	return value
 }
 
 // texts reads a list, or a lone value as some providers send it.

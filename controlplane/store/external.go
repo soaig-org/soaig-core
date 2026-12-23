@@ -14,8 +14,13 @@ import (
 type ExternalUser struct {
 	// Subject identifies the person for ever. Name is only the one of the first
 	// sign in.
-	Subject, Name string
-	Groups        []string
+	Subject, Name              string
+	FirstName, LastName, Email string
+	Groups                     []string
+}
+
+func (p ExternalUser) profile() Profile {
+	return Profile{FirstName: p.FirstName, LastName: p.LastName, Email: p.Email}
 }
 
 // SignInCode is what a person exchanges for a session, once.
@@ -74,27 +79,29 @@ func saveExternalUser(ctx context.Context, tx pgx.Tx, person ExternalUser, right
 		if rights.none() {
 			return "", ErrNoRole
 		}
-		_, err := tx.Exec(ctx, "INSERT INTO users (name, password_hash, administrator, roles, subject) VALUES ($1, '', $2, $3, $4)",
-			person.Name, rights.Administrator, rights.Roles, person.Subject)
+		_, err := tx.Exec(ctx, `INSERT INTO users (name, password_hash, administrator, roles, subject, first_name, last_name, email)
+			VALUES ($1, '', $2, $3, $4, $5, $6, $7)`,
+			person.Name, rights.Administrator, rights.Roles, person.Subject, person.FirstName, person.LastName, person.Email)
 		if err != nil {
 			return "", err
 		}
 		return person.Name, record(WithAuthor(ctx, person.Name), tx, AuditEntry{
-			Action: config.ActionCreate, Kind: kindUser, Name: person.Name, After: describe(rights, false),
+			Action: config.ActionCreate, Kind: kindUser, Name: person.Name, After: describe(rights, changes{}),
 		})
 	}
 	user := found[0]
-	if user.Administrator == rights.Administrator && maps.Equal(user.Roles, rights.Roles) {
+	profileChanged := user.Profile != person.profile()
+	if !profileChanged && user.Administrator == rights.Administrator && maps.Equal(user.Roles, rights.Roles) {
 		return user.Name, nil
 	}
-	_, err = tx.Exec(ctx, "UPDATE users SET administrator = $2, roles = $3, updated_at = now() WHERE name = $1",
-		user.Name, rights.Administrator, rights.Roles)
+	_, err = tx.Exec(ctx, `UPDATE users SET administrator = $2, roles = $3, first_name = $4, last_name = $5, email = $6, updated_at = now()
+		WHERE name = $1`, user.Name, rights.Administrator, rights.Roles, person.FirstName, person.LastName, person.Email)
 	if err != nil {
 		return "", err
 	}
 	return user.Name, record(WithAuthor(ctx, user.Name), tx, AuditEntry{
 		Action: config.ActionUpdate, Kind: kindUser, Name: user.Name,
-		Before: describe(user.Rights, false), After: describe(rights, false),
+		Before: describe(user.Rights, changes{}), After: describe(rights, changes{Profile: profileChanged}),
 	})
 }
 

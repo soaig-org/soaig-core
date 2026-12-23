@@ -32,23 +32,23 @@ func roles(workspace string, role store.Role) store.Rights {
 
 func TestUsers(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	created, err := s.CreateUser(ctx, "ada", roles("default", store.RoleEditor), "hash")
+	created, err := s.CreateUser(ctx, "ada", store.Profile{}, roles("default", store.RoleEditor), "hash")
 	if err != nil || created.CreatedAt.IsZero() || created.In("default") != store.RoleEditor {
 		t.Fatalf("%+v, %v", created, err)
 	}
-	if _, err := s.CreateUser(ctx, "ada", store.Rights{}, "hash"); !errors.Is(err, store.ErrConflict) {
+	if _, err := s.CreateUser(ctx, "ada", store.Profile{}, store.Rights{}, "hash"); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
-	if _, err := s.CreateUser(ctx, "bob", store.Rights{Administrator: true}, "hash"); err != nil {
+	if _, err := s.CreateUser(ctx, "bob", store.Profile{}, store.Rights{Administrator: true}, "hash"); err != nil {
 		t.Fatal(err)
 	}
 	if page, err := s.Users(ctx, "ada", 10); err != nil || len(page) != 1 || page[0].Name != "bob" {
 		t.Errorf("%+v, %v", page, err)
 	}
-	if _, err := s.UpdateUser(ctx, "ada", roles("default", store.RoleViewer), ""); err != nil {
+	if _, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{}, roles("default", store.RoleViewer), ""); err != nil {
 		t.Fatal(err)
 	}
-	if hash, err := s.PasswordHash(ctx, "ada"); err != nil || hash != "hash" {
+	if hash, err := s.Credentials(ctx, "ada"); err != nil || hash.PasswordHash != "hash" {
 		t.Errorf("the password changed: %q, %v", hash, err)
 	}
 	if got, err := s.User(ctx, "ada"); err != nil || got.In("default") != store.RoleViewer {
@@ -58,9 +58,12 @@ func TestUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, call := range map[string]func() error{
-		"User":           func() error { _, err := s.User(ctx, "ada"); return err },
-		"PasswordHash":   func() error { _, err := s.PasswordHash(ctx, "ada"); return err },
-		"UpdateUser":     func() error { _, err := s.UpdateUser(ctx, "ada", store.Rights{}, ""); return err },
+		"User":        func() error { _, err := s.User(ctx, "ada"); return err },
+		"Credentials": func() error { _, err := s.Credentials(ctx, "ada"); return err },
+		"UpdateUser": func() error {
+			_, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{}, store.Rights{}, "")
+			return err
+		},
 		"ChangePassword": func() error { return s.ChangePassword(ctx, "ada", "new", "") },
 		"DeleteUser":     func() error { return s.DeleteUser(ctx, "ada") },
 	} {
@@ -70,10 +73,66 @@ func TestUsers(t *testing.T) {
 	}
 }
 
+func TestProfiles(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	ada := store.Profile{FirstName: "Ada", LastName: "Lovelace", Email: "ada@example.com"}
+	created, err := s.CreateUser(ctx, "ada", ada, store.Rights{}, "hash")
+	if err != nil || created.Profile != ada {
+		t.Fatalf("%+v, %v", created, err)
+	}
+	for _, login := range []string{"ada", "ada@example.com"} {
+		if got, err := s.Credentials(ctx, login); err != nil || got.Name != "ada" {
+			t.Errorf("%s: %+v, %v", login, got, err)
+		}
+	}
+	if _, err := s.CreateUser(ctx, "bob", ada, store.Rights{}, "hash"); !errors.Is(err, store.ErrEmailTaken) {
+		t.Errorf("same address: %v", err)
+	}
+	for _, name := range []string{"bob", "carol"} { // several users may have no address
+		if _, err := s.CreateUser(ctx, name, store.Profile{}, store.Rights{}, "hash"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Credentials(ctx, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("no login: %v", err)
+	}
+	if _, err := s.UpdateUser(ctx, "bob", store.ProfileUpdate{Email: &ada.Email}, store.Rights{}, ""); !errors.Is(err, store.ErrEmailTaken) {
+		t.Errorf("same address: %v", err)
+	}
+
+	name, nothing := "Byron", ""
+	updated, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{LastName: &name, Email: &nothing}, store.Rights{}, "")
+	if want := (store.Profile{FirstName: "Ada", LastName: "Byron"}); err != nil || updated.Profile != want {
+		t.Errorf("%+v, %v", updated, err)
+	}
+	if err := s.OpenSession(ctx, "ada", "session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if caller, err := s.Authenticate(ctx, "session"); err != nil || caller.Profile != updated.Profile {
+		t.Errorf("%+v, %v", caller, err)
+	}
+	expectTraceWithoutProfile(t, s)
+}
+
+// expectTraceWithoutProfile checks that the last change of ada is recorded, and
+// that the trace, which is never deleted, holds nothing personal.
+func expectTraceWithoutProfile(t *testing.T, s *store.Store) {
+	t.Helper()
+	entries, err := s.Audit(t.Context(), store.AuditFilter{Name: "ada", Limit: 10})
+	if err != nil || len(entries) != 2 || !strings.Contains(string(entries[0].After), "profile_changed") {
+		t.Fatalf("%+v, %v", entries, err)
+	}
+	for _, entry := range entries {
+		if trace := string(entry.Before) + string(entry.After); strings.Contains(trace, "Ada") || strings.Contains(trace, "example.com") {
+			t.Errorf("the trace keeps %s", trace)
+		}
+	}
+}
+
 func TestSessionsAndTokens(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	later := time.Now().Add(time.Hour)
-	if _, err := s.CreateUser(ctx, "ada", roles("*", store.RoleViewer), "hash"); err != nil {
+	if _, err := s.CreateUser(ctx, "ada", store.Profile{}, roles("*", store.RoleViewer), "hash"); err != nil {
 		t.Fatal(err)
 	}
 	works := func(hash string) bool {
@@ -117,7 +176,7 @@ func TestSessionsAndTokens(t *testing.T) {
 	if !works("one") || works("two") || !works("token") {
 		t.Error("a new password must only close the other sessions")
 	}
-	if _, err := s.UpdateUser(ctx, "ada", roles("*", store.RoleViewer), "newer"); err != nil {
+	if _, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{}, roles("*", store.RoleViewer), "newer"); err != nil {
 		t.Fatal(err)
 	}
 	if works("one") {
@@ -153,7 +212,7 @@ func TestDeletedWorkspacesTakeTheirRoles(t *testing.T) {
 	if _, err := s.CreateWorkspace(ctx, "team", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateUser(ctx, "ada", roles("team", store.RoleEditor), "hash"); err != nil {
+	if _, err := s.CreateUser(ctx, "ada", store.Profile{}, roles("team", store.RoleEditor), "hash"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteWorkspace(ctx, "team"); err != nil {
@@ -171,7 +230,10 @@ func TestAudit(t *testing.T) {
 		func() error { _, err := s.Create(ctx, service(t, "s", "old.local")); return err },
 		func() error { _, err := s.Put(ctx, service(t, "s", "new.local")); return err },
 		func() error { return s.Delete(ctx, "default", config.KindService, "s") },
-		func() error { _, err := s.CreateUser(ctx, "bob", store.Rights{}, "secret-hash"); return err },
+		func() error {
+			_, err := s.CreateUser(ctx, "bob", store.Profile{}, store.Rights{}, "secret-hash")
+			return err
+		},
 		func() error { return s.ChangePassword(ctx, "bob", "other-hash", "") },
 		func() error { return s.DeleteWorkspace(t.Context(), "team") },
 	}
@@ -226,16 +288,19 @@ func TestAudit(t *testing.T) {
 func TestAccountWritesAreAtomic(t *testing.T) {
 	url := testdb.New(t)
 	s, ctx := open(t, url), t.Context()
-	if _, err := s.CreateUser(ctx, "ada", store.Rights{}, "hash"); err != nil {
+	if _, err := s.CreateUser(ctx, "ada", store.Profile{}, store.Rights{}, "hash"); err != nil {
 		t.Fatal(err)
 	}
 	writes := map[string]func() error{
 		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "team", nil); return err },
 		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "default") },
-		"CreateUser":      func() error { _, err := s.CreateUser(ctx, "bob", store.Rights{}, "hash"); return err },
-		"UpdateUser":      func() error { _, err := s.UpdateUser(ctx, "ada", store.Rights{Administrator: true}, "new"); return err },
-		"ChangePassword":  func() error { return s.ChangePassword(ctx, "ada", "new", "") },
-		"DeleteUser":      func() error { return s.DeleteUser(ctx, "ada") },
+		"CreateUser":      func() error { _, err := s.CreateUser(ctx, "bob", store.Profile{}, store.Rights{}, "hash"); return err },
+		"UpdateUser": func() error {
+			_, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{}, store.Rights{Administrator: true}, "new")
+			return err
+		},
+		"ChangePassword": func() error { return s.ChangePassword(ctx, "ada", "new", "") },
+		"DeleteUser":     func() error { return s.DeleteUser(ctx, "ada") },
 	}
 	refused := func(reason string, names ...string) {
 		t.Helper()
