@@ -1,7 +1,7 @@
 local real_dns = require "soaig.dns"
 
 describe("counters", function()
-  local counters, server, calls, failure, during, request
+  local counters, redis, server, calls, failure, during, request
 
   setup(function()
     package.loaded["resty.redis"] = { new = function()
@@ -31,6 +31,7 @@ describe("counters", function()
         close = function() calls.closed = true end,
       }
     end }
+    redis = helpers.fresh("soaig.redis")
     counters = helpers.fresh("soaig.counters")
     package.loaded["resty.redis"] = nil
   end)
@@ -45,21 +46,11 @@ describe("counters", function()
       end
       return "10.0.0.5"
     end)
-    counters.init("redis://cache")
+    redis.init("redis://cache")
   end)
   after_each(function()
     real_dns.resolve:revert()
     helpers.reset()
-  end)
-
-  it("reads the address of the server", function()
-    assert.same({ tls = false, host = "cache", port = 6379 }, counters.parse("redis://cache"))
-    assert.same({ tls = true, host = "cache.test", port = 6380, database = 2, user = "me", password = "p@ss:w" },
-      counters.parse("rediss://me:p%40ss:w@cache.test:6380/2"))
-    assert.equal("secret", counters.parse("redis://:secret@cache").password)
-    assert.has_error(function() counters.init("http://cache") end,
-      "SOAIG_REDIS_URL: the address must start with redis:// or rediss://")
-    assert.has_error(function() counters.init("redis://a/b/c") end)
   end)
 
   it("counts alone by default", function()
@@ -67,7 +58,7 @@ describe("counters", function()
     assert.equal(1, counters.get("a"))
     assert.equal(0, counters.get("b"))
     assert.equal(0, counters.sync())
-    counters.init(nil)
+    redis.init(nil)
     counters.add("a", 1, 60, true)
     assert.equal(0, counters.sync())
     assert.same({}, server)
@@ -174,7 +165,7 @@ describe("counters", function()
     failure = "command"
     counters.add("a", 1, 60, true)
     assert.same({ nil, "READONLY" }, { counters.sync() })
-    counters.init("redis://unknown")
+    redis.init("redis://unknown")
     assert.same({ nil, "no address found" }, { counters.sync() })
   end)
 

@@ -4,6 +4,7 @@
 -- here. Their values and the limits are read for the report, so that both are current.
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
+local redis = require "soaig.redis"
 
 local _M = {}
 
@@ -55,7 +56,7 @@ local function describe(snapshot, counter, use)
   return {
     workspace = consumer.workspace, consumer = consumer.name, plugin_id = use.plugin, window = use.window,
     limit = budget.tokens, used = math.max(0, counters.get(counter)), resets_at = use.resets_at,
-    shared = conf.shared and counters.are_shared(), last_used_at = use.last_used_at,
+    shared = conf.shared and redis.is_set(), last_used_at = use.last_used_at,
   }
 end
 

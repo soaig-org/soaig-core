@@ -2,6 +2,7 @@
 -- Its functions follow semantic versioning: a breaking change bumps the major
 -- number of `soaig.version`.
 local budgets = require "soaig.budgets"
+local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
@@ -27,6 +28,13 @@ local soaig = {
   service = {},
   consumer = {},
   credentials = {},
+  -- Texts that a gateway can lose without harm, see soaig.cache:
+  --   get(key, shared), or nil
+  --   set(key, text, seconds, shared)
+  -- The workers share them, up to SOAIG_CACHE_SIZE: then what was not used for the longest
+  -- time leaves. With `shared`, they are also in Redis for the other gateways, and `get`
+  -- is only for the access phase.
+  cache = { get = cache.get, set = cache.set },
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
   -- Counters in memory, see soaig.counters.
   counters = { get = counters.get, add = counters.add },
@@ -41,7 +49,6 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
-  cache = {},
   llm = {},
 }
 
@@ -560,20 +567,6 @@ function soaig.budgets.track(conf, budget)
   end
 end
 
--- cache ---------------------------------------------------------------------
-
---- Text that the workers share, for what a gateway can lose without harm. A full memory
--- forgets what was not used for the longest time. Its size is SOAIG_CACHE_SIZE, and the
--- system gives almost nothing of it before a plugin writes there.
-function soaig.cache.get(key)
-  return ngx.shared.soaig_cache:get(key)
-end
-
---- Keeps a text for that many seconds. Returns false and a message when it does not fit.
-function soaig.cache.set(key, value, ttl)
-  return ngx.shared.soaig_cache:set(key, value, ttl)
-end
-
 -- models --------------------------------------------------------------------
 
 --- Tells the other plugins what the request asks a model. `call` holds:
@@ -583,6 +576,7 @@ end
 --   format       format of the provider, "openai" or "anthropic"
 --   model        name of the model, as the provider knows it
 --   request      document sent by the client, to be read only
+--   cached       true when a plugin gives again an earlier answer: nothing is consumed
 --   usage        once known: input (all of it), cached_input and cache_write (parts
 --                of input) and output, in tokens
 --   complete     true when `usage` is final

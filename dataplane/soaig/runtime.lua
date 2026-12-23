@@ -15,6 +15,7 @@ local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
+local redis = require "soaig.redis"
 local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
@@ -31,8 +32,9 @@ local _M = {}
 
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
-  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
-  "request-transformer", "response-cache", "response-transformer", "token-budget", "upstream-auth", "waf",
+  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting",
+  "request-size-limiting", "request-transformer", "response-cache", "response-transformer", "token-budget",
+  "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -73,7 +75,7 @@ function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   body.init(os.getenv("SOAIG_MAX_BODY_SIZE") or "10m", os.getenv("SOAIG_BODY_SIZE_CEILING") or "100m")
   dns.init()
-  counters.init(os.getenv("SOAIG_REDIS_URL"))
+  redis.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))

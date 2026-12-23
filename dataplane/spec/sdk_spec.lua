@@ -237,13 +237,6 @@ describe("soaig SDK", function()
     assert.same({ location = "/new", ["x-a"] = { "1", "2" }, ["Content-Length"] = 4 }, request.header)
   end)
 
-  it("keeps texts for the workers", function()
-    assert.is_nil(soaig.cache.get("a"))
-    assert.is_true(soaig.cache.set("a", "text", 60))
-    assert.equal("text", soaig.cache.get("a"))
-    assert.is_false(soaig.cache.set("b", ("x"):rep(2 * 1024 * 1024), 60))
-  end)
-
   describe("rewrite", function()
     --- A request to /orders/mcp, on the route /orders.
     local function on_route(options)

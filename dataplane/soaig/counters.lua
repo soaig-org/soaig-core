@@ -3,8 +3,7 @@
 -- Redis in the background, several times per second, and the total of all
 -- gateways comes back the same way. Between two exchanges, a gateway does not
 -- see what the others count.
-local dns = require "soaig.dns"
-local redis = require "resty.redis"
+local redis = require "soaig.redis"
 
 local _M = {}
 
@@ -17,36 +16,6 @@ local WAITING = "!waiting"
 local PENDING = "!pending:"
 local LISTED = "!listed:"
 local PREFIX = "soaig:"
-
-local settings
-
---- Reads redis://user:password@host:port/database, or rediss:// for TLS.
-function _M.parse(url)
-  local scheme, rest = url:match("^(rediss?)://(.+)$")
-  if not scheme then
-    return nil, "the address must start with redis:// or rediss://"
-  end
-  local access, address = rest:match("^(.*)@(.-)$")
-  address = address or rest
-  local host, port, database = address:match("^([^:/]+):?(%d*)/?(%d*)$")
-  if not host then
-    return nil, "the address must look like redis://user:password@host:6379/0"
-  end
-  local user, password = (access or ""):match("^([^:]*):?(.*)$")
-  return {
-    tls = scheme == "rediss",
-    host = host,
-    port = tonumber(port) or 6379,
-    database = tonumber(database),
-    user = user ~= "" and ngx.unescape_uri(user) or nil,
-    password = password ~= "" and ngx.unescape_uri(password) or nil,
-  }
-end
-
---- Whether the gateways that ask for it count together.
-function _M.are_shared()
-  return settings ~= nil
-end
 
 function _M.get(key)
   return ngx.shared.soaig_counters:get(key) or 0
@@ -70,38 +39,15 @@ function _M.add(key, amount, ttl, shared)
   end
   local dict = ngx.shared.soaig_counters
   local value, err = dict:incr(key, amount, 0, ttl)
-  if value and shared and settings then
+  if value and shared and redis.is_set() then
     postpone(dict, key, amount, ttl)
   end
   return value, err
 end
 
-local function connect()
-  local address, err = dns.resolve(settings.host)
-  if not address then
-    return nil, err
-  end
-  local client = redis:new()
-  client:set_timeouts(TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS)
-  local ok
-  ok, err = client:connect(address, settings.port, {
-    ssl = settings.tls,
-    ssl_verify = settings.tls,
-    server_name = settings.host,
-    username = settings.user,
-    password = settings.password,
-    db = settings.database,
-    pool = "soaig_counters",
-  })
-  if not ok then
-    return nil, err
-  end
-  return client
-end
-
 --- Adds the local changes to Redis. Returns the totals, or nil and a message.
 local function exchange(changes)
-  local client, err = connect()
+  local client, err = redis.connect(TIMEOUT_MS, "soaig_counters")
   if not client then
     return nil, err
   end
@@ -170,20 +116,8 @@ function _M.sync()
   return #changes
 end
 
---- Runs in the master process. A wrong address stops the gateway at startup.
-function _M.init(url)
-  settings = nil
-  if url and url ~= "" then
-    local parsed, err = _M.parse(url)
-    if not parsed then
-      error("SOAIG_REDIS_URL: " .. err, 0)
-    end
-    settings = parsed
-  end
-end
-
 function _M.init_worker()
-  if not settings or ngx.worker.id() ~= SYNCING_WORKER then
+  if not redis.is_set() or ngx.worker.id() ~= SYNCING_WORKER then
     return
   end
   local running = false
