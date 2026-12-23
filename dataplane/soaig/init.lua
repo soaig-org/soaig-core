@@ -4,6 +4,7 @@
 local addresses = require "soaig.addresses"
 local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
+local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
@@ -29,6 +30,13 @@ local soaig = {
   service = {},
   consumer = {},
   credentials = {},
+  -- Texts that a gateway can lose without harm, see soaig.cache:
+  --   get(key, shared), or nil
+  --   set(key, text, seconds, shared)
+  -- The workers share them, up to SOAIG_CACHE_SIZE: then what was not used for the longest
+  -- time leaves. With `shared`, they are also in Redis for the other gateways, and `get`
+  -- is only for the access phase.
+  cache = { get = cache.get, set = cache.set },
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
   -- Counters in memory, see soaig.counters.
   counters = { get = counters.get, add = counters.add },
@@ -433,6 +441,30 @@ function soaig.response.exit(status, body, headers)
   return ngx.exit(status)
 end
 
+--- Ends the request with these exact bytes, in place of the service. The headers may be
+-- the ones of soaig.response.observe.
+function soaig.response.replay(status, headers, body)
+  context().exited = true
+  ngx.status = status
+  for name, value in pairs(headers) do
+    ngx.header[name] = value
+  end
+  ngx.header["Content-Length"] = #body
+  -- Without this, nginx writes its own page for a redirection without body.
+  ngx.send_headers()
+  ngx.print(body)
+  return ngx.exit(status)
+end
+
+--- Shows the answer of the service as it was given, before any plugin changes it. For
+-- the access phase. `observer` holds two functions:
+--   head(status, headers)  called once
+--   chunk(text, last)      called for each part of the body
+-- Neither is called when the gateway answers, or a service that replaces the one asked.
+function soaig.response.observe(observer)
+  context().observer = observer
+end
+
 --- Ends the request with the standard error document.
 function soaig.response.error(status, code, message, headers)
   return soaig.response.exit(status, { error = { code = code, message = message } }, headers)
@@ -587,6 +619,7 @@ end
 --   format       format of the provider, "openai" or "anthropic"
 --   model        name of the model, as the provider knows it
 --   request      document sent by the client, to be read only
+--   cached       true when a plugin gives again an earlier answer: nothing is consumed
 --   usage        once known: input (all of it), cached_input and cache_write (parts
 --                of input) and output, in tokens
 --   complete     true when `usage` is final

@@ -240,6 +240,16 @@ describe("soaig SDK", function()
     assert.is_nil(request.header["Content-Length"])
   end)
 
+  it("answers in place of the service, byte for byte", function()
+    local request = helpers.context()
+    soaig.response.replay(301, { location = "/new", ["x-a"] = { "1", "2" } }, "body")
+    assert.equal(301, request.status)
+    assert.equal(301, request.exited)
+    assert.is_true(request.ctx.soaig.exited)
+    assert.equal("body", request.body())
+    assert.same({ location = "/new", ["x-a"] = { "1", "2" }, ["Content-Length"] = 4 }, request.header)
+  end)
+
   describe("rewrite", function()
     --- A request to /orders/mcp, on the route /orders.
     local function on_route(options)

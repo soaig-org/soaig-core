@@ -33,8 +33,9 @@ local _M = {}
 
 local BUNDLED = {
   "acl", "agent-guard", "ban", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
-  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
-  "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
+  "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting",
+  "request-size-limiting", "request-transformer", "response-cache", "response-transformer", "token-budget",
+  "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -265,6 +266,20 @@ local function plan_of(ctx)
   return ctx.route and ctx.route.plan or ctx.snapshot and ctx.snapshot.global_plan
 end
 
+--- Shows the answer of the service to the plugin that asked for it, see
+-- soaig.response.observe.
+local function show(ctx, part, ...)
+  local observer = ctx.observer
+  if not observer or not ctx.accepted or ctx.failures then
+    return
+  end
+  local ok, err = xpcall(observer[part], traceback, ...)
+  if not ok then
+    ctx.observer = nil
+    ngx.log(ngx.ERR, "a plugin failed to observe an answer: ", err)
+  end
+end
+
 --- Prepares the document that takes the place of an error page of nginx.
 local function describe_error()
   local default = ERRORS[ngx.status] or { "error", "The gateway rejected this request." }
@@ -281,6 +296,11 @@ function _M.header_filter()
   local ctx = ngx.ctx.soaig
   if is_gateway_error(ctx) then
     describe_error()
+    if ctx then
+      ctx.observer = nil
+    end
+  elseif ctx and ctx.observer then
+    show(ctx, "head", ngx.status, ngx.resp.get_headers(0))
   end
   if ctx then
     run(plan_of(ctx), "header_filter", ctx)
@@ -312,6 +332,9 @@ function _M.body_filter()
   end
   local ctx = request.soaig
   if ctx then
+    if ctx.observer then
+      show(ctx, "chunk", ngx.arg[1] or "", ngx.arg[2])
+    end
     local plan = plan_of(ctx)
     if plan and plan.body_filter then
       run(plan, "body_filter", ctx)
