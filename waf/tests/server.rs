@@ -13,7 +13,7 @@ fn start(name: &str) -> UnixStream {
     let socket = std::env::temp_dir().join(format!("soaig-waf-{name}-{}", std::process::id()));
     std::fs::write(&socket, "").unwrap();
     let path = socket.clone();
-    thread::spawn(move || soaig_waf_rust::serve(&path, &PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/crs"))));
+    thread::spawn(move || soaig_waf::serve(&path, &PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/crs"))));
     (0..100)
         .find_map(|_| {
             UnixStream::connect(&socket).ok().or_else(|| {
@@ -66,4 +66,53 @@ fn answers_several_requests_on_a_connection() {
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+}
+
+/// The first inspection compiles the rules, which takes longer than this timeout.
+#[test]
+fn refuses_to_start_too_late() {
+    let socket = start("slots");
+    let path = socket.peer_addr().unwrap().as_pathname().unwrap().to_owned();
+    let count = 4 * thread::available_parallelism().unwrap().get();
+    let answers: Vec<u16> = thread::scope(|scope| {
+        let ask = || {
+            let mut stream = UnixStream::connect(&path).unwrap();
+            call(&mut stream, r#"{"paranoia_level":1,"threshold":5,"timeout":20}"#, ATTACK).0
+        };
+        let calls: Vec<_> = (0..count).map(|_| scope.spawn(ask)).collect();
+        calls.into_iter().map(|call| call.join().unwrap()).collect()
+    });
+    assert!(answers.contains(&200) && answers.contains(&503), "{answers:?}");
+}
+
+#[test]
+fn needs_a_socket() {
+    let folder = std::env::temp_dir();
+    // The first cannot be removed, the second cannot be opened.
+    for socket in [folder.clone(), folder.join("soaig-missing/waf.sock")] {
+        assert!(soaig_waf::serve(&socket, &folder).is_err(), "{socket:?}");
+    }
+}
+
+/// Nothing that a connection sends stops the engine for the others.
+#[test]
+fn survives_what_it_cannot_read() {
+    let mut stream = start("unreadable");
+    let path = stream.peer_addr().unwrap().as_pathname().unwrap().to_owned();
+    let endless = format!("POST / HTTP/1.1\r\nA: {}", "a".repeat(600 << 10));
+    for (text, answer) in [
+        ("POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc", ""),
+        ("POST / HTTP/1.1\r\n\r\n", "HTTP/1.1 400"),
+        ("\0\r\n\r\n", "HTTP/1.1 400"),
+        (&endless, "HTTP/1.1 400"),
+    ] {
+        let mut other = UnixStream::connect(&path).unwrap();
+        // The engine may answer and close before it reads everything.
+        let _ = other.write_all(text.as_bytes());
+        let _ = other.shutdown(std::net::Shutdown::Write);
+        let mut bytes = Vec::new();
+        let _ = other.read_to_end(&mut bytes);
+        assert!(String::from_utf8_lossy(&bytes).starts_with(answer), "{:.40}", text);
+    }
+    assert_eq!(call(&mut stream, SETTINGS, ATTACK).0, 200);
 }

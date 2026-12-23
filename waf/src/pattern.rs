@@ -1,7 +1,8 @@
-use regex::bytes::{Regex, RegexBuilder};
+use regex::{Regex, RegexBuilder};
 
-/// Bytes of a compiled expression. The control plane already refuses the expensive ones.
-const MAX_SIZE: usize = 10 << 20;
+/// Bytes of a compiled expression. The control plane refuses the ones that take more than
+/// about 1 MiB, but the 0.4.0 accepted some of 30.
+const MAX_SIZE: usize = 64 << 20;
 
 /// Compiles an expression written in the syntax of Go, which the control plane checked.
 pub fn compile(text: &str) -> Result<Regex, String> {
@@ -9,8 +10,8 @@ pub fn compile(text: &str) -> Result<Regex, String> {
 }
 
 /// Writes an expression of Go for the crate `regex`. The syntax is nearly the same, but
-/// here \d, \w, \s and \b know other alphabets, a "{" has to start a repetition, and a
-/// class can hold other classes and operators such as "&&".
+/// here \d, \w, \s and \b know other alphabets, \< is the start of a word, a "{" has to
+/// start a repetition, and a class can hold other classes and operators such as "&&".
 fn translate(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
@@ -54,6 +55,18 @@ fn escape(rest: &str, in_class: bool, output: &mut String) -> usize {
             output.push_str(&regex::escape(quoted));
             return length;
         }
+        ('<', _) => "<",
+        ('>', _) => ">",
+        ('0'..='7', _) => {
+            let digits = rest[1..].bytes().take(3).take_while(|byte| (b'0'..=b'7').contains(byte)).count();
+            let code = u32::from_str_radix(&rest[1..=digits], 8).unwrap_or_default();
+            output.push_str(&format!(r"\x{{{code:x}}}"));
+            return 1 + digits;
+        }
+        ('p' | 'P', _) if rest[2..].starts_with("{^") => {
+            output.push_str(if next == 'p' { r"\P{" } else { r"\p{" });
+            return 4;
+        }
         ('x' | 'p' | 'P', _) if rest[2..].starts_with('{') => {
             let end = rest.find('}').map_or(rest.len(), |end| end + 1);
             output.push_str(&rest[..end]);
@@ -73,6 +86,11 @@ fn character(rest: &str, next: char, in_class: &mut bool, output: &mut String) -
             let start = ["[^]", "[]", "[^"].into_iter().find(|start| rest.starts_with(start)).unwrap_or("[");
             output.push_str(&start.replace(']', r"\]"));
             return start.len();
+        }
+        // Two groups can have the same name in Go, and nothing reads the names.
+        '(' if rest.starts_with("(?P<") || rest.starts_with("(?<") => {
+            output.push('(');
+            return rest.find('>').map_or(rest.len(), |end| end + 1);
         }
         '{' if !is_repetition(rest) => output.push_str(r"\{"),
         _ => output.push(next),
@@ -124,6 +142,9 @@ mod tests {
             (r"^\w$", "a", "é"),
             (r"^[\w-]+$", "a-b", "é"),
             (r"^[^\D]$", "4", "a"),
+            (r"^\s\S$", " a", "\u{a0}a"),
+            (r"^[\s,]\W$", ",é", "\u{a0}é"),
+            (r"^é\B$", "é", "éa"),
             (r"é\b", "éa", "é "),
             (r"%{a}", "%{a}", "%a"),
             (r"a{2}", "aa", "a{2}"),
@@ -137,11 +158,16 @@ mod tests {
             (r"^[--/]$", ".", "a"),
             (r"^\Qa.b\E$", "a.b", "axb"),
             (r"^\x{e9}\pL$", "éa", "é1"),
+            (r"^\<a\>$", "<a>", "a"),
+            (r"^\101\0$", "A\0", "A0"),
+            (r"^\p{^Lu}\P{^Lu}$", "aA", "Aa"),
+            (r"^(?P<n>a)(?<n>b)$", "ab", "a"),
+            (r"^[\pL\d]{0,490}$", "é1", "-"),
             (r"(?i)SQLMAP|nikto", "sqlmap", "curl"),
         ] {
             let expression = compile(pattern).unwrap_or_else(|error| panic!("{pattern}: {error}"));
-            assert!(expression.is_match(matching.as_bytes()), "{pattern} on {matching}");
-            assert!(!expression.is_match(other.as_bytes()), "{pattern} on {other}");
+            assert!(expression.is_match(matching), "{pattern} on {matching}");
+            assert!(!expression.is_match(other), "{pattern} on {other}");
         }
         assert!(compile("(").is_err());
         assert!(compile("a\\").is_err());

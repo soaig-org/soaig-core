@@ -95,14 +95,9 @@ else
 fi
 
 # Inspects the requests of the plugin waf. It only computes: under load, the gateway
-# comes first. The engine in Rust is a prototype.
-case ${SOAIG_WAF_ENGINE:-go} in
-  go) set -- soaig-waf "$run/waf.sock" ;;
-  rust) set -- soaig-waf-rust "$run/waf.sock" "$root/waf-rules" ;;
-  *) die "SOAIG_WAF_ENGINE must be go or rust" ;;
-esac
+# comes first.
 (while true; do
-  nice -n 5 "$@" || true
+  nice -n 5 soaig-waf "$run/waf.sock" "$root/waf-rules" || true
   sleep 1
 done) &
 

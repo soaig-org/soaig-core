@@ -1,6 +1,6 @@
 [package]
-name = "soaig-waf-rust"
-description = "Prototype of the engine of the plugin waf on zentinel-modsec"
+name = "soaig-waf"
+description = "Engine of the plugin waf: the rules of OWASP on zentinel-modsec"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.94.1"

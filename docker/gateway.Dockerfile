@@ -10,16 +10,18 @@ COPY . .
 ARG TARGETOS TARGETARCH VERSION=0.4.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
-      -o /out/ ./cmd/soaig-agent ./cmd/soaig-waf ./cmd/soaigctl
+      -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
+RUN waf/rules.sh /waf-rules
 
-RUN waf/rust/rules.sh /rules
-
-# Prototype of the engine of the plugin waf, off unless SOAIG_WAF_ENGINE=rust.
+# Engine of the plugin waf. cargo-auditable writes the list of the crates in the program,
+# which the scans of the image read.
 FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS waf
-RUN apk add --no-cache build-base
+RUN apk add --no-cache build-base \
+ && cargo install --locked --version 0.7.8 cargo-auditable
 WORKDIR /src
-COPY waf/rust ./
-RUN cargo build --release --locked
+COPY waf/Cargo.toml waf/Cargo.lock waf/rules.conf ./
+COPY waf/src src
+RUN cargo auditable build --release --locked
 
 # HTTP client of the gateway, v0.18.0.
 FROM scratch AS http-client
@@ -33,8 +35,8 @@ RUN addgroup -g 65532 soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
 COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=build /out/ /usr/local/bin/
-COPY --from=waf /src/target/release/soaig-waf-rust /usr/local/bin/
-COPY --from=build /rules /opt/soaig/waf-rules
+COPY --from=waf /src/target/release/soaig-waf /usr/local/bin/
+COPY --from=build /waf-rules /opt/soaig/waf-rules
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
 COPY dataplane /opt/soaig/dataplane
 COPY plugins /opt/soaig/plugins

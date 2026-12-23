@@ -13,7 +13,7 @@ use crate::{
     field::Field,
     limits::{self, Readable},
     request::Request,
-    rules::{AddedRules, Rule},
+    rules::{self, AddedRule, Rule},
 };
 
 const DIRECTIVES: &str = include_str!("../rules.conf");
@@ -32,7 +32,9 @@ const MAX_FIELD_LENGTH: usize = 100;
 
 /// Sets of exceptions kept compiled. Each one takes up to 10 MB.
 const MAX_RULESETS: usize = 32;
-const MAX_ADDED_RULES: usize = 200;
+
+/// Rules of the administrators kept compiled, some tens of kilobytes each for most.
+const MAX_ADDED_RULES: usize = 500;
 
 /// The choices of a route.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -94,7 +96,7 @@ fn is_zero(id: &u32) -> bool {
 pub struct Engine {
     folder: PathBuf,
     rulesets: Cache<Vec<Exception>, ModSecurity>,
-    added: Cache<Vec<Rule>, AddedRules>,
+    added: Cache<Rule, AddedRule>,
 }
 
 impl Engine {
@@ -137,8 +139,9 @@ impl Engine {
         if settings.rules.is_empty() {
             return Ok(());
         }
-        let added = self.added.get(&settings.rules, || AddedRules::compile(&settings.rules))?;
-        let (found, score) = added.find(&settings.rules, request, readable)?;
+        let compile = |rule: &Rule| self.added.get(rule, || AddedRule::compile(rule));
+        let added = settings.rules.iter().map(compile).collect::<Result<Vec<_>, _>>()?;
+        let (found, score) = rules::find(&added, request, readable)?;
         verdict.score += score;
         if !found.is_empty() && verdict.status == 0 && verdict.score >= settings.threshold {
             verdict.status = 403;

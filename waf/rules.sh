@@ -1,8 +1,8 @@
 #!/bin/sh
 # Copies the rules that the engine reads into a folder: the ones of the Go module, so
-# that both engines run the same version.
+# that Coraza has the same version in reference/.
 #
-#   waf/rust/rules.sh FOLDER
+#   waf/rules.sh FOLDER
 set -eu
 folder=$1
 here=$(cd "$(dirname "$0")" && pwd)

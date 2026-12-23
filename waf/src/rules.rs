@@ -1,6 +1,9 @@
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use regex::bytes::Regex;
+use regex::Regex;
 use serde::Deserialize;
 use zentinel_modsec::{
     parser::{VariableSpec, XmlArgsMode},
@@ -30,39 +33,47 @@ pub struct Rule {
 /// the workspaces, and many rules on a large body would keep it busy.
 const BUDGET: Duration = Duration::from_secs(1);
 
-/// The rules of a route, ready to use.
-pub struct AddedRules(Vec<(VariableSpec, Regex)>);
+/// A rule that is ready to use.
+pub struct AddedRule {
+    name: String,
+    score: i64,
+    target: VariableSpec,
+    pattern: Regex,
+}
 
-impl AddedRules {
-    pub fn compile(rules: &[Rule]) -> Result<Self, String> {
-        let compile = |rule: &Rule| Ok((Field::parse(&rule.field)?.target(), pattern::compile(&rule.pattern)?));
-        let compiled =
-            rules.iter().map(|rule| compile(rule).map_err(|error: String| format!("rule {:?}: {error}", rule.name)));
-        compiled.collect::<Result<_, _>>().map(Self)
+impl AddedRule {
+    pub fn compile(rule: &Rule) -> Result<Self, String> {
+        let explain = |error| format!("rule {:?}: {error}", rule.name);
+        Ok(Self {
+            name: rule.name.clone(),
+            score: rule.score,
+            target: Field::parse(&rule.field).map_err(explain)?.target(),
+            pattern: pattern::compile(&rule.pattern).map_err(explain)?,
+        })
     }
+}
 
-    /// The rules that match, and the sum of their scores. The request is read again: a
-    /// transaction of zentinel-modsec does not show the values that it holds.
-    pub fn find(&self, rules: &[Rule], request: &Request, readable: &Readable) -> Result<(Vec<Match>, i64), String> {
-        let request = read(request, readable);
-        let (response, variables) = (ResponseData::new(), TxCollection::new());
-        let resolver = VariableResolver::new(&request, &response, &variables, None, &[], &[]);
-        let started = Instant::now();
-        let mut found = Vec::new();
-        let mut score = 0;
-        for (rule, (target, pattern)) in rules.iter().zip(&self.0) {
-            if started.elapsed() > BUDGET {
-                return Err(format!("the rules of this route take more than {BUDGET:?}"));
-            }
-            let values = resolver.resolve(target).into_iter();
-            let fields = describe(values.filter(|(_, value)| pattern.is_match(value.as_bytes())).map(|(name, _)| name));
-            if !fields.is_empty() {
-                score += rule.score;
-                found.push(Match { name: rule.name.clone(), fields, ..Match::default() });
-            }
+/// The rules that match, and the sum of their scores. The request is read again: a
+/// transaction of zentinel-modsec does not show the values that it holds.
+pub fn find(rules: &[Arc<AddedRule>], request: &Request, readable: &Readable) -> Result<(Vec<Match>, i64), String> {
+    let request = read(request, readable);
+    let (response, variables) = (ResponseData::new(), TxCollection::new());
+    let resolver = VariableResolver::new(&request, &response, &variables, None, &[], &[]);
+    let started = Instant::now();
+    let mut found = Vec::new();
+    let mut score = 0;
+    for rule in rules {
+        if started.elapsed() > BUDGET {
+            return Err(format!("the rules of this route take more than {BUDGET:?}"));
         }
-        Ok((found, score))
+        let values = resolver.resolve(&rule.target).into_iter();
+        let fields = describe(values.filter(|(_, value)| rule.pattern.is_match(value)).map(|(name, _)| name));
+        if !fields.is_empty() {
+            score += rule.score;
+            found.push(Match { name: rule.name.clone(), fields, ..Match::default() });
+        }
     }
+    Ok((found, score))
 }
 
 fn read(request: &Request, readable: &Readable) -> RequestData {

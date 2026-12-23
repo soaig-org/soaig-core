@@ -43,7 +43,7 @@ jobs:
           version: v2.16.0
           args: --build-tags=integration
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh
+        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh
       - name: go.mod is tidy
         run: go mod tidy -diff
 
@@ -83,26 +83,17 @@ jobs:
       - name: Linter, unit tests and coverage
         run: ./start.sh test lua
 
-  waf-rust:
+  waf:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: waf/rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Rules of OWASP, from the Go module
-        run: ./rules.sh crs
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --release --all-targets -- -D warnings
-      - run: cargo test --locked --release
+      - name: Linter, tests, comparison with Coraza and coverage
+        run: ./start.sh test waf
 
   stack:
     runs-on: ubuntu-24.04

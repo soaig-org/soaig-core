@@ -1,7 +1,7 @@
 //! The cases of `../engine_test.go`, on the engine in Rust. `rules.sh crs` gives the rules.
 use std::{path::Path, sync::LazyLock, time::Instant};
 
-use soaig_waf_rust::{Engine, Exception, Request, Rule, Settings, Verdict};
+use soaig_waf::{Engine, Exception, Request, Rule, Settings, Verdict};
 
 static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine::new(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/crs"))));
 
@@ -185,6 +185,17 @@ fn adds_the_scores() {
     }
 }
 
+#[test]
+fn reads_the_forms() {
+    let settings = with_rules(vec![rule("mine", "ARGS:note", "wire", 5)]);
+    let part = "--b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nwire\r\n--b--\r\n";
+    for (kind, body) in [("application/x-www-form-urlencoded", "note=wire"), ("multipart/form-data; boundary=b", part)]
+    {
+        let verdict = inspect(&request("POST", "/", kind, body), &settings);
+        assert_eq!((verdict.status, &*verdict.rules[0].name), (403, "mine"), "{kind}: {verdict:?}");
+    }
+}
+
 /// The engine is shared: expensive rules must not keep it for themselves.
 #[test]
 fn bounds_the_time_of_the_rules() {
@@ -193,15 +204,36 @@ fn bounds_the_time_of_the_rules() {
     let settings = with_rules(rules);
     let _ = ENGINE.inspect(&request("GET", "/", "", ""), &settings);
     let started = Instant::now();
-    let result = ENGINE.inspect(&slow, &settings);
-    println!("{:?} after {:?}", result.as_ref().err(), started.elapsed());
-    assert!(result.is_ok_and(|verdict| verdict.rules.is_empty()) || started.elapsed().as_secs() < 10);
+    let error = ENGINE.inspect(&slow, &settings).unwrap_err();
+    assert!(
+        error.contains("take more than") && started.elapsed().as_secs() < 10,
+        "{error} after {:?}",
+        started.elapsed()
+    );
+}
+
+/// More rules than the engine keeps.
+#[test]
+fn compiles_the_rules_again() {
+    for index in 0..600 {
+        let settings = with_rules(vec![rule("mine", "ARGS:a", &format!("^{index}$"), 5)]);
+        assert_eq!(inspect(&request("GET", &format!("/?a={index}"), "", ""), &settings).status, 403, "{index}");
+    }
+}
+
+/// A byte that is not valid UTF-8 counts for a character, as in Go: it must not hide a text.
+#[test]
+fn reads_what_is_not_utf_8() {
+    let settings = with_rules(vec![rule("mine", "ARGS", "^a.é$", 5)]);
+    for (target, status) in [("/?q=a%FF%C3%A9", 403), ("/?q=a%FF%FF%C3%A9", 0), ("/?q=a%FFe", 0)] {
+        assert_eq!(inspect(&request("GET", target, "", ""), &settings).status, status, "{target}");
+    }
 }
 
 /// A field that the schema of the plugin accepts must not make the inspections fail.
 #[test]
 fn knows_the_fields_of_the_schema() {
-    let schema = include_str!("../../../plugins/waf/schema.json");
+    let schema = include_str!("../../plugins/waf/schema.json");
     let names = schema.split("\"^(").nth(1).and_then(|text| text.split(')').next()).unwrap();
     for name in names.split('|') {
         let field = format!("{name}:a");

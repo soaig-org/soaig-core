@@ -4,5 +4,6 @@ coverage
 deploy/dev
 docs
 **/*.out
-waf/rust/crs
-waf/rust/target
+waf/crs
+waf/reference.jsonl
+waf/target
