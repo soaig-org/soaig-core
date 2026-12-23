@@ -119,6 +119,7 @@ local function all_applied(generation)
 end
 
 --- Validates the snapshot file, activates it on every worker and waits for them.
+-- The third result is true when the file is good and may be tried again.
 function _M.reload()
   local dict = ngx.shared.soaig_control
   local built, err = _M.read()
@@ -132,7 +133,7 @@ function _M.reload()
     if ngx.now() > deadline then
       err = "some workers did not apply the snapshot in time"
       dict:set(LAST_ERROR, err)
-      return nil, err
+      return nil, err, true
     end
     ngx.sleep(0.05)
     ngx.update_time()

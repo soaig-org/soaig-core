@@ -159,6 +159,18 @@ soaigctl certs --dir tls --cluster payments # beside the authority of the contro
 
 The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with that certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
 
+## Refuse a stolen gateway
+
+Revoke its name, or the one of its cluster, beside the authority of the control plane:
+
+```bash
+soaigctl certs --dir tls --revoke edge-1
+```
+
+Copy `tls/control-plane/crl.pem` to the `SOAIG_TLS_DIR` of every instance of the control plane. Without restart, the gateway is cut off within 20 seconds and receives nothing more. It still holds its last configuration: change the keys of the consumers that it served. To replace it under the same name, run `soaigctl certs --dir tls --data-plane edge-1` afterwards.
+
+With your own authority, put its list of revoked certificates (CRL, in PEM) in this file. The [protocol](docs/protocol.md) between the gateways and the control plane has the details.
+
 ## Publish a gRPC service
 
 Give the service the protocol `grpc`, or `grpcs` with TLS. A route takes a whole gRPC service, or one method:

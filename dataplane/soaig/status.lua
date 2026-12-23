@@ -160,10 +160,10 @@ function _M.reload()
   if ngx.req.get_method() ~= "POST" then
     return reply(405, { error = "use POST" })
   end
-  local snapshot, err = config.reload()
+  local snapshot, err, again = config.reload()
   if not snapshot then
     ngx.log(ngx.ERR, "snapshot rejected: ", err)
-    return reply(422, { error = err })
+    return reply(again and 503 or 422, { error = err })
   end
   return reply(200, { version = snapshot.version })
 end

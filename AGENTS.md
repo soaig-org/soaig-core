@@ -37,6 +37,7 @@ golangci-lint run --build-tags=integration
 - The gateway keeps serving when the control plane or the database is down.
 - The contract in `api/` changes in the same commit as the code.
 - A published database migration never changes: add a new one.
+- `docs/protocol.md` changes with the agent and with `controlplane/syncserver`.
 - Do not edit `internal/syncpb`, it is generated.
 
 ## Rules of every Soaig repository

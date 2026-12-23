@@ -1,0 +1,129 @@
+# Protocol between the gateway and the control plane
+
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md) and [0023](adr/0023-revoked-certificates.md).
+
+## Who talks to whom
+
+`soaig-agent` runs beside nginx, in the container of the gateway. It opens the connection, to port 8005 of the control plane. The control plane never calls a gateway.
+
+```mermaid
+sequenceDiagram
+    participant G as nginx
+    participant A as soaig-agent
+    participant C as Control plane
+    A->>C: TLS 1.3, certificate or token of the pod
+    A->>G: GET /status
+    A->>C: Hello (version on disk, cluster, identifier)
+    C->>A: Headers: accepted
+    C->>A: Snapshot, if the version differs
+    A->>A: Check the signature, replace the file
+    A->>G: POST /reload
+    G->>A: Every worker runs it
+    A->>C: Ack
+    loop Every 10 seconds
+        A->>C: Report
+    end
+    C->>A: Snapshot, after each change
+```
+
+Between the agent and nginx, everything goes through a file and a Unix socket private to the container.
+
+## Identity
+
+The control plane learns who the gateway is from the connection, never from a message.
+
+| Proof | Name of the gateway | Receives |
+| --- | --- | --- |
+| Certificate with a common name | The common name | Everything |
+| Certificate whose organizational unit is `cluster` | `<common name>.<instance_id>` | The workspaces of the cluster |
+| Token of a Kubernetes pod | `<namespace>.<pod>` | The workspaces of the cluster that lists its service account, or everything if it is in `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` |
+
+A certificate wins over a token. Give each gateway its own certificate, or use a cluster: two gateways with the same common name are accepted, and the control plane shows them as one.
+
+`Hello.cluster` is a claim. It must be equal to what the connection proves, or the stream ends with `PERMISSION_DENIED`.
+
+The control plane reads its list of revoked certificates, `crl.pem`, every 10 seconds, and checks the certificate of each open connection as often. A revoked or expired certificate ends the stream with `UNAUTHENTICATED`, and the connection is closed so that the agent comes back with the certificate that its folder holds by then. The token of a pod is only checked when the stream opens.
+
+## Messages
+
+From the agent:
+
+| Message | When | Content |
+| --- | --- | --- |
+| `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance |
+| `Report` | At the start, then every 10 seconds | Version that every worker runs, and the status of the gateway |
+| `Ack` | After each attempt to apply a snapshot | Its version, and an error if it does not run |
+
+`Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline after 30 seconds.
+
+From the control plane:
+
+| Message | When | Content |
+| --- | --- | --- |
+| `Snapshot` | When its version is not the one that the agent has | Version, JSON document, Ed25519 signature of the document |
+
+Versions increase, but they are compared for equality only: after the restoration of a backup, a gateway goes back to the version of the database. An agent therefore accepts an older snapshot, if it is signed.
+
+A gateway that is slow does not receive the versions in between, only the latest.
+
+## When something fails
+
+| Failure | What happens |
+| --- | --- |
+| The control plane or its database stops | The gateway serves its last configuration, and can restart with it. The agent reconnects after a random delay that grows to 10 seconds |
+| The signature is wrong | `Ack` with an error. The file is not touched |
+| The gateway refuses the snapshot | `Ack` with an error, and the previous file comes back. The next publication or connection brings another snapshot |
+| The disk is full, nginx does not answer, or some workers are late | `Ack` with an error. The agent tries the same snapshot every 10 seconds, until it works or a newer one arrives |
+| A notification of the database is lost | Each instance of the control plane reads the latest version every 30 seconds |
+| The network drops without closing the connection | Both sides send a keepalive after 20 seconds of silence, and give up 10 seconds later |
+
+Codes that end a stream:
+
+| Code | Meaning |
+| --- | --- |
+| `UNAUTHENTICATED` | No valid identity, or a certificate that is revoked or expired |
+| `PERMISSION_DENIED` | The gateway names a cluster that is not its own |
+| `INVALID_ARGUMENT` | The first message is not `Hello`, or the gateway of a cluster has no valid identifier |
+| `UNAVAILABLE` | The control plane cannot read or record the clusters yet |
+| `ABORTED` | The cluster of the pod changed: it must connect again |
+
+The agent treats them all the same way: it keeps the configuration and tries again.
+
+## The snapshot
+
+A JSON document that holds the whole configuration, with every reference resolved. [`snapshot.go`](../internal/config/snapshot.go) defines it, and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) reads it.
+
+| Field | Content |
+| --- | --- |
+| `format` | Version of this format, `1` |
+| `version` | Version of the configuration, the same as in the message |
+| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run |
+| `upstreams`, `consumers` | By identifier |
+| `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
+| `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
+| `clusters` | Only in the snapshot of the gateways without cluster |
+
+The agent accepts 256 MiB at most. In the other direction, the control plane reads messages of 4 MiB, and the agent does not send a status over 3 MiB.
+
+The status is a JSON document too. The field `status` of `DataPlane` in [`openapi.yaml`](../api/openapi.yaml) describes it.
+
+## Versions of Soaig
+
+- Update the control plane first, then the gateways. The portal shows the ones that are late.
+- A gateway refuses a `format` that it does not know, or a plugin that it does not have. It keeps its configuration and reports the error.
+- Nothing tells the control plane what an older gateway can do. Update every gateway before you use a new feature.
+- Fields and messages are only added to the contract. The agent ignores a message that it does not know.
+
+## Keys
+
+`soaigctl certs` creates them. With your own authority, `SOAIG_TLS_DIR` must hold the same files.
+
+| File | Control plane | Gateway |
+| --- | --- | --- |
+| `ca.crt` | Authority that it trusts | The same |
+| `tls.crt`, `tls.key` | Its certificate | Its certificate, not needed with a token |
+| `signing.key` | Signs the snapshots | |
+| `signing.pub` | | Checks the snapshots |
+| `crl.pem` | Revoked certificates, optional, signed by an authority of `ca.crt` | |
+
+A new `tls.crt` is used at the next connection, without restart. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run. A gateway knows one signing key: to replace it, replace `signing.pub` on every gateway at the same time as `signing.key`.

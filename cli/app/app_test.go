@@ -124,6 +124,13 @@ func TestCerts(t *testing.T) {
 	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "../x").want(t, 1, "not a valid name")
 	run(t, nil, "", "certs", "--dir", dir, "--cluster", "a b").want(t, 1, "not a valid name")
 	run(t, nil, "", "certs", "--dir", example, "--cluster", "a").want(t, 1, "authority")
+
+	run(t, nil, "", "certs", "--dir", dir, "--revoke", "node", "--data-plane", "node").want(t, 0, "")
+	if _, err := os.Stat(filepath.Join(dir, "control-plane", "crl.pem")); err != nil {
+		t.Error(err)
+	}
+	run(t, nil, "", "certs", "--dir", dir, "--revoke", "nobody").want(t, 1, "no certificate")
+	run(t, nil, "", "certs", "--dir", dir, "--revoke", "../x").want(t, 1, "not a valid name")
 }
 
 func TestApply(t *testing.T) {

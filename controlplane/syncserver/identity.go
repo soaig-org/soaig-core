@@ -5,9 +5,9 @@ import (
 	"crypto/x509"
 	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
@@ -34,6 +34,8 @@ type identity struct {
 	cluster string
 	// account is the Kubernetes account of a pod, empty for a certificate.
 	account string
+	// certificate is nil for a pod.
+	certificate *x509.Certificate
 }
 
 // moved tells that the cluster of a pod changed since it connected. A certificate
@@ -46,7 +48,11 @@ func (i identity) moved(latest *publication) bool {
 // certificate, or by Kubernetes. A certificate always wins over a token.
 func (s *Server) identify(ctx context.Context) (identity, error) {
 	if certificate := clientCertificate(ctx); certificate != nil {
-		return fromCertificate(certificate)
+		identity, err := fromCertificate(certificate)
+		if err != nil {
+			return identity, err
+		}
+		return identity, s.stillValid(identity)
 	}
 	token := bearerToken(ctx)
 	if s.Pods == nil || token == "" {
@@ -67,9 +73,28 @@ func fromCertificate(certificate *x509.Certificate) (identity, error) {
 		return identity{}, errNoIdentity
 	}
 	if pki.IsCluster(certificate) {
-		return identity{cluster: name}, nil
+		return identity{cluster: name, certificate: certificate}, nil
 	}
-	return identity{name: name}, nil
+	return identity{name: name, certificate: certificate}, nil
+}
+
+// stillValid checks a certificate again while its connection is open: TLS only
+// does it at the start.
+func (s *Server) stillValid(i identity) error {
+	if i.certificate == nil {
+		return nil
+	}
+	reason := ""
+	switch {
+	case time.Now().After(i.certificate.NotAfter):
+		reason = "the certificate has expired"
+	case s.Revocations.Revoked(i.certificate):
+		reason = "the certificate is revoked"
+	default:
+		return nil
+	}
+	s.Logger.Warn("data plane refused", "certificate", i.certificate.Subject.CommonName, "error", reason)
+	return status.Error(codes.Unauthenticated, reason)
 }
 
 func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
@@ -113,7 +138,7 @@ func clientCertificate(ctx context.Context) *x509.Certificate {
 	if !ok {
 		return nil
 	}
-	info, ok := p.AuthInfo.(credentials.TLSInfo)
+	info, ok := p.AuthInfo.(connectionInfo)
 	if !ok || len(info.State.VerifiedChains) == 0 {
 		return nil
 	}
