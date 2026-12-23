@@ -56,5 +56,5 @@ The metric `soaig_cache_requests_total` counts the requests by route and by resu
 - Nothing is shared between gateways.
 - When an answer expires, all the requests that arrive before the new one go to the service.
 - A client cannot ask to go around the cache: its `Cache-Control` is ignored.
-- Answers to a POST, such as the ones of models, are not kept.
+- Answers to a POST are not kept. For the ones of models, see [`llm-cache`](../llm-cache).
 - gRPC is not supported.

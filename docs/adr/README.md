@@ -32,3 +32,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0026](0026-fallback-between-services.md) | Send a request to another service when the first one fails |
 | [0027](0027-countries.md) | Find the country of a client in a file of the gateway |
 | [0030](0030-response-cache.md) | Keep the answers of the services in the memory of the gateway |
+| [0031](0031-llm-cache.md) | Only give again the answer to the same request to a model |

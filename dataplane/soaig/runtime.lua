@@ -32,7 +32,7 @@ local _M = {}
 
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
-  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting",
+  "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting",
   "request-size-limiting", "request-transformer", "response-cache", "response-transformer", "token-budget",
   "upstream-auth", "waf",
 }
