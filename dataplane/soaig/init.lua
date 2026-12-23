@@ -45,6 +45,7 @@ local soaig = {
   -- IPv4 and IPv6 addresses, see soaig.addresses.
   addresses = {
     parse = addresses.parse, ranges = addresses.ranges, within = addresses.within, is_public = addresses.is_public,
+    holder = addresses.holder,
   },
   -- Calls to other services, see soaig.http.
   http = { request = http.request, post = http.post },
