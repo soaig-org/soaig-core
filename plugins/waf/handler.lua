@@ -19,15 +19,13 @@ local function list(values)
 end
 
 function _M.prepare(config)
-  config.headers = {
-    ["Soaig-Settings"] = cjson.encode({
-      paranoia_level = config.paranoia_level,
-      threshold = config.threshold,
-      exceptions = list(config.exceptions),
-      rules = list(config.rules),
-      timeout = config.timeout,
-    }),
-  }
+  config.settings = cjson.encode({
+    paranoia_level = config.paranoia_level,
+    threshold = config.threshold,
+    exceptions = list(config.exceptions),
+    rules = list(config.rules),
+    timeout = config.timeout,
+  })
   return config
 end
 
@@ -57,8 +55,10 @@ end
 --- Verdict of the engine, or nil and a message.
 local function inspect(conf, labels, body)
   local started = ngx.now()
+  -- The rules of the administrator read the path that chose the route.
+  local headers = { ["Soaig-Settings"] = conf.settings, ["Soaig-Path"] = soaig.request.path() }
   local response, err = soaig.http.request("http://waf/", {
-    socket = SOCKET, method = "POST", headers = conf.headers, body = message(body), timeout = conf.timeout,
+    socket = SOCKET, method = "POST", headers = headers, body = message(body), timeout = conf.timeout,
   })
   soaig.metrics.observe(DURATION, labels, ngx.now() - started)
   if not response then
