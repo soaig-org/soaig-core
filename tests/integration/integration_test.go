@@ -259,6 +259,37 @@ func TestMetricsOfTheControlPlane(t *testing.T) {
 	}
 }
 
+func TestLoadOfTheWorkers(t *testing.T) {
+	type fleet struct {
+		Items []struct {
+			Status struct {
+				Workers          int   `json:"workers"`
+				ConnectionsLimit int   `json:"connections_limit"`
+				Saturated        *bool `json:"saturated"`
+				WorkerLoad       []struct {
+					CPU float64 `json:"cpu"`
+				} `json:"worker_load"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	told := func() bool {
+		_, body := call(t, http.MethodGet, admin+"/v1/data-planes", "", map[string]string{"Authorization": "Bearer " + token})
+		var nodes fleet
+		if json.Unmarshal([]byte(body), &nodes) != nil || len(nodes.Items) == 0 {
+			return false
+		}
+		status := nodes.Items[0].Status
+		return status.Saturated != nil && status.ConnectionsLimit > 0 && len(status.WorkerLoad) == status.Workers &&
+			status.WorkerLoad[0].CPU > 0
+	}
+	// The gateway sends its status every 10 seconds.
+	for deadline := time.Now().Add(30 * time.Second); !told(); time.Sleep(500 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the load of a worker is missing")
+		}
+	}
+}
+
 func TestProxy(t *testing.T) {
 	host := workspace(t, `
 services: [{name: echo, host: echo, port: 8080, path: /base}]
@@ -303,6 +334,43 @@ routes:
 	}
 	if response, body := send(t, host, "HEAD", "/api", "", nil); response.StatusCode != 200 || body != "" {
 		t.Errorf("got %d, %q", response.StatusCode, body)
+	}
+}
+
+// The service builds its links with the port that the client called, whatever the
+// port on which the gateway listens.
+func TestForwardedPort(t *testing.T) {
+	host := workspace(t, plain)
+	insecure := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // #nosec G402 -- certificate of the test stack
+	t.Cleanup(insecure.CloseIdleConnections)
+	secure := &http.Client{Timeout: 20 * time.Second, Transport: insecure}
+	for _, c := range []struct {
+		client          *http.Client
+		url, host, want string
+	}{
+		{client, gateway, host + ":8020", "8020"},
+		{client, gateway, host, "80"},
+		{secure, "https://" + os.Getenv("SOAIG_HTTPS_ADDRESS"), host + ":9443", "9443"},
+		{secure, "https://" + os.Getenv("SOAIG_HTTPS_ADDRESS"), host, "443"},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, c.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = c.host
+		request.Header.Set("X-Forwarded-Port", "1")
+		response, err := c.client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := decode(t, string(body)).Headers["x-forwarded-port"]; got != c.want {
+			t.Errorf("%s called as %s: got port %q, want %s", c.url, c.host, got, c.want)
+		}
 	}
 }
 

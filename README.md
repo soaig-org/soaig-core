@@ -80,6 +80,28 @@ groups:
         for: 1h
 ```
 
+## Watch the load
+
+A worker of nginx uses one CPU: it can be full while the machine looks idle. The portal shows the load of each worker and warns about the gateways that are saturated. The status port of the gateway gives the same figures to Prometheus, over the last minute:
+
+| Metric | Meaning |
+| --- | --- |
+| `soaig_worker_cpu_ratio` | Share of one CPU that the worker uses |
+| `soaig_worker_event_loop_lag_seconds`, `soaig_worker_event_loop_lag_max_seconds` | How long an event, such as a new request, waits for the worker: average and maximum |
+| `soaig_worker_saturated` | 1 when the worker used 90% of a CPU or made events wait for 10 ms on average, or when it is stuck |
+| `soaig_node_connections_active`, `soaig_node_connections_limit` | Connections of the clients, and what the workers can hold. A request on its way to a service takes a second one |
+
+```yaml
+      - alert: SoaigWorkerSaturated
+        expr: max by (instance) (soaig_worker_saturated) > 0
+        for: 5m
+      - alert: SoaigConnectionsNearLimit
+        expr: soaig_node_connections_active / soaig_node_connections_limit > 0.5
+        for: 5m
+```
+
+Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
+
 ## Change the configuration
 
 In the portal, on <http://localhost:8001/portal/>. It shows the traffic of the gateways and edits their configuration. To create the first users, sign in with the administrator token: `SOAIG_ADMIN_TOKEN` in `deploy/dev/.env`.
