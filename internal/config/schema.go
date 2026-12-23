@@ -42,6 +42,7 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	compiler.AssertFormat()
 	compiler.RegisterFormat(&jsonschema.Format{Name: "cidr", Validate: validateCIDR})
 	compiler.RegisterFormat(&jsonschema.Format{Name: "bounded-regex", Validate: validateRegex})
+	compiler.RegisterFormat(&jsonschema.Format{Name: "country", Validate: validateCountry})
 	location := "soaig:///" + name
 	if err := compiler.AddResource(location, document); err != nil {
 		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
@@ -78,6 +79,26 @@ func validateCIDR(value any) error {
 		err = errors.New("zones are not supported")
 	}
 	return err
+}
+
+// unknownCountry stands for the addresses whose country is not known.
+const unknownCountry = "XX"
+
+// validateCountry accepts the two letters of a country. A mistake such as UK, which
+// is GB, would otherwise never match an address.
+func validateCountry(value any) error {
+	text, ok := value.(string)
+	if !ok || text == unknownCountry {
+		return nil
+	}
+	region, err := language.ParseRegion(text)
+	if err != nil || !region.IsCountry() {
+		return errors.New("two letters are expected, such as FR")
+	}
+	if code := region.Canonicalize().String(); code != text {
+		return fmt.Errorf("the code of this country is %s", code)
+	}
+	return nil
 }
 
 // applyDefaults fills in missing properties, at every level that is present.
