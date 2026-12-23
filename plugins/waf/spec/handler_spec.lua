@@ -138,6 +138,17 @@ describe("waf", function()
     assert.is_nil(access({ mode = "detect" }))
   end)
 
+  it("starts the engine when a configuration uses it", function()
+    local written
+    local pipe = { write = function(_, text) written = text end, close = function() end }
+    local open = stub(io, "open", function(path, mode)
+      return path == "/tmp/soaig/waf.start" and mode == "r+" and pipe or nil
+    end)
+    plugin.prepare({ exceptions = {}, rules = {} })
+    open:revert()
+    assert.equal("\n", written)
+  end)
+
   it("does not trust an answer that it does not understand", function()
     answer = { http = 500, text = "no" }
     assert.same({ 503, "waf_unavailable" }, { access() })

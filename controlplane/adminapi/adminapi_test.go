@@ -16,6 +16,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/apikey"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -60,8 +61,9 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 	t.Helper()
 	options := adminapi.Options{
 		Store: s, Catalog: newCatalog(t), Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
-		Portal: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Portal:       http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		NewerRelease: func() *releases.Release { return nil },
 	}
 	change(&options)
 	return adminapi.New(options)
@@ -288,11 +290,12 @@ func TestConvertOpenAPI(t *testing.T) {
 // fakeStore has a fixed fleet, and fails on demand.
 type fakeStore struct {
 	adminapi.Store
-	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, countriesError error
+	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, countriesError, liftedError, workspacesError error
 
-	nodes                                    []store.DataPlane
-	activities, findings, budgets, countries []store.Report
-	clusters                                 []store.Cluster
+	nodes                                          []store.DataPlane
+	activities, findings, budgets, bans, countries []store.Report
+	lifted                                         []config.SnapshotLiftedBan
+	clusters                                       []store.Cluster
 }
 
 var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -309,6 +312,10 @@ func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
 	}, f.nodesError
 }
 
+func (f fakeStore) Workspaces(context.Context) ([]store.Workspace, error) {
+	return []store.Workspace{{Name: "shop"}, {Name: "bank"}}, f.workspacesError
+}
+
 func (f fakeStore) Activities(context.Context) ([]store.Report, error) {
 	return f.activities, f.activitiesError
 }
@@ -319,6 +326,14 @@ func (f fakeStore) Findings(context.Context) ([]store.Report, error) {
 
 func (f fakeStore) TokenBudgets(context.Context) ([]store.Report, error) {
 	return f.budgets, f.budgetsError
+}
+
+func (f fakeStore) Bans(context.Context) ([]store.Report, error) {
+	return f.bans, f.bansError
+}
+
+func (f fakeStore) LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error) {
+	return f.lifted, f.liftedError
 }
 
 func (f fakeStore) Countries(context.Context) ([]store.Report, error) {

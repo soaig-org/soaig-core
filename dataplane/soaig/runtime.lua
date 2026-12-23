@@ -1,6 +1,7 @@
 --- Entry points called by nginx.conf, one per phase.
 local activity = require "soaig.activity"
 local balancer = require "soaig.balancer"
+local bans = require "soaig.bans"
 local body = require "soaig.body"
 local budgets = require "soaig.budgets"
 local certificates = require "soaig.certificates"
@@ -15,6 +16,7 @@ local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
+local redis = require "soaig.redis"
 local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
@@ -31,7 +33,7 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
+  "acl", "agent-guard", "ban", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
   "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
   "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
 }
@@ -74,7 +76,7 @@ function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   body.init(os.getenv("SOAIG_MAX_BODY_SIZE") or "10m", os.getenv("SOAIG_BODY_SIZE_CEILING") or "100m")
   dns.init()
-  counters.init(os.getenv("SOAIG_REDIS_URL"))
+  redis.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
@@ -92,6 +94,7 @@ function _M.init_worker()
   saturation.init_worker()
   traffic.init_worker()
   counters.init_worker()
+  bans.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))

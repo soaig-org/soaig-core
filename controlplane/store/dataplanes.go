@@ -64,7 +64,7 @@ type Report struct {
 
 // Activities returns what each gateway said of the services and the consumers.
 func (s *Store) Activities(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' - 'budgets' - 'countries' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' - 'budgets' - 'bans' - 'countries' FROM data_planes WHERE status ? 'activity' ORDER BY name")
 }
 
 // Findings returns what the plugins of each gateway found suspicious.
