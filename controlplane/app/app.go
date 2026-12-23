@@ -21,6 +21,7 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
+	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
 	"github.com/soaig-org/soaig-core/internal"
@@ -58,7 +59,8 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	if err != nil {
 		return err
 	}
-	admin := newAdminServer(c, deps, logger)
+	updates := releases.New(internal.Version, http.DefaultTransport, logger)
+	admin := newAdminServer(c, deps, updates, logger)
 	configSync := syncserver.New(syncserver.Options{
 		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts,
 		Revocations: deps.revoked, Logger: logger,
@@ -69,6 +71,9 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	go configSync.Run(ctx)
+	if c.UpdateCheck {
+		go updates.Run(ctx)
+	}
 	go func() { cancel(admin.Serve(adminListener)) }()
 	go func() { cancel(rpc.Serve(syncListener)) }()
 	logger.Info("control plane started", "admin", adminListener.Addr().String(), "sync", syncListener.Addr().String())
@@ -146,12 +151,12 @@ func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error)
 	return admin, sync, nil
 }
 
-func newAdminServer(c Config, deps *dependencies, logger *slog.Logger) *http.Server {
+func newAdminServer(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler: adminapi.New(adminapi.Options{
 			Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
 			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
-			Addresses: c.Addresses, SingleSignOn: singleSignOn(c), Logger: logger,
+			Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer, Logger: logger,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,

@@ -4,10 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
@@ -52,6 +54,23 @@ func TestGatewaysToUpgrade(t *testing.T) {
 		if got != test.want || answer["control_plane_version"] != test.controlPlane {
 			t.Errorf("%+v: got %v", test, answer)
 		}
+	}
+}
+
+func TestNewerRelease(t *testing.T) {
+	const url = "https://github.com/soaig-org/soaig-core/releases/tag/v0.5.0"
+	h := handlerWith(t, fakeStore{}, func(o *adminapi.Options) {
+		o.NewerRelease = func() *releases.Release { return &releases.Release{Version: "0.5.0", URL: url} }
+	})
+	c := client{t: t, handler: h, bearer: token}
+	want := map[string]any{"version": "0.5.0", "url": url}
+	if got := c.do("GET", "/v1/data-planes", "", http.StatusOK)["newer_release"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+
+	got, present := versioned(t, "0.5.0", fakeStore{}).do("GET", "/v1/data-planes", "", http.StatusOK)["newer_release"]
+	if got != nil || !present {
+		t.Errorf("without a newer release: got %v, %v", got, present)
 	}
 }
 

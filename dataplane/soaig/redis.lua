@@ -1,5 +1,5 @@
 --- Connection to the Redis or Valkey that gateways share, named by SOAIG_REDIS_URL.
--- Only background work talks to it: a request never waits for it.
+-- Only background work talks to it, and soaig.cache, which soon does without it.
 local dns = require "soaig.dns"
 local redis = require "resty.redis"
 
@@ -51,14 +51,16 @@ function _M.is_configured()
   return settings ~= nil
 end
 
---- Returns a client, or nil and a message.
-function _M.connect()
+--- Returns a client, or nil and a message. What cannot wait gives its own `timeout_ms`,
+-- and what comes from many requests its own `pool` of connections.
+function _M.connect(timeout_ms, pool)
   local address, err = dns.resolve(settings.host)
   if not address then
     return nil, err
   end
   local client = redis:new()
-  client:set_timeouts(TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS)
+  timeout_ms = timeout_ms or TIMEOUT_MS
+  client:set_timeouts(timeout_ms, timeout_ms, timeout_ms)
   local ok
   ok, err = client:connect(address, settings.port, {
     ssl = settings.tls,
@@ -67,7 +69,7 @@ function _M.connect()
     username = settings.user,
     password = settings.password,
     db = settings.database,
-    pool = "soaig_redis",
+    pool = pool or "soaig_redis",
   })
   if not ok then
     return nil, err
@@ -75,9 +77,9 @@ function _M.connect()
   return client
 end
 
---- Keeps the connection for the next exchange.
-function _M.release(client)
-  client:set_keepalive(KEEPALIVE_MS, 1)
+--- Keeps the connection for the next exchange, among `size` ones, 1 by default.
+function _M.release(client, size)
+  client:set_keepalive(KEEPALIVE_MS, size or 1)
 end
 
 --- Calls `exchange` at regular intervals, in one worker and never twice at once. It
