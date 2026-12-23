@@ -3,7 +3,7 @@ local bit = require "bit"
 local ffi = require "ffi"
 local soaig = require "soaig"
 
-local _M = { name = "ip-restriction", version = "0.1.0", priority = 1900 }
+local _M = { name = "ip-restriction", version = "0.2.0", priority = 1900 }
 
 ffi.cdef [[
 int inet_pton(int af, const char *src, void *dst);

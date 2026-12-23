@@ -2,7 +2,7 @@
 -- They are exposed on the /metrics endpoint of the status port.
 local soaig = require "soaig"
 
-local _M = { name = "prometheus", version = "0.1.0", priority = 10 }
+local _M = { name = "prometheus", version = "0.3.0", priority = 10 }
 
 local metrics = soaig.metrics
 

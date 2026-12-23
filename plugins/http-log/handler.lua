@@ -2,7 +2,7 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "http-log", version = "0.1.0", priority = 20 }
+local _M = { name = "http-log", version = "0.2.0", priority = 20 }
 
 function _M.prepare(config)
   local headers = { ["Content-Type"] = "application/json" }

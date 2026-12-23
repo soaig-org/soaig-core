@@ -1,7 +1,7 @@
 --- Refuses requests whose body is too large.
 local soaig = require "soaig"
 
-local _M = { name = "request-size-limiting", version = "0.1.0", priority = 940 }
+local _M = { name = "request-size-limiting", version = "0.1.1", priority = 940 }
 
 function _M.access(conf)
   local size = soaig.request.body_size()

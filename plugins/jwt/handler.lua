@@ -6,7 +6,7 @@ local decode_base64url = require("ngx.base64").decode_base64url
 local pkey = require "resty.openssl.pkey"
 local soaig = require "soaig"
 
-local _M = { name = "jwt", version = "0.1.0", priority = 1010 }
+local _M = { name = "jwt", version = "0.3.1", priority = 1010 }
 
 local KEYS_TTL = 600
 -- An unknown key identifier may be a new key, or an attempt to flood the issuer.

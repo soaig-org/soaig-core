@@ -80,6 +80,8 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 **Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
+**Change an official plugin.** Each one has its own version, in `plugin.yaml` and in `handler.lua`, that the portal shows. When a plugin changes for the first time since the last version of Soaig, raise its number: the second for a feature, the third for the rest. A new plugin starts at 0.1.0.
+
 **Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes. The previous version runs beside the new one during a deployment: a migration adds, it does not remove or rename what that version uses.
 
 **Publish a version.** Write its number in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test, publishes the very images that passed them, for amd64 and arm64, signs them and attaches `soaigctl`. Every day, [`published-images.yml`](../.github/workflows/published-images.yml) scans the last version: when it opens an issue, fix the cause and publish a new version.

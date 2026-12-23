@@ -1,5 +1,6 @@
 name: prometheus
-version: 0.1.0
+version: 0.3.0
+author: Soaig
 summary: Exposes request metrics to Prometheus.
 category: observability
 priority: 10

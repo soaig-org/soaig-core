@@ -1,5 +1,6 @@
 name: rate-limiting
-version: 0.1.0
+version: 0.2.0
+author: Soaig
 summary: Limits requests per second, minute, hour or day.
 category: traffic
 priority: 900

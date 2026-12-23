@@ -1,5 +1,6 @@
 name: llm-proxy
-version: 0.1.0
+version: 0.2.0
+author: Soaig
 summary: Calls an LLM provider with the key of the gateway and counts the tokens.
 category: AI
 priority: 780

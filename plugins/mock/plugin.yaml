@@ -1,5 +1,6 @@
 name: mock
 version: 0.1.0
+author: Soaig
 summary: Answers with a fixed response, without calling the service.
 category: traffic
 priority: 700

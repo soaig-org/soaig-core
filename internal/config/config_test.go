@@ -494,6 +494,27 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 	}
 }
 
+func TestManifestsNameTheirAuthor(t *testing.T) {
+	for _, info := range catalog(t).Plugins() {
+		if info.Author != "Soaig" {
+			t.Errorf("%s: the author is %q", info.Name, info.Author)
+		}
+	}
+
+	// A plugin written before this field has none, and still loads.
+	older := fstest.MapFS{
+		"older/plugin.yaml": {Data: []byte("name: older")},
+		"older/schema.json": {Data: []byte("{}")},
+	}
+	c, err := config.NewCatalog(api.Schemas, older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if document, err := json.Marshal(c.Plugins()[0]); err != nil || strings.Contains(string(document), "author") {
+		t.Errorf("%s, %v", document, err)
+	}
+}
+
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()

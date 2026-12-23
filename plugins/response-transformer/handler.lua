@@ -1,7 +1,7 @@
 --- Changes the headers of the response sent to the client.
 local soaig = require "soaig"
 
-local _M = { name = "response-transformer", version = "0.1.0", priority = 750 }
+local _M = { name = "response-transformer", version = "0.2.0", priority = 750 }
 
 function _M.header_filter(conf)
   for _, name in ipairs(conf.headers.remove) do

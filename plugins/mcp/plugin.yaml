@@ -1,5 +1,6 @@
 name: mcp
 version: 0.1.0
+author: Soaig
 summary: Offers the operations of an API as tools for AI agents, over MCP.
 category: AI
 priority: 850

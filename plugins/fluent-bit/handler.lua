@@ -3,7 +3,7 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "fluent-bit", version = "0.1.0", priority = 20 }
+local _M = { name = "fluent-bit", version = "0.2.0", priority = 20 }
 
 -- Fluent Bit refuses more than 4 MB at once by default.
 local BATCH_BYTES = 1024 * 1024
