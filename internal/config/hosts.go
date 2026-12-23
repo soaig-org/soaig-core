@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
-// HostLimits lists the hosts that each workspace may serve. A workspace that is
-// absent, or whose list is nil, has no limit. An empty list allows no host.
+// HostLimits lists the hosts that each workspace serves. A workspace that is absent, or whose list is nil, has no limit. An empty list allows no host.
 type HostLimits map[string][]string
 
 // ValidateHosts checks the hosts of a limit: a route must be able to name each one.
@@ -29,7 +29,9 @@ func (c *Catalog) ValidateHosts(hosts []string) error {
 
 // Check refuses the routes that could take the traffic of another workspace. A
 // workspace with a list serves these hosts only, and the hosts of a list are
-// closed to the workspaces that do not list them. The error is a *ValidationError.
+// closed to the workspaces that do not list them. A route without host takes the
+// list, see Complete, so it needs one that is not empty. The error is a
+// *ValidationError.
 func (l HostLimits) Check(entities []Entity) error {
 	owners := l.owners()
 	var problems []Problem
@@ -41,9 +43,9 @@ func (l HostLimits) Check(entities []Entity) error {
 		if err := json.Unmarshal(e.Spec, &route); err != nil {
 			return err
 		}
-		if l[e.Workspace] != nil && len(route.Hosts) == 0 {
+		if limit := l[e.Workspace]; limit != nil && len(limit) == 0 && len(route.Hosts) == 0 {
 			problems = append(problems, Problem{e.ref(), "hosts", fmt.Sprintf(
-				"is required: the workspace %q only serves the hosts that an administrator gave it", e.Workspace)})
+				"an administrator gave no host to the workspace %q", e.Workspace)})
 		}
 		for i, host := range route.Hosts {
 			if reason := l.refuse(owners, e.Workspace, host); reason != "" {
@@ -55,6 +57,25 @@ func (l HostLimits) Check(entities []Entity) error {
 		return &ValidationError{Problems: problems}
 	}
 	return nil
+}
+
+// Complete gives the hosts of its workspace to each route that names none, so that
+// the gateways only know routes with their final hosts.
+func (l HostLimits) Complete(s *Snapshot) {
+	for i, route := range s.Routes {
+		if len(route.Hosts) == 0 {
+			s.Routes[i].Hosts = l[route.Workspace]
+		}
+	}
+}
+
+// FollowsHosts tells whether a route of the workspace names no host: what it
+// serves then changes with the hosts of the workspace.
+func FollowsHosts(entities []Entity, workspace string) bool {
+	return slices.ContainsFunc(entities, func(e Entity) bool {
+		var route RouteSpec
+		return e.Kind == KindRoute && e.Workspace == workspace && json.Unmarshal(e.Spec, &route) == nil && len(route.Hosts) == 0
+	})
 }
 
 // owners returns the workspaces that list each host.

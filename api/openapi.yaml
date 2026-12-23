@@ -130,7 +130,7 @@ paths:
       operationId: putWorkspace
       summary: Limit the hosts of a workspace
       description: Only an administrator may do this. Refused when a route already breaks the new limit, in this
-        workspace or in another one, with the list of these routes.
+        workspace or in another one, with the list of these routes. The routes without host follow at once.
       requestBody:
         required: true
         content:
@@ -2667,9 +2667,9 @@ components:
       type: string
       format: date-time
     WorkspaceHosts:
-      description: Exact hosts, or `*.example.com` for all those under it. Each route of the workspace must then name
-        its hosts, among these ones. The other workspaces cannot use them, unless they list them too. An empty
-        list allows no route. Null means no limit.
+      description: Exact hosts, or `*.example.com` for all those under it. The routes of the workspace serve these
+        hosts only, and all of them when they name none. The other workspaces cannot use them, unless they list
+        them too. An empty list allows no route. Null means every host.
       type:
       - array
       - 'null'
