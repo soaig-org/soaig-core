@@ -1,0 +1,10 @@
+name: ban
+version: 0.1.0
+author: Soaig
+summary: Refuses for a while the addresses that attack again and again. Needs the plugin waf.
+category: security
+priority: 1950
+phases: [access, log]
+scopes: [global, service, route]
+protocols: [http, grpc]
+soaig: ">=0.5.0 <1.0.0"

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/ban.json",
+  "title": "ban",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "attacks": {
+      "description": "Number of attacks after which an address is banned. Only the ones that the plugin waf refuses count, in its mode \"block\".",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "default": 10
+    },
+    "period": {
+      "description": "Seconds during which the attacks are counted.",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 86400,
+      "default": 600
+    },
+    "duration": {
+      "description": "Seconds of the first ban. The next ones of the same address last twice as long each time.",
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 2592000,
+      "default": 3600
+    },
+    "max_duration": {
+      "description": "Longest ban, in seconds. An address that stays calm that long after a ban starts again from the first duration.",
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 2592000,
+      "default": 86400
+    },
+    "never": {
+      "description": "Addresses that are never banned, such as 192.0.2.7 or 198.51.100.0/24: your offices, your partners, your monitoring.",
+      "type": "array",
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "cidr"
+      },
+      "default": []
+    },
+    "private_addresses": {
+      "description": "Also bans private addresses, such as 10.0.0.7. One of them may be your load balancer, which would ban everybody: set SOAIG_TRUSTED_PROXIES first.",
+      "type": "boolean",
+      "default": false
+    },
+    "abuseipdb": {
+      "description": "Asks AbuseIPDB, a public list of the addresses that attack, before a ban. When it does not answer, nobody is banned. The attacks are still refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secret"
+      ],
+      "properties": {
+        "secret": {
+          "description": "Name of the file with your API key, in the folder of the workspace in SOAIG_SECRETS_DIR.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "score": {
+          "description": "The ban is confirmed when the score of the address on AbuseIPDB, from 0 to 100, reaches this one. With 0, it needs no confirmation.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 80
+        },
+        "report": {
+          "description": "Reports the address to AbuseIPDB, where everybody can read it, with the number of attacks and their kinds. Nothing of the request nor of your service is sent.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}
