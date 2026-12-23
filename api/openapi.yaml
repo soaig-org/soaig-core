@@ -1927,8 +1927,8 @@ paths:
       tags:
       - Users
       operationId: updateUser
-      summary: Change the rights or the password of a user
-      description: A user of the identity provider answers 409, `external`. Without `password`, the current one is kept. A new password closes the sessions of the user.
+      summary: Change the rights, the password or the profile of a user
+      description: A user of the identity provider answers 409, `external`. Without `password`, the current one is kept, and so are the names and the address. A new password closes the sessions of the user.
       requestBody:
         required: true
         content:
@@ -2326,7 +2326,8 @@ components:
           writeOnly: true
           description: The text whose hash was the challenge.
         name:
-          $ref: '#/components/schemas/Name'
+          type: string
+          description: The name of the user, or their email address.
         password:
           type: string
           writeOnly: true
@@ -2386,6 +2387,13 @@ components:
           type: boolean
           description: Managed by the identity provider. The user has no password and no tokens, and the rights of their groups.
         name:
+          type: string
+        first_name:
+          type: string
+          description: Absent when unknown, as the last name and the address.
+        last_name:
+          type: string
+        email:
           type: string
         administrator:
           type: boolean
@@ -2448,6 +2456,13 @@ components:
           description: Managed by the identity provider. The user has no password and no tokens, and the rights of their groups.
         name:
           type: string
+        first_name:
+          type: string
+          description: Absent when unknown, as the last name and the address.
+        last_name:
+          type: string
+        email:
+          type: string
         administrator:
           type: boolean
         roles:
@@ -2462,6 +2477,17 @@ components:
           type: string
           format: date-time
           description: Last sign in. Absent before the first one.
+    PersonName:
+      type: string
+      maxLength: 100
+      description: First or last name of a person, without control characters. Empty when unknown.
+    Email:
+      description: Kept in lower case. A user may sign in with it, so it belongs to one user only. Empty when unknown.
+      anyOf:
+      - type: string
+        format: email
+        maxLength: 254
+      - const: ''
     NewUser:
       type: object
       additionalProperties: false
@@ -2473,6 +2499,12 @@ components:
           $ref: '#/components/schemas/Name'
         password:
           $ref: '#/components/schemas/Password'
+        first_name:
+          $ref: '#/components/schemas/PersonName'
+        last_name:
+          $ref: '#/components/schemas/PersonName'
+        email:
+          $ref: '#/components/schemas/Email'
         administrator:
           type: boolean
           default: false
@@ -2487,6 +2519,12 @@ components:
       properties:
         password:
           $ref: '#/components/schemas/Password'
+        first_name:
+          $ref: '#/components/schemas/PersonName'
+        last_name:
+          $ref: '#/components/schemas/PersonName'
+        email:
+          $ref: '#/components/schemas/Email'
         administrator:
           type: boolean
         roles:
@@ -2583,7 +2621,7 @@ components:
           type: string
         before:
           type: object
-          description: The document before. Absent for a creation. A password is never shown.
+          description: The document before. Absent for a creation. The password, the names and the address of a user are never shown.
         after:
           type: object
           description: The document after. Absent for a deletion.

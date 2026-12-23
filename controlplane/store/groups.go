@@ -67,9 +67,9 @@ func (s *Store) PutGroup(ctx context.Context, name string, rights Rights) (Group
 		if err != nil {
 			return err
 		}
-		entry := AuditEntry{Action: config.ActionCreate, Kind: kindGroup, Name: name, After: describe(rights, false)}
+		entry := AuditEntry{Action: config.ActionCreate, Kind: kindGroup, Name: name, After: describe(rights, changes{})}
 		if before != nil {
-			entry.Action, entry.Before = config.ActionUpdate, describe(before.Rights, false)
+			entry.Action, entry.Before = config.ActionUpdate, describe(before.Rights, changes{})
 		}
 		groups, err := queryGroups(ctx, tx, `INSERT INTO groups (name, administrator, roles) VALUES ($1, $2, COALESCE($3::jsonb, '{}'))
 			ON CONFLICT (name) DO UPDATE SET administrator = $2, roles = excluded.roles, updated_at = now()
@@ -102,7 +102,7 @@ func (s *Store) DeleteGroup(ctx context.Context, name string) error {
 		if err := closeExternalSessions(ctx, tx); err != nil {
 			return err
 		}
-		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Kind: kindGroup, Name: name, Before: describe(before.Rights, false)})
+		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Kind: kindGroup, Name: name, Before: describe(before.Rights, changes{})})
 	})
 }
 

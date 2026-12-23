@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -146,6 +147,17 @@ func TestSignIn(t *testing.T) {
 		if err != nil || challenge != "challenge" || person.Subject != p.URL+" 42" || person.Name != c.name || !slices.Equal(person.Groups, c.groups) {
 			t.Errorf("%+v, %q, %v", person, challenge, err)
 		}
+	}
+}
+
+func TestProfile(t *testing.T) {
+	p := newProvider(t)
+	c := p.client("shared")
+	p.begin(c)
+	p.claims = map[string]any{"given_name": "Ada", "family_name": "Love\x00lace", "email": strings.Repeat("a", 255)}
+	person, _, err := c.Finish(t.Context(), p.answer(), time.Now())
+	if err != nil || person.FirstName != "Ada" || person.LastName != "" || person.Email != "" || person.Name != "42" {
+		t.Errorf("%+v, %v", person, err)
 	}
 }
 
