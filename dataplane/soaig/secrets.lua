@@ -1,6 +1,7 @@
 --- Secrets that plugins present to other services, read from a folder of the
 -- gateway: one file for each, <workspace>/<name>. A workspace never sees the ones
 -- of another. Changes are picked up without a restart.
+local cjson = require "cjson.safe"
 local file = require "soaig.file"
 
 local _M = {}
@@ -31,6 +32,25 @@ end
 function _M.get(workspace, name)
   local value = loaded[workspace .. "/" .. name]
   return value ~= "" and value or nil
+end
+
+--- Secrets that the configuration needs and that are missing, in a stable order.
+function _M.missing(snapshot)
+  local list = {}
+  for workspace, names in pairs(snapshot and snapshot.secrets or {}) do
+    for name in pairs(names) do
+      if not _M.get(workspace, name) then
+        list[#list + 1] = { workspace = workspace, name = name }
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.workspace ~= b.workspace then
+      return a.workspace < b.workspace
+    end
+    return a.name < b.name
+  end)
+  return setmetatable(list, cjson.array_mt)
 end
 
 function _M.init(root)

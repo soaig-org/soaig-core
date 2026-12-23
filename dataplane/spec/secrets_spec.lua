@@ -47,6 +47,16 @@ describe("secrets", function()
     assert.matches("secret not read: .*Is a directory", request.logs[1].message)
   end)
 
+  it("names the ones that the configuration needs and that are missing", function()
+    put("default/openai", "key-1")
+    secrets.init(root)
+    local snapshot = { secrets = { default = { openai = true, mistral = true, azure = true }, billing = { openai = true } } }
+    assert.same({
+      { workspace = "billing", name = "openai" }, { workspace = "default", name = "azure" }, { workspace = "default", name = "mistral" },
+    }, secrets.missing(snapshot))
+    assert.same({}, secrets.missing(nil))
+  end)
+
   it("does nothing without a folder", function()
     secrets.init(nil)
     secrets.init_worker(nil)

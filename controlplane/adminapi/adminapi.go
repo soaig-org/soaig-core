@@ -24,6 +24,7 @@ type Store interface {
 	LimitWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
+	Provided(ctx context.Context, workspace string) ([]config.Entity, error)
 	Get(ctx context.Context, workspace string, kind config.Kind, ref string) (config.Entity, error)
 	Create(context.Context, config.Entity) (config.Entity, error)
 	Put(context.Context, config.Entity) (config.Entity, error)
@@ -135,6 +136,7 @@ func (s *server) routes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
+		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
 		{"GET /v1/workspaces/{workspace}/{collection}", viewer, s.listEntities},
 		{"POST /v1/workspaces/{workspace}/{collection}", editor, s.createEntity},
 		{"GET /v1/workspaces/{workspace}/{collection}/{name}", viewer, s.getEntity},

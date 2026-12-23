@@ -527,3 +527,30 @@ func TestUpgradeFromTheFirstVersion(t *testing.T) {
 		t.Errorf("%+v, %v", entries, err)
 	}
 }
+
+// The paths of a plugin must respect the hosts of the workspace, as a route does.
+func TestHostsOfPluginPaths(t *testing.T) {
+	s := open(t, testdb.New(t))
+	if _, err := s.LimitWorkspace(t.Context(), "default", []string{"shop.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	create := func(hosts string) error {
+		_, err := s.Create(t.Context(), config.Entity{Workspace: "default", Kind: config.KindPlugin, Name: "llm", Spec: json.RawMessage(
+			`{"name":"llm","plugin":"llm-proxy","enabled":true,"paths":["/llm"]` + hosts + `,"config":{"providers":[{"provider":"openai"}]}}`)})
+		return err
+	}
+	var invalid *config.ValidationError
+	if err := create(`,"hosts":["other.example.com"]`); !errors.As(err, &invalid) || invalid.Problems[0].Entity != "plugin/llm" {
+		t.Errorf("got %v", err)
+	}
+	if err := create(""); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := s.LatestSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(snapshot.Body), `"hosts":["shop.example.com"]`) {
+		t.Errorf("the route of the plugin must follow the hosts: %s", snapshot.Body)
+	}
+}

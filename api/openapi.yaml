@@ -30,7 +30,7 @@ tags:
 - name: Keys
   description: An API key of a consumer.
 - name: Plugins
-  description: A plugin, bound to a workspace, a service, a route or a consumer.
+  description: A plugin, bound to a workspace, a service, a route, a consumer or paths of its own.
 - name: Session
   description: Sign in, and manage your own access.
 - name: Users
@@ -1050,6 +1050,45 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/provided:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Configuration
+      operationId: listProvided
+      summary: List what the plugins bring
+      description: The services, the routes and the plugins that exist because a plugin with paths of its own, or that knows
+        a service, needs them. They follow this plugin and cannot be changed. Another plugin may name them, such as a
+        quota on the route.
+      responses:
+        '200':
+          description: What the plugins of this workspace bring.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - services
+                - routes
+                - plugins
+                properties:
+                  services:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Provided'
+                  routes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Provided'
+                  plugins:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Provided'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/clusters:
     get:
       tags:
@@ -1192,6 +1231,7 @@ paths:
                 required:
                 - services
                 - consumers
+                - missing_secrets
                 properties:
                   services:
                     type: array
@@ -1204,6 +1244,20 @@ paths:
                       HTTP has no lasting connection to show instead.
                     items:
                       $ref: '#/components/schemas/ConsumerActivity'
+                  missing_secrets:
+                    type: array
+                    description: The secrets that a plugin needs and that at least one gateway does not have. The gateway expects
+                      a file, SOAIG_SECRETS_DIR/<workspace>/<name>.
+                    items:
+                      type: object
+                      required:
+                      - workspace
+                      - name
+                      properties:
+                        workspace:
+                          type: string
+                        name:
+                          type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
   /v1/findings:
@@ -2656,6 +2710,10 @@ components:
           $ref: schemas/plugin.json#/properties/route
         consumer:
           $ref: schemas/plugin.json#/properties/consumer
+        paths:
+          $ref: schemas/plugin.json#/properties/paths
+        hosts:
+          $ref: schemas/plugin.json#/properties/hosts
         config:
           $ref: schemas/plugin.json#/properties/config
     PluginDocument:
@@ -3120,6 +3178,25 @@ components:
                 description: Names of the fields where it matched, never their values.
                 items:
                   type: string
+    Provided:
+      description: The document of a service, a route or a plugin, with its origin.
+      type: object
+      required:
+      - id
+      - workspace
+      - name
+      - provided_by
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace:
+          type: string
+        name:
+          type: string
+        provided_by:
+          type: string
+          description: Name of the plugin that brings it.
     PluginManifest:
       type: object
       required:
@@ -3154,6 +3231,28 @@ components:
             - service
             - route
             - consumer
+            - paths
+        services:
+          type: object
+          description: Services that the plugin knows, by name. Its configuration may name them, and nobody has to create
+            them. A service of the workspace with the same name is used instead.
+          additionalProperties:
+            type: object
+        guard:
+          type: object
+          description: Plugin that protects the paths of this one. It is not added when the workspace configures it on
+            their route, even turned off, or runs one of `unless` there.
+          required:
+          - plugin
+          properties:
+            plugin:
+              type: string
+            config:
+              type: object
+            unless:
+              type: array
+              items:
+                type: string
         protocols:
           type: array
           description: Protocols of the services that it works with. Without it, HTTP only.
@@ -3166,7 +3265,8 @@ components:
           description: Compatible versions.
         schema:
           type: object
-          description: JSON Schema of `config`.
+          description: JSON Schema of `config`. `x-soaig-entity` marks a field that names a service. `x-soaig-scopes`
+            lists the scopes where a field exists.
     Error:
       type: object
       required:

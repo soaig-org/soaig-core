@@ -113,13 +113,14 @@ function _M.context(options)
   end
   request.ctx.soaig = {
     path = options.path or "/",
-    prefix_length = 0,
-    route = { id = "r1", name = "orders", workspace = "default" },
+    prefix_length = options.prefix_length or 0,
+    route = { id = "r1", name = "orders", workspace = "default", strip_path = options.strip_path },
     service = { id = "s1", name = "orders", workspace = "default" },
     snapshot = {
       consumers = consumers,
       custom_ids = { default = custom_ids },
       credentials = options.credentials or {},
+      service_names = { default = options.services or {} },
     },
     consumer = options.consumer,
     max_body_size = options.max_body_size or 1000,

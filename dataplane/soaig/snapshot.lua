@@ -180,6 +180,16 @@ local function index_custom_ids(consumers)
   return index
 end
 
+--- Names of the secrets that the plugins of the routes need, by workspace.
+local function index_secrets(document, prepared)
+  local index = {}
+  for _, route in ipairs(document.routes or {}) do
+    index[route.workspace] = index[route.workspace] or {}
+    plugins.collect_secrets(route.plugins, prepared, index[route.workspace])
+  end
+  return index
+end
+
 --- Upstreams that have health checks, in a stable order.
 local function select_checked(upstreams)
   local checked = {}
@@ -228,6 +238,7 @@ function _M.build(document)
     credentials = document.credentials or {},
     global_plan = global_plan,
     plugins = prepared,
+    secrets = index_secrets(document, prepared),
   }
 end
 
