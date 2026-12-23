@@ -114,6 +114,17 @@ describe("runtime", function()
     assert.equal(403, request.exited)
   end)
 
+  it("refuses the requests of what is turned off, before the plugins of the route", function()
+    snapshot.route.plan.access = { step("key-auth", function() seen.plugin = true end) }
+    for _, part in ipairs({ "route", "service" }) do
+      snapshot.route.disabled = part
+      local request = call("/orders")
+      assert.equal(503, request.exited)
+      assert.equal(part .. "_disabled", code(request))
+    end
+    assert.is_nil(seen.plugin)
+  end)
+
   it("answers when it cannot proxy", function()
     local request = call("/none")
     assert.equal(404, request.exited)
