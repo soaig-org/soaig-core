@@ -70,12 +70,19 @@ elif [ -n "${SOAIG_CERTIFICATES_DIR:-}" ]; then
   die "SOAIG_CERTIFICATES_DIR needs a default certificate in SOAIG_TLS_CERTIFICATE"
 fi
 
-# Addresses of the load balancers whose X-Forwarded-For can be believed.
+# Addresses of the load balancers whose X-Forwarded-For and X-Forwarded-Proto
+# can be believed.
 : > "$run/realip.conf"
+: > "$run/trusted-proxies.conf"
 if [ -n "${SOAIG_TRUSTED_PROXIES:-}" ]; then
   for address in $(echo "$SOAIG_TRUSTED_PROXIES" | tr ',' ' '); do
     setting SOAIG_TRUSTED_PROXIES "$address" > /dev/null
     echo "set_real_ip_from $address;" >> "$run/realip.conf"
+    # nginx resolves a name for the directive above, but not for the list of the schemes.
+    case $address in
+      *[!0-9A-Fa-f.:/]*) echo "soaig-gateway: X-Forwarded-Proto is only believed from an IP address, not from $address" >&2 ;;
+      *) echo "$address 1;" >> "$run/trusted-proxies.conf" ;;
+    esac
   done
   printf 'real_ip_header X-Forwarded-For;\nreal_ip_recursive on;\n' >> "$run/realip.conf"
 fi

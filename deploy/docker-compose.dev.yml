@@ -25,6 +25,8 @@ services:
       SOAIG_CERTIFICATES_DIR: /etc/soaig/certificates
       SOAIG_SECRETS_DIR: /etc/soaig/secrets
       SOAIG_REDIS_URL: redis://valkey:6379
+      # tests/proxies.sh plays a load balancer from inside the container.
+      SOAIG_TRUSTED_PROXIES: 127.0.0.1
       SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
     volumes:
       - ../dataplane:/opt/soaig/dataplane:ro

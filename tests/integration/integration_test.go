@@ -359,6 +359,8 @@ func TestForwardedPort(t *testing.T) {
 		}
 		request.Host = c.host
 		request.Header.Set("X-Forwarded-Port", "1")
+		// Only believed from a trusted proxy, see tests/proxies.sh.
+		request.Header.Set("X-Forwarded-Proto", map[string]string{"http": "https", "https": "http"}[request.URL.Scheme])
 		response, err := c.client.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -368,8 +370,9 @@ func TestForwardedPort(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := decode(t, string(body)).Headers["x-forwarded-port"]; got != c.want {
-			t.Errorf("%s called as %s: got port %q, want %s", c.url, c.host, got, c.want)
+		headers := decode(t, string(body)).Headers
+		if port, scheme := headers["x-forwarded-port"], headers["x-forwarded-proto"]; port != c.want || scheme != request.URL.Scheme {
+			t.Errorf("%s called as %s: got %s on port %q, want %s", c.url, c.host, scheme, port, c.want)
 		}
 	}
 }
