@@ -16,6 +16,22 @@ describe("file", function()
     assert.matches("Is a directory", err)
   end)
 
+  it("notices a change of the size or of the end of a large file", function()
+    local signatures = {}
+    for _, content in ipairs({ "", "a", ("a"):rep(9000), ("a"):rep(9001), ("a"):rep(9000) .. "b" }) do
+      local name = helpers.write(content)
+      local signature = file.signature(name)
+      assert.is_nil(signatures[signature])
+      assert.equal(signature, file.signature(name))
+      signatures[signature] = true
+      os.remove(name)
+    end
+    local signature, err = file.signature("/none")
+    assert.is_nil(signature)
+    assert.matches("No such file", err)
+    assert.is_nil((file.signature("/tmp")))
+  end)
+
   it("finds files by pattern", function()
     local name = helpers.write("")
     assert.same({ name }, file.glob(name .. "*"))

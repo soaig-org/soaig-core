@@ -48,6 +48,16 @@ describe("soaig SDK", function()
     assert.equal("GET /a%2Fb?c=%27 HTTP/1.1", soaig.request.line())
   end)
 
+  it("gives the country of the client", function()
+    local countries = require "soaig.countries"
+    local find = countries.of
+    countries.of = function(address) return address == "\192\0\2\1" and "FR" or nil end
+    helpers.context({ var = { binary_remote_addr = "\192\0\2\1" } })
+    assert.equal("FR", soaig.request.country())
+    countries.of = find
+    assert.is_nil(soaig.request.country())
+  end)
+
   it("adds the findings of the plugins to the summary", function()
     helpers.context()
     soaig.request.annotate("waf", { score = 5 })
