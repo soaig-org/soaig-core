@@ -31,9 +31,10 @@ describe("counters", function()
         close = function() calls.closed = true end,
       }
     end }
+    local loaded = package.loaded["soaig.redis"]
     redis = helpers.fresh("soaig.redis")
     counters = helpers.fresh("soaig.counters")
-    package.loaded["resty.redis"] = nil
+    package.loaded["resty.redis"], package.loaded["soaig.redis"] = nil, loaded
   end)
 
   before_each(function()
@@ -169,32 +170,17 @@ describe("counters", function()
     assert.same({ nil, "no address found" }, { counters.sync() })
   end)
 
-  it("runs in one worker", function()
-    local now = 1000
-    request = helpers.request({ now = function() return now end })
-    request.worker = { id = function() return 1 end }
-    counters.init_worker()
-    assert.is_nil(request.timer.callback)
+  it("exchanges everything on a timer", function()
     request.worker = { id = function() return 0 end }
     counters.init_worker()
-    local tick = request.timer.callback
+    for i = 1, 1500 do
+      counters.add("n" .. i, 1, 60, true)
+    end
+    request.timer.callback()
+    assert.equal(1, server["soaig:n1500"])
+    failure = "connect"
     counters.add("a", 1, 60, true)
-    tick(true)
-    assert.is_nil(server["soaig:a"])
-    during = function() tick() end
-    tick()
-    assert.equal(1, server["soaig:a"])
-
-    during = function() error("boom") end
-    counters.add("a", 1, 60, true)
-    tick()
-    counters.add("a", 1, 60, true)
-    tick()
-    assert.equal(1, #request.logs)
-    assert.matches("boom", request.logs[1].message)
-    during, failure, now = nil, "connect", now + 10
-    counters.add("b", 1, 60, true)
-    tick()
-    assert.matches("refused", request.logs[2].message)
+    request.timer.callback()
+    assert.equal("quotas are not shared, Redis does not answer: refused", request.logs[1].message)
   end)
 end)

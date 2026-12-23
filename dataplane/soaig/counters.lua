@@ -8,14 +8,17 @@ local redis = require "soaig.redis"
 local _M = {}
 
 local SYNC_SECONDS = 0.25
-local SYNCING_WORKER = 0
-local TIMEOUT_MS = 1000
 local BATCH = 1000
 
 local WAITING = "!waiting"
 local PENDING = "!pending:"
 local LISTED = "!listed:"
 local PREFIX = "soaig:"
+
+--- Whether the gateways that ask for it count together.
+function _M.are_shared()
+  return redis.is_configured()
+end
 
 function _M.get(key)
   return ngx.shared.soaig_counters:get(key) or 0
@@ -39,7 +42,7 @@ function _M.add(key, amount, ttl, shared)
   end
   local dict = ngx.shared.soaig_counters
   local value, err = dict:incr(key, amount, 0, ttl)
-  if value and shared and redis.is_set() then
+  if value and shared and redis.is_configured() then
     postpone(dict, key, amount, ttl)
   end
   return value, err
@@ -47,7 +50,7 @@ end
 
 --- Adds the local changes to Redis. Returns the totals, or nil and a message.
 local function exchange(changes)
-  local client, err = redis.connect(TIMEOUT_MS, "soaig_counters")
+  local client, err = redis.connect()
   if not client then
     return nil, err
   end
@@ -62,7 +65,7 @@ local function exchange(changes)
     client:close()
     return nil, err
   end
-  client:set_keepalive(60000, 1)
+  redis.release(client)
   local totals = {}
   for i in ipairs(changes) do
     local total = results[i * 2 - 1]
@@ -117,27 +120,13 @@ function _M.sync()
 end
 
 function _M.init_worker()
-  if not redis.is_set() or ngx.worker.id() ~= SYNCING_WORKER then
-    return
-  end
-  local running = false
-  local next_message = 0
-  assert(ngx.timer.every(SYNC_SECONDS, function(premature)
-    if running or premature then
-      return
-    end
-    running = true
-    local ok, count, err
+  redis.every(SYNC_SECONDS, "quotas are not shared", function()
+    local count, err
     repeat
-      ok, count, err = pcall(_M.sync)
-    until not ok or count ~= BATCH
-    running = false
-    err = not ok and count or err
-    if err and ngx.now() >= next_message then
-      next_message = ngx.now() + 10
-      ngx.log(ngx.ERR, "quotas are not shared, Redis does not answer: ", err)
-    end
-  end))
+      count, err = _M.sync()
+    until count ~= BATCH
+    return count, err
+  end)
 end
 
 return _M

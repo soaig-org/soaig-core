@@ -33,7 +33,9 @@ ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa09
 FROM scratch AS countries
 ADD --chmod=644 https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb /country.mmdb
 
-FROM openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637 AS gateway
+# The variant without the modules for images, XSLT and GeoIP, the debug build and the
+# documentation, which Soaig does not use: less than half of the size.
+FROM openresty/openresty:1.31.9.1-2-alpine-slim@sha256:3497e3b9b47769ca458ec4269e9f701a6385f0171e9645214b83ad6a6ad4280c AS gateway
 # Security fixes published since the base image was built.
 RUN apk upgrade --no-cache
 RUN addgroup -g 65532 soaig \

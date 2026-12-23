@@ -16,7 +16,7 @@ local resumes_at = 0
 
 --- Runs a command. Returns nil when Redis has nothing to give, or is down.
 local function run(command, ...)
-  if not redis.is_set() or ngx.now() < resumes_at then
+  if not redis.is_configured() or ngx.now() < resumes_at then
     return nil
   end
   local client, err = redis.connect(TIMEOUT_MS, POOL)
@@ -32,7 +32,7 @@ local function run(command, ...)
     ngx.log(ngx.ERR, "the cache is not shared, Redis does not answer: ", err)
     return nil
   end
-  client:set_keepalive(60000, POOL_SIZE)
+  redis.release(client, POOL_SIZE)
   return value ~= ngx.null and value or nil
 end
 
@@ -48,7 +48,7 @@ end
 
 --- Returns false and a message when the text does not fit in the memory of the gateway.
 function _M.set(key, value, ttl, shared)
-  if shared and redis.is_set() then
+  if shared and redis.is_configured() then
     -- The phases that read an answer cannot use the network.
     ngx.timer.at(0, send, key, value, math.ceil(ttl))
   end

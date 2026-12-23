@@ -1,8 +1,8 @@
-# 0031. Only give again the answer to the same request to a model
+# 0033. Only give again the answer to the same request to a model
 
 ## Context
 
-A call to a model is slow and has a price. Some come back without any change: tests of an agent, embeddings of the same documents. [`response-cache`](0030-response-cache.md) cannot help, because these calls are POST requests whose answer depends on the body.
+A call to a model is slow and has a price. Some come back without any change: tests of an agent, embeddings of the same documents. [`response-cache`](0032-response-cache.md) cannot help, because these calls are POST requests whose answer depends on the body.
 
 Two kinds of cache exist. An exact one compares the requests byte for byte. A semantic one compares the meaning of the prompts, with a model that turns them into vectors: it answers more often, and sometimes with the answer to another question.
 
