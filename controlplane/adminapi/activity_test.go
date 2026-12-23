@@ -11,8 +11,8 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
-func report(cluster string, age time.Duration, content string) store.Activity {
-	return store.Activity{Cluster: cluster, LastSeenAt: now.Add(-age), Report: json.RawMessage(content)}
+func report(cluster string, age time.Duration, content string) store.Report {
+	return store.Report{Cluster: cluster, LastSeenAt: now.Add(-age), Content: json.RawMessage(content)}
 }
 
 func getActivity(t *testing.T, s fakeStore) (services, consumers map[string]map[string]any) {
@@ -31,7 +31,7 @@ func getActivity(t *testing.T, s fakeStore) (services, consumers map[string]map[
 }
 
 func TestServiceStates(t *testing.T) {
-	services, _ := getActivity(t, fakeStore{activities: []store.Activity{
+	services, _ := getActivity(t, fakeStore{activities: []store.Report{
 		report("", time.Second, `{"services":[
 			{"workspace":"shop","name":"fine","requests":10,"errors":0},
 			{"workspace":"shop","name":"flaky","requests":10,"errors":1,"last_error_status":500},
@@ -62,7 +62,7 @@ func TestServiceStates(t *testing.T) {
 }
 
 func TestActiveConsumers(t *testing.T) {
-	_, consumers := getActivity(t, fakeStore{activities: []store.Activity{
+	_, consumers := getActivity(t, fakeStore{activities: []store.Report{
 		report("", time.Second, `{"consumers":[
 			{"workspace":"shop","name":"mobile","service":"stock","last_seen_at":1767225500},
 			{"workspace":"shop","name":"mobile","service":"orders","last_seen_at":1767225590}]}`),
@@ -81,7 +81,7 @@ func TestClustersSpeakForTheirWorkspaces(t *testing.T) {
 		"consumers":[{"workspace":"bank","name":"c","service":"b","last_seen_at":1}]}`
 	services, consumers := getActivity(t, fakeStore{
 		clusters:   []store.Cluster{{Name: "shop", SnapshotCluster: config.SnapshotCluster{Workspaces: []string{"shop"}}}},
-		activities: []store.Activity{report("shop", time.Second, content), report("unknown", time.Second, content)},
+		activities: []store.Report{report("shop", time.Second, content), report("unknown", time.Second, content)},
 	})
 	if len(services) != 1 || services["shop/a"]["requests"] != 1.0 || len(consumers) != 0 {
 		t.Errorf("%v, %v", services, consumers)

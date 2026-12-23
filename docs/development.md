@@ -19,7 +19,7 @@ A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`]
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
 
-The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside nginx, which runs the rules of OWASP.
+The plugin `waf` gives the request to [`soaig-waf`](../waf), a Go process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal.
 
 ### A change of configuration
 

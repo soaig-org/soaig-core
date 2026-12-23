@@ -7,6 +7,7 @@ local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local counters = require "soaig.counters"
 local dns = require "soaig.dns"
+local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
@@ -81,6 +82,7 @@ function _M.init_worker()
   config.init_worker()
   metrics.init_worker()
   activity.init_worker()
+  findings.init_worker()
   saturation.init_worker()
   counters.init_worker()
   health.init_worker(config.current)

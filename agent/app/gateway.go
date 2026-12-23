@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	reloadTimeout  = 30 * time.Second
-	reloadRetry    = 200 * time.Millisecond
-	maxStatusBytes = 1 << 20
+	reloadTimeout = 30 * time.Second
+	reloadRetry   = 200 * time.Millisecond
+	// The control plane reads messages of 4 MiB at most.
+	maxStatusBytes = 2 << 20
 	maxErrorBytes  = 64 << 10
 )
 

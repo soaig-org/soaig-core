@@ -1206,6 +1206,48 @@ paths:
                       $ref: '#/components/schemas/ConsumerActivity'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/findings:
+    get:
+      tags:
+      - Operations
+      operationId: getFindings
+      summary: Tell what the plugins found suspicious in the requests
+      description: Joins what the plugin `waf` of each gateway found in the last 24 hours, for the workspaces that the
+        caller may read. The gateways keep it in memory and report it every 10 seconds. A gateway that restarts forgets it,
+        and one that reported nothing for 30 seconds is left out.
+      responses:
+        '200':
+          description: The findings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - since
+                - counts
+                - rules
+                - requests
+                properties:
+                  since:
+                    description: Start of the oldest hour.
+                    $ref: '#/components/schemas/Time'
+                  counts:
+                    type: array
+                    description: Suspicious requests by route, hour and finding. The oldest hour comes first.
+                    items:
+                      $ref: '#/components/schemas/FindingCount'
+                  rules:
+                    type: array
+                    description: The rules that matched them. The ones that matched the most requests come first.
+                    items:
+                      $ref: '#/components/schemas/FindingRule'
+                  requests:
+                    type: array
+                    description: The last requests that matched a rule, 20 for each route at most. The latest comes first.
+                    items:
+                      $ref: '#/components/schemas/FindingRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -2867,6 +2909,132 @@ components:
             type: string
         last_seen_at:
           $ref: '#/components/schemas/Time'
+    FindingName:
+      type: string
+      description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.
+        `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer.'
+      example: attack
+    FindingCount:
+      type: object
+      required:
+      - workspace
+      - route
+      - at
+      - finding
+      - refused
+      - requests
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        at:
+          description: Start of the hour.
+          $ref: '#/components/schemas/Time'
+        finding:
+          $ref: '#/components/schemas/FindingName'
+        refused:
+          type: boolean
+          description: Whether the clients were refused.
+        requests:
+          type: integer
+    FindingRule:
+      type: object
+      required:
+      - workspace
+      - route
+      - plugin_id
+      - requests
+      - last_seen_at
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        plugin_id:
+          type: string
+          description: Identifier of the plugin that found it, whose settings accept an exception.
+        id:
+          type: integer
+          description: Number of a rule of OWASP. Missing for a rule of the administrator.
+          example: 942100
+        name:
+          type: string
+          description: Name of a rule of the administrator.
+        message:
+          type: string
+        field:
+          type: string
+          description: One of the fields where it matched last.
+          example: ARGS:comment
+        requests:
+          type: integer
+        last_seen_at:
+          $ref: '#/components/schemas/Time'
+    FindingRequest:
+      type: object
+      required:
+      - workspace
+      - route
+      - plugin_id
+      - at
+      - request_id
+      - method
+      - path
+      - client
+      - finding
+      - refused
+      - score
+      - rules
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        plugin_id:
+          type: string
+          description: Identifier of the plugin that found it.
+        at:
+          $ref: '#/components/schemas/Time'
+        request_id:
+          type: string
+          description: The one of the logs.
+        method:
+          type: string
+        path:
+          type: string
+          description: Its first 200 characters, without the query.
+        client:
+          type: string
+          description: Address of the client.
+        consumer:
+          type: string
+          description: Missing when the client was not authenticated.
+        finding:
+          $ref: '#/components/schemas/FindingName'
+        refused:
+          type: boolean
+        score:
+          type: integer
+        rules:
+          type: array
+          description: The first 10 rules that matched.
+          items:
+            type: object
+            required:
+            - fields
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              message:
+                type: string
+              fields:
+                type: array
+                description: Names of the fields where it matched, never their values.
+                items:
+                  type: string
     PluginManifest:
       type: object
       required:
