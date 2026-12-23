@@ -1346,3 +1346,39 @@ plugins: [{name: key, plugin: key-auth}]
 	}
 	t.Errorf("got %s", got)
 }
+
+// Each answer of a service has its price, by consumer. A failure has none.
+func TestCosts(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}, {name: closed, host: echo, port: 1}]
+routes:
+  - {name: echo, service: echo, hosts: [HOST], paths: [/echo]}
+  - {name: closed, service: closed, hosts: [HOST], paths: [/closed]}
+consumers: [{name: mobile}, {name: partner}]
+plugins:
+  - {name: key, plugin: key-auth}
+  - {name: price, plugin: pricing, config: {price: 0.1}}
+  - {name: partner, plugin: pricing, consumer: partner, config: {price: 0.00001, currency: USD}}
+`)
+	name := strings.TrimSuffix(host, ".test")
+	for consumer, calls := range map[string]int{"mobile": 3, "partner": 2} {
+		key := manage(t, "POST", "/v1/workspaces/"+name+"/keys", `{"name":"`+consumer+`","consumer":"`+consumer+`"}`, 201)["key"].(string)
+		settle(t)
+		for range calls {
+			send(t, host, "GET", "/echo", "", map[string]string{"X-API-Key": key})
+			send(t, host, "GET", "/closed", "", map[string]string{"X-API-Key": key})
+			send(t, host, "GET", "/echo", "", nil)
+		}
+	}
+	const want = "echo,echo,mobile,0.1,EUR,3,0.3\n" + "echo,echo,partner,0.00001,USD,2,0.00002\n"
+	var got string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		_, file := call(t, "GET", admin+"/v1/costs?format=csv&workspace="+name, "", map[string]string{"Authorization": "Bearer " + token})
+		_, lines, _ := strings.Cut(file, "\n")
+		got = regexp.MustCompile(`(?m)^[0-9-]+,`+name+`,`).ReplaceAllString(lines, "")
+		if got == want {
+			return
+		}
+	}
+	t.Errorf("got  %s\nwant %s", got, want)
+}

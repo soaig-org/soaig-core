@@ -149,6 +149,8 @@ test_stack() {
   compose run --rm test-integration
   # shellcheck source=tests/proxies.sh
   . tests/proxies.sh
+  # shellcheck source=tests/costs.sh
+  . tests/costs.sh
   # shellcheck source=tests/resilience.sh
   . tests/resilience.sh
   # shellcheck source=tests/clusters.sh

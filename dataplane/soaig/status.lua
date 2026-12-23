@@ -3,6 +3,7 @@ local activity = require "soaig.activity"
 local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local costs = require "soaig.costs"
 local findings = require "soaig.findings"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
@@ -105,6 +106,16 @@ function _M.report()
   status.activity.findings = findings.report(snapshot)
   status.activity.budgets = budgets.report(snapshot)
   return reply(200, status)
+end
+
+--- The calls that have a price, for the agent. `version` is what it already sent.
+function _M.costs()
+  local report, version = costs.report(ngx.var.arg_version)
+  if not report then
+    return ngx.exit(204)
+  end
+  ngx.header["X-Version"] = version
+  ngx.print(report)
 end
 
 --- One gauge for each figure of the workers.

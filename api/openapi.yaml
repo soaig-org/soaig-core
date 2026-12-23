@@ -1285,6 +1285,66 @@ paths:
                       $ref: '#/components/schemas/TokenBudget'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/costs:
+    get:
+      tags:
+      - Operations
+      operationId: listCosts
+      summary: Tell what the calls of a month cost
+      description: Adds the calls that the plugin `pricing` counted, for the workspaces that the caller may read. A call
+        counts when a service received it and did not fail with a 5xx status. Each gateway reports every 10 seconds.
+      parameters:
+      - name: month
+        in: query
+        description: Month in UTC, the current one by default.
+        schema:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      - name: format
+        in: query
+        description: With `csv`, the answer is a file for a spreadsheet.
+        schema:
+          type: string
+          enum:
+          - json
+          - csv
+          default: json
+      responses:
+        '200':
+          description: One line for each consumer, route and price, by workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - month
+                - months
+                - items
+                properties:
+                  month:
+                    type: string
+                  months:
+                    type: array
+                    description: Months that have costs, the latest first.
+                    items:
+                      type: string
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Cost'
+            text/csv:
+              schema:
+                type: string
+                description: The columns are month, workspace, service, route, consumer, price, currency, calls and cost.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -2994,6 +3054,38 @@ components:
             gateway applies the limit alone and forgets its count when it restarts.
         last_used_at:
           $ref: '#/components/schemas/Time'
+    Cost:
+      type: object
+      required:
+      - workspace
+      - service
+      - route
+      - price
+      - currency
+      - calls
+      - cost
+      properties:
+        workspace:
+          type: string
+        service:
+          type: string
+        route:
+          type: string
+        consumer:
+          type: string
+          description: Missing for the calls without consumer.
+        price:
+          type: number
+          description: Price of one call. A price that changed during the month gives one line for each.
+        currency:
+          type: string
+          description: Code of the currency, such as EUR.
+        calls:
+          type: integer
+          format: int64
+        cost:
+          type: number
+          description: Calls multiplied by the price, not rounded.
     FindingName:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.

@@ -17,6 +17,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
+The plugin `pricing` counts the calls that have a price in [`costs.lua`](../dataplane/soaig/costs.lua). Their history is kept: the agent sends the counts with [`costs.go`](../agent/app/costs.go), and [`store/costs.go`](../controlplane/store/costs.go) adds what is new to the month.
+
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
 The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads.

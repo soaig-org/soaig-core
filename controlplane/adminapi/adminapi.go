@@ -34,6 +34,8 @@ type Store interface {
 	Activities(context.Context) ([]store.Report, error)
 	Findings(context.Context) ([]store.Report, error)
 	TokenBudgets(context.Context) ([]store.Report, error)
+	Costs(ctx context.Context, month, workspace string) ([]store.Cost, error)
+	CostMonths(context.Context) ([]store.CostMonth, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -127,6 +129,7 @@ func (s *server) routes() []route {
 		{"GET /v1/activity", signedIn, s.getActivity},
 		{"GET /v1/findings", signedIn, s.getFindings},
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
+		{"GET /v1/costs", signedIn, s.getCosts},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},

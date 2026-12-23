@@ -289,6 +289,10 @@ func TestConvertOpenAPI(t *testing.T) {
 type fakeStore struct {
 	adminapi.Store
 	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError error
+	costsError, monthsError                                                                           error
+
+	costs  []store.Cost
+	months []store.CostMonth
 
 	nodes                         []store.DataPlane
 	activities, findings, budgets []store.Report
@@ -319,6 +323,17 @@ func (f fakeStore) Findings(context.Context) ([]store.Report, error) {
 
 func (f fakeStore) TokenBudgets(context.Context) ([]store.Report, error) {
 	return f.budgets, f.budgetsError
+}
+
+func (f fakeStore) Costs(_ context.Context, month, workspace string) ([]store.Cost, error) {
+	if month != f.months[0].Month {
+		return []store.Cost{}, f.costsError
+	}
+	return slices.DeleteFunc(slices.Clone(f.costs), func(c store.Cost) bool { return workspace != "" && c.Workspace != workspace }), f.costsError
+}
+
+func (f fakeStore) CostMonths(context.Context) ([]store.CostMonth, error) {
+	return f.months, f.monthsError
 }
 
 func (f fakeStore) Clusters(context.Context) ([]store.Cluster, error) {

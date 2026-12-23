@@ -6,6 +6,7 @@ local budgets = require "soaig.budgets"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
 local dns = require "soaig.dns"
@@ -31,7 +32,7 @@ local _M = {}
 
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt",
-  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
+  "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "pricing", "prometheus", "rate-limiting", "request-size-limiting",
   "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
@@ -73,6 +74,7 @@ function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   body.init(os.getenv("SOAIG_MAX_BODY_SIZE") or "10m", os.getenv("SOAIG_BODY_SIZE_CEILING") or "100m")
   dns.init()
+  costs.init()
   counters.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
@@ -87,6 +89,7 @@ function _M.init_worker()
   metrics.init_worker()
   activity.init_worker()
   budgets.init_worker()
+  costs.init_worker()
   findings.init_worker()
   saturation.init_worker()
   counters.init_worker()
@@ -94,6 +97,12 @@ function _M.init_worker()
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))
   countries.init_worker(os.getenv("SOAIG_GEOIP_DATABASE"))
+end
+
+--- The agent, which only runs with a control plane, finds the last costs beside the snapshot.
+function _M.exit_worker()
+  local has_agent = os.getenv("SOAIG_CONTROL_PLANE") ~= nil
+  costs.exit_worker(has_agent and config.folder() or nil)
 end
 
 --- Configuration of a step for this request: the one of its consumer, if any.

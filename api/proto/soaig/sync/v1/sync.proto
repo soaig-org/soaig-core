@@ -11,6 +11,9 @@ option go_package = "github.com/soaig-org/soaig-core/internal/syncpb;syncpb";
 // client certificate, never a field of a message.
 service ConfigSync {
   rpc Connect(stream AgentMessage) returns (stream ControlMessage);
+  // Apart from the stream, because the gateway must know that its counts are saved
+  // before it forgets them.
+  rpc ReportCosts(Costs) returns (CostsSaved);
 }
 
 message AgentMessage {
@@ -62,3 +65,19 @@ message Report {
   // Status document of the gateway, as served on its /status endpoint.
   bytes status = 3;
 }
+
+// Calls that have a price, counted since the gateway started. These are totals: the
+// next message repairs one that was lost.
+message Costs {
+  // The same as in Hello.
+  string cluster = 1;
+  string instance_id = 2;
+  // Drawn at random when nginx starts: its counts start again from zero.
+  string run = 3;
+  // Grows with the counts. The control plane ignores a message that comes late.
+  uint64 sequence = 4;
+  // JSON list, written by dataplane/soaig/costs.lua.
+  bytes items = 5;
+}
+
+message CostsSaved {}

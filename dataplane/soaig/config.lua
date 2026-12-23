@@ -28,6 +28,11 @@ local function path()
   return os.getenv("SOAIG_SNAPSHOT") or "/var/lib/soaig/snapshot.json"
 end
 
+--- Where the gateway keeps its files.
+function _M.folder()
+  return path():match("^(.*)/") or "."
+end
+
 --- Reads and compiles the snapshot file without activating it.
 function _M.read()
   local content, err = file.read(path())

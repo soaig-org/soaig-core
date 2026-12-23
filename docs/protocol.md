@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md) and [0023](adr/0023-revoked-certificates.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md) and [0032](adr/0032-costs.md).
 
 ## Who talks to whom
 
@@ -65,6 +65,24 @@ From the control plane:
 Versions increase, but they are compared for equality only: after the restoration of a backup, a gateway goes back to the version of the database. An agent therefore accepts an older snapshot, if it is signed.
 
 A gateway that is slow does not receive the versions in between, only the latest.
+
+## Costs
+
+The calls that the plugin `pricing` counts take another way, `ReportCosts`: a request with an answer, on the same connection. The control plane adds them to a history, so the agent must know what was saved. A gateway without this plugin never sends one.
+
+| Field | Content |
+| --- | --- |
+| `cluster`, `instance_id` | The same as in `Hello`, with the same checks |
+| `run` | Random name of one start of the gateway |
+| `sequence` | Grows with each new count of this run |
+| `items` | JSON list: calls since the start of the gateway, by month, consumer, route and price |
+
+- The agent asks nginx for new counts every 10 seconds, with `GET /costs`. The answer is empty when the control plane has them all.
+- The items are totals, not differences. The control plane remembers the last ones of each run and adds the difference. A report that is lost, sent twice or late changes nothing.
+- When nginx stops, it writes its last totals in `costs-<run>.json`, beside the snapshot, and waits for 3 seconds at most. The agent looks for this file four times a second, sends it and removes it. If the control plane is away, the file waits for the next start of the gateway: keep its folder on a volume.
+- A gateway that is killed loses the calls that it had not reported.
+- The control plane leaves out the months before the last one, and what a cluster says of a workspace that it does not serve.
+- An older control plane answers `UNIMPLEMENTED`. The agent tries again, so an update within the month loses nothing.
 
 ## When something fails
 

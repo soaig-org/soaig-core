@@ -1,0 +1,10 @@
+name: pricing
+version: 0.1.0
+author: Soaig
+summary: Gives a price to each call, for a cost by month, consumer and service.
+category: traffic
+priority: 5
+phases: [log]
+scopes: [global, service, route, consumer]
+protocols: [http, grpc]
+soaig: ">=0.5.0 <1.0.0"
