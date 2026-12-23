@@ -141,11 +141,16 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 		if pods != nil {
 			tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
 		}
-		creds = credentials.NewTLS(tlsConfig)
+		creds = syncserver.Credentials(tlsConfig)
 	}
 	f.publish(1)
+	revocations, err := pki.LoadRevocations(filepath.Join(dir, "control-plane"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := syncserver.New(syncserver.Options{
-		Store: f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store: f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"},
+		Revocations: revocations, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -153,6 +158,7 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	}
 	server.SetRetryListen(time.Millisecond)
 	server.SetRefreshPeriod(10 * time.Millisecond)
+	server.SetCheckPeriod(10 * time.Millisecond)
 	rpc := grpc.NewServer(grpc.Creds(creds))
 	syncpb.RegisterConfigSyncServer(rpc, server)
 	go server.Run(t.Context())

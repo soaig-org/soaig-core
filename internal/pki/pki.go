@@ -25,6 +25,8 @@ const (
 // AuthorityDir holds the keys that issue everything else. Keep it offline.
 const AuthorityDir = "authority"
 
+const controlPlaneDir = "control-plane"
+
 // Generate writes one folder for the control plane, reachable under hosts, and
 // one for each data plane. The first run creates the authority; later runs reuse
 // it, to add a node or renew certificates. It is meant for development and small
@@ -50,7 +52,10 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 			return err
 		}
 		files := map[string][]byte{CAFile: ca.pem, CertFile: cert, KeyFile: key, SigningFile: ca.signing}
-		if err := writeAll(filepath.Join(dir, "control-plane"), files); err != nil {
+		if ca.revoked != nil {
+			files[RevokedFile] = ca.revoked
+		}
+		if err := writeAll(filepath.Join(dir, controlPlaneDir), files); err != nil {
 			return err
 		}
 	}
@@ -91,6 +96,9 @@ func IsCluster(certificate *x509.Certificate) bool {
 func (a *authority) issueClient(dir string, subject pkix.Name, now time.Time) error {
 	cert, key, err := a.issue(subject, x509.ExtKeyUsageClientAuth, nil, now)
 	if err != nil {
+		return err
+	}
+	if err := a.remember(cert); err != nil {
 		return err
 	}
 	return writeAll(dir, map[string][]byte{CAFile: a.pem, CertFile: cert, KeyFile: key, VerifyingFile: a.verifying})
