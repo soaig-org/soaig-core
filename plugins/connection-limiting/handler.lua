@@ -53,6 +53,8 @@ function _M.access(conf)
   end
   if current + soaig.counters.get(key .. (period - 1)) > conf.connections then
     leave(counter)
+    -- For the plugin ban.
+    soaig.findings.note({ finding = "over_limit", refused = true })
     soaig.metrics.inc(REFUSED, soaig.metrics.labels({ { "workspace", soaig.route.get().workspace } }))
     return soaig.response.error(429, "too_many_connections", "This address has too many requests in progress.",
       { ["Retry-After"] = 1 })

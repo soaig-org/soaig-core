@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -76,4 +77,27 @@ func TestBan(t *testing.T) {
 	if got := outcome("/private"); got != "unauthorized" {
 		t.Errorf("got %q", got)
 	}
+}
+
+func TestBanOverTheLimit(t *testing.T) {
+	host := workspace(t, plain+`
+plugins:
+  - {name: speed, plugin: rate-limiting, config: {by: ip, limits: [{window: day, limit: 1}]}}
+  - {name: ban, plugin: ban, config: {refusals: 10, private_addresses: true}}
+`)
+	codes := map[int]int{}
+	for range 15 {
+		response, _ := send(t, host, "GET", "/", "", nil)
+		codes[response.StatusCode]++
+	}
+	if codes[200] != 1 || codes[429] != 10 || codes[403] != 4 {
+		t.Errorf("got %v, want 1 answer, 10 refusals, then a ban", codes)
+	}
+	eventually(t, "0 attacks, 10 refusals", func() string {
+		for _, item := range manage(t, "GET", "/v1/bans?workspace=testbanoverthelimit", "", http.StatusOK)["items"].([]any) {
+			ban := item.(map[string]any)
+			return fmt.Sprintf("%v attacks, %v refusals", ban["attacks"], ban["refusals"])
+		}
+		return ""
+	})
 }

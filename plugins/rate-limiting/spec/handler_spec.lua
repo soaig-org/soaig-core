@@ -1,4 +1,6 @@
+local findings = require "soaig.findings"
 local plugin = require "plugins.rate-limiting.handler"
+local soaig = require "soaig"
 
 describe("rate-limiting", function()
   local time
@@ -89,6 +91,18 @@ describe("rate-limiting", function()
     assert.is_nil(second_status(prepare(one, by_header), { headers = { ["X-Tenant"] = "a" } }, { headers = { ["X-Tenant"] = "b" } }))
     assert.is_nil(call(prepare(one, by_header)).exited)
     assert.equal(429, call(prepare(one, by_header)).exited)
+  end)
+
+  it("tells the other plugins when an address is over its limit, and only an address", function()
+    local app = { id = "c1", name = "app" }
+    for by, expected in pairs({ ip = 1, consumer = 0, route = 0 }) do
+      local conf = prepare({ { window = "day", limit = 1 } }, { id = by, by = by })
+      call(conf, { consumer = app })
+      assert.same({}, soaig.findings.list())
+      assert.equal(429, call(conf, { consumer = app }).exited)
+      assert.equal(expected, #soaig.findings.list())
+    end
+    assert.same({}, findings.report({ routes = { { id = "r1" } } }).counts)
   end)
 
   it("can hide its headers", function()

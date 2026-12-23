@@ -26,6 +26,7 @@ type ban struct {
 	bannedClient
 	Route      string   `json:"route"`
 	Attacks    int      `json:"attacks"`
+	Refusals   int      `json:"refusals,omitempty"`
 	AbuseScore *int     `json:"abuse_score,omitempty"`
 	Bans       int      `json:"bans"`
 	BannedAt   unixTime `json:"banned_at"`

@@ -12,8 +12,14 @@
       "maximum": 10000,
       "default": 10
     },
+    "refusals": {
+      "description": "Also bans an address after this number of requests over a limit of the plugins rate-limiting or connection-limiting. Only the limits by address count, not the ones of a consumer, a header or a route. Without a number, nobody is banned for it. Many people may share one address: start high, such as 1000.",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 1000000
+    },
     "period": {
-      "description": "Seconds during which the attacks are counted.",
+      "description": "Seconds during which the attacks and the requests over a limit are counted.",
       "type": "integer",
       "minimum": 10,
       "maximum": 86400,
@@ -50,7 +56,7 @@
       "default": false
     },
     "abuseipdb": {
-      "description": "Asks AbuseIPDB, a public list of the addresses that attack, before a ban. When it does not answer, nobody is banned. The attacks are still refused.",
+      "description": "Asks AbuseIPDB, a public list of the addresses that attack, before a ban. When it does not answer, nobody is banned. The requests are still refused one by one.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -70,7 +76,7 @@
           "default": 80
         },
         "report": {
-          "description": "Reports the address to AbuseIPDB, where everybody can read it, with the number of attacks and their kinds. Nothing of the request nor of your service is sent.",
+          "description": "Reports the address to AbuseIPDB, where everybody can read it, with the number of attacks and their kinds. An address that only passes its limits is never reported. Nothing of the request nor of your service is sent.",
           "type": "boolean",
           "default": true
         }

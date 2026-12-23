@@ -528,6 +528,14 @@ function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
 end
 
+--- Tells the other plugins what this one found in the request, without showing it. `found`
+-- has the fields of soaig.findings.record.
+function soaig.findings.note(found)
+  local ctx = context()
+  ctx.findings = ctx.findings or {}
+  ctx.findings[#ctx.findings + 1] = found
+end
+
 --- Shows something suspicious in the page Security of the portal, in the access phase.
 -- `conf` is the configuration that the plugin received. `found` holds:
 --   finding   short name, such as "attack"
@@ -536,9 +544,8 @@ end
 --   rules     what matched, as a list of { id or name, message, fields }. A finding
 --             without rules is only counted. Never put there a value sent by the client.
 function soaig.findings.record(conf, found)
+  soaig.findings.note(found)
   local ctx = context()
-  ctx.findings = ctx.findings or {}
-  ctx.findings[#ctx.findings + 1] = found
   local consumer = ctx.consumer
   findings.record({
     route = ctx.route.id,
@@ -557,8 +564,8 @@ function soaig.findings.record(conf, found)
   })
 end
 
---- What the plugins found suspicious in this request, as they gave it to
--- soaig.findings.record.
+--- What the plugins found in this request, as they gave it to soaig.findings.record or
+-- soaig.findings.note.
 function soaig.findings.list()
   return context().findings or {}
 end

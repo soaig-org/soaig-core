@@ -25,6 +25,10 @@ Above the limit, the client gets a 429 with the code `too_many_connections`, bef
 - **Behind a load balancer, set `SOAIG_TRUSTED_PROXIES`.** Without it, every client has the address of the load balancer. A private address, such as `10.0.0.7`, has no limit unless you set `private_addresses`, but the public address of a proxy would.
 - Many people may share one address, such as those of a company or of a mobile network. Start with a high limit, or put the ones that you know in `never`.
 
+## Ban the addresses that insist
+
+With its option `refusals`, the plugin [`ban`](../ban) refuses for a while an address that passes this limit again and again.
+
 ## Metrics
 
 `soaig_connections_refused_total` counts the refused requests by `workspace`.

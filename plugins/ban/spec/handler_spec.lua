@@ -45,6 +45,10 @@ describe("ban", function()
 
   --- Stands in for the plugin waf.
   local function inspect()
+    if attack == "over_limit" then
+      soaig.findings.note({ finding = "over_limit", refused = true })
+      return soaig.response.error(429, "rate_limited", "")
+    end
     local rules = { { id = 942100, message = "SQL", fields = { "ARGS:a" } }, { name = "internal", fields = {} } }
     soaig.findings.record({ _id = "p2" }, attack == "unreadable" and { finding = "unreadable", refused = true }
       or { finding = "attack", refused = attack ~= "detected", rules = rules })
@@ -168,6 +172,32 @@ describe("ban", function()
     end
   end)
 
+  it("bans an address that passes its limits again and again, when asked to", function()
+    attack = "over_limit"
+    local conf = settings({ attacks = 1 })
+    for _ = 1, 20 do
+      assert.equal("rate_limited", send(conf))
+    end
+    conf = settings({ attacks = 1, refusals = 10 })
+    for _ = 1, 10 do
+      assert.equal("rate_limited", send(conf))
+    end
+    assert.equal("address_banned", send(conf))
+    local found = require("soaig.bans").report({ lifted_bans = {} })[1]
+    assert.same({ 0, 10 }, { found.attacks, found.refusals })
+  end)
+
+  it("counts the attacks and the requests over a limit apart", function()
+    local conf = settings({ attacks = 2, refusals = 10 })
+    send(conf)
+    attack = "over_limit"
+    for _ = 1, 9 do
+      send(conf)
+    end
+    assert.equal("rate_limited", send(conf))
+    assert.equal("address_banned", send(conf))
+  end)
+
   it("counts nothing when memory is full", function()
     local add = stub(soaig.counters, "add", function() return nil, "no memory" end)
     local conf = settings({ attacks = 1 })
@@ -231,6 +261,22 @@ describe("ban", function()
       attack_twice(conf)
       assert.same({ 2, "report" }, { #calls, calls[2].operation })
       assert.equal("address_banned", send(conf))
+    end)
+
+    it("never reports an address that only passes its limits", function()
+      attack = "over_limit"
+      local function flood(options)
+        local conf = settings({ refusals = 10, abuseipdb = options })
+        for _ = 1, 10 do
+          send(conf)
+        end
+        return send(conf)
+      end
+      assert.equal("address_banned", flood({ secret = "abuse", score = 80, report = true }))
+      assert.same({ 1, "check" }, { #calls, calls[1].operation })
+      ngx.shared.soaig_bans:flush_all()
+      assert.equal("address_banned", flood({ secret = "abuse", score = 0, report = true }))
+      assert.equal(1, #calls)
     end)
 
     it("bans nobody without an answer, and leaves AbuseIPDB alone for a while", function()
