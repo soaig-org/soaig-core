@@ -22,6 +22,23 @@ func (s *Store) List(ctx context.Context, workspace string, kind config.Kind, af
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[config.Entity])
 }
 
+// Provided returns what the plugins of a workspace bring, see config.Catalog.Provided.
+func (s *Store) Provided(ctx context.Context, workspace string) ([]config.Entity, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+entityColumns+" FROM entities WHERE workspace = $1 AND kind IN ($2, $3)",
+		workspace, config.KindService, config.KindPlugin)
+	if err != nil {
+		return nil, err
+	}
+	entities, err := pgx.CollectRows(rows, pgx.RowToStructByPos[config.Entity])
+	return s.catalog.Provided(entities), err
+}
+
+// withProvided adds what the plugins bring: their routes follow the hosts of the
+// workspace, as the others do.
+func (s *Store) withProvided(entities []config.Entity) []config.Entity {
+	return slices.Concat(entities, s.catalog.Provided(entities))
+}
+
 // Get returns an entity by name or identifier.
 func (s *Store) Get(ctx context.Context, workspace string, kind config.Kind, ref string) (config.Entity, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+entityColumns+` FROM entities

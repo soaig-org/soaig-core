@@ -293,3 +293,78 @@ func TestFallbacks(t *testing.T) {
 		`soaig_http_fallbacks_total{workspace="testfallbacks",service="slow",route="chain",status="504"} 2`,
 		`soaig_llm_tokens_total{workspace="testfallbacks",service="works",route="chain",model="small-2",type="output"} 20`)
 }
+
+// A plugin that has its own paths needs no route, and no service for the providers
+// that it knows. Here, services of the workspace stand for them.
+func TestProvidersWithoutRoute(t *testing.T) {
+	providerKey := secret(t, "testproviderswithoutroute", "mistral")
+	host := workspace(t, `
+services:
+  - {name: openai, host: echo, port: 8080, path: /status/503}
+  - {name: mistral, host: echo, port: 8080, path: /llm/v1}
+  - {name: claude, host: echo, port: 8080, path: /llm/v1}
+consumers: [{name: ann}]
+plugins:
+  - name: llm
+    plugin: llm-proxy
+    paths: [/llm]
+    hosts: [HOST]
+    config:
+      providers:
+        - {provider: claude, models: {large: claude-1}}
+        - {provider: openai, secret: mistral, models: {fast: gpt-1}}
+        - {provider: anthropic, models: {fast: no-key}}
+        - {provider: mistral, models: {fast: small-1}}
+  - {name: budget, plugin: token-budget, route: llm, config: {budgets: [{window: day, tokens: 100000}], expected_output: 0}}
+`)
+	if response, body := send(t, host, "POST", "/llm/chat/completions", `{"model":"fast"}`, nil); response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the path is open: got %d %s", response.StatusCode, body)
+	}
+	created := manage(t, "POST", "/v1/workspaces/testproviderswithoutroute/keys", `{"name":"ann","consumer":"ann"}`, 201)
+	settle(t)
+	ask := func(method, path, body string) (*http.Response, string) {
+		return send(t, host, method, path, body, map[string]string{"Authorization": "Bearer " + created["key"].(string)})
+	}
+
+	// The gateway reads its secrets again every 10 seconds. Until then, no provider has a key.
+	response, body := ask("POST", "/llm/v1/chat/completions", `{"model":"fast"}`)
+	for deadline := time.Now().Add(20 * time.Second); response.StatusCode == http.StatusServiceUnavailable && time.Now().Before(deadline); {
+		time.Sleep(250 * time.Millisecond)
+		response, body = ask("POST", "/llm/v1/chat/completions", `{"model":"fast"}`)
+	}
+	if headers, sent := received(t, body); headers["Authorization"] != "Bearer "+providerKey || sent != `{"model":"small-1"}` {
+		t.Errorf("the provider received %v %s", headers, sent)
+	}
+
+	// The model chooses the provider, and the address the format.
+	response, body = ask("POST", "/llm/v1/messages", `{"model":"large"}`)
+	if _, sent := received(t, body); response.StatusCode != http.StatusOK || sent != `{"model":"claude-1"}` {
+		t.Errorf("got %d %s", response.StatusCode, body)
+	}
+	for request, want := range map[string]string{
+		"POST /llm/chat/completions": "model_not_allowed",
+		"GET /llm/models":            `"id":"fast"`,
+		"GET /llm/token-budget":      `"used":220`,
+		"GET /llm/files":             "unknown_endpoint",
+	} {
+		method, path, _ := strings.Cut(request, " ")
+		if _, body := ask(method, path, `{"model":"none"}`); !strings.Contains(body, want) {
+			t.Errorf("%s: got %s", request, body)
+		}
+	}
+
+	// The control plane learns which key is missing.
+	const missing = `"name":"anthropic","workspace":"testproviderswithoutroute"`
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(500 * time.Millisecond) {
+		answer, err := json.Marshal(manage(t, "GET", "/v1/activity", "", 200)["missing_secrets"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(answer), missing) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("got %s", answer)
+		}
+	}
+}

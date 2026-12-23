@@ -5,5 +5,18 @@ summary: Calls an LLM provider with the key of the gateway and counts the tokens
 category: AI
 priority: 780
 phases: [access, header_filter, body_filter]
-scopes: [service, route, consumer]
+scopes: [paths, service, route, consumer]
+# The same names are in providers.lua. Each path leads to every format that the
+# provider speaks. A model may think for minutes before its first byte.
+services:
+  openai: { protocol: https, host: api.openai.com, path: /v1, read_timeout: 600000 }
+  anthropic: { protocol: https, host: api.anthropic.com, path: /v1, read_timeout: 600000 }
+  mistral: { protocol: https, host: api.mistral.ai, path: /v1, read_timeout: 600000 }
+  gemini: { protocol: https, host: generativelanguage.googleapis.com, path: /v1beta/openai, read_timeout: 600000 }
+  # The computer that runs Docker. For another address, create a service named ollama.
+  ollama: { protocol: http, host: host.docker.internal, port: 11434, path: /v1, read_timeout: 600000 }
+guard:
+  plugin: key-auth
+  config: { header_names: [Authorization, X-API-Key] } # where the SDKs put their key
+  unless: [jwt]
 soaig: ">=0.5.0 <1.0.0"

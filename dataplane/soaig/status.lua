@@ -9,6 +9,7 @@ local health = require "soaig.health"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local saturation = require "soaig.saturation"
+local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 
 local _M = {}
@@ -105,6 +106,7 @@ function _M.report()
   -- There, a control plane that does not know them yet keeps them private too.
   status.activity.findings = findings.report(snapshot)
   status.activity.budgets = budgets.report(snapshot)
+  status.activity.missing_secrets = secrets.missing(snapshot)
   status.activity.bans = bans.report(snapshot)
   return reply(200, status)
 end

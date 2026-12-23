@@ -6,6 +6,19 @@ local soaig = require "soaig"
 describe("soaig SDK", function()
   after_each(helpers.reset)
 
+  it("sends the request to another path or another service", function()
+    local services = { second = { name = "second" }, off = { name = "off", disabled = true }, calls = { name = "calls", grpc = true } }
+    local ctx = helpers.context({ path = "/llm/v1/chat", prefix_length = 4, strip_path = true, services = services }).ctx.soaig
+    soaig.request.set_path("/chat")
+    assert.equal("/llm/chat", ctx.path)
+    for _, name in ipairs({ "none", "off", "calls" }) do
+      assert.is_false(soaig.request.set_service(name))
+    end
+    assert.equal("orders", ctx.service.name)
+    assert.is_true(soaig.request.set_service("second"))
+    assert.equal("second", ctx.service.name)
+  end)
+
   it("gives each plugin its own state", function()
     helpers.context()
     soaig.state("a").x = 1

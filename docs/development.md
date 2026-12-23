@@ -33,7 +33,7 @@ The plugin `ban` counts these attacks by address. [`bans.lua`](../dataplane/soai
 
 1. [`controlplane/adminapi`](../controlplane/adminapi) receives it, and checks in [`access.go`](../controlplane/adminapi/access.go) that the caller may do it. The contract is [`api/openapi.yaml`](../api/openapi.yaml).
 2. [`controlplane/store`](../controlplane/store) opens a transaction, applies the change and records its author in the audit log.
-3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction. So does a route on a host that its workspace may not serve, see [`hosts.go`](../internal/config/hosts.go).
+3. [`internal/config`](../internal/config) checks the result and compiles it into a snapshot. An error cancels the transaction. So does a route on a host that its workspace may not serve, see [`hosts.go`](../internal/config/hosts.go). [`provided.go`](../internal/config/provided.go) adds the services and the routes that the plugins bring.
 4. [`controlplane/syncserver`](../controlplane/syncserver) sends the signed snapshot to every gateway.
 5. [`agent/app`](../agent/app) checks the signature, writes the file and asks the gateway to load it.
 6. [`config.lua`](../dataplane/soaig/config.lua) and [`snapshot.lua`](../dataplane/soaig/snapshot.lua) turn the file into tables, then swap them in every worker.
@@ -98,6 +98,8 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 | Counters or answers in common between gateways | `shared` |
 
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted.
+
+**Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 
 **Change an official plugin.** Each one has its own version, in `plugin.yaml` and in `handler.lua`, that the portal shows. When a plugin changes for the first time since the last version of Soaig, raise its number: the second for a feature, the third for the rest. A new plugin starts at 0.1.0.
 

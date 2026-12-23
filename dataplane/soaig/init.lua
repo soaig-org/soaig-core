@@ -188,6 +188,25 @@ function soaig.request.rewrite(request)
   return true
 end
 
+--- Changes the path of the service that the request goes to, already encoded. The
+-- route stays the same.
+function soaig.request.set_path(path)
+  local ctx = context()
+  ctx.path = client_path(ctx, path)
+end
+
+--- Sends the request to another service of the workspace than the one of the route, in
+-- the access phase. Returns false when it does not exist, is turned off or speaks gRPC.
+function soaig.request.set_service(name)
+  local ctx = context()
+  local service = ctx.snapshot.service_names[ctx.route.workspace][name]
+  if not service or service.disabled or service.grpc then
+    return false
+  end
+  ctx.service = service
+  return true
+end
+
 --- Size of the request body, in bytes. A body sent without its length is read
 -- first, up to SOAIG_BODY_SIZE_CEILING. Returns nil when it cannot be known, as for
 -- a gRPC call: it is a stream, which goes on after the access phase.

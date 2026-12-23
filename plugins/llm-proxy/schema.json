@@ -4,24 +4,61 @@
   "title": "llm-proxy",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format"],
+  "required": ["providers", "format"],
   "properties": {
+    "providers": {
+      "x-soaig-scopes": ["paths"],
+      "description": "Providers to call, in order. While one is down, slow or overloaded, or refuses the key of the gateway, the next one that has the model answers.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider"],
+        "properties": {
+          "provider": {
+            "description": "`openai`, `anthropic`, `mistral`, `gemini` or `ollama`, whose address Soaig knows, or a service of the workspace for a server of your own.",
+            "type": "string",
+            "minLength": 1,
+            "x-soaig-entity": "service"
+          },
+          "secret": {
+            "description": "Name of the file that holds the key of the provider, in the folder of the workspace in SOAIG_SECRETS_DIR. Without it, the name of the provider. Ollama and your own services then have no key.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+          },
+          "models": {
+            "description": "Models that clients may ask this provider for: the name that they give, then the one that the provider knows. Every model without it. Required with several providers, to know which one has which model.",
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "if": { "minItems": 2 },
+      "then": { "items": { "required": ["models"] } }
+    },
     "format": {
+      "x-soaig-scopes": ["service", "route", "consumer"],
       "description": "Format of the provider: `anthropic` for the Messages API, `openai` for OpenAI and every service compatible with it.",
       "enum": ["openai", "anthropic"]
     },
     "secret": {
+      "x-soaig-scopes": ["service", "route", "consumer"],
       "description": "Name of the file that holds the key of the provider, in the folder of the workspace in SOAIG_SECRETS_DIR. Leave it out for a service without key.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
     },
     "aliases": {
+      "x-soaig-scopes": ["service", "route", "consumer"],
       "description": "Names that clients may use in place of the name of a model, such as `fast`.",
       "type": "object",
       "additionalProperties": { "type": "string", "minLength": 1 },
       "default": {}
     },
     "models": {
+      "x-soaig-scopes": ["service", "route", "consumer"],
       "description": "Models that clients may call, by the name that the provider knows. Every model without it.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
@@ -29,11 +66,13 @@
       "default": []
     },
     "stream_usage": {
+      "x-soaig-scopes": ["service", "route", "consumer"],
       "description": "Ask for the consumption of the Chat Completions streams with `stream_options`. Turn it off for a service that refuses this field.",
       "type": "boolean",
       "default": true
     },
     "fallbacks": {
+      "x-soaig-scopes": ["service", "route", "consumer"],
       "description": "Other providers of the same format, tried in order while the one before is down, slow or overloaded, or refuses the key of the gateway.",
       "type": "array",
       "maxItems": 4,

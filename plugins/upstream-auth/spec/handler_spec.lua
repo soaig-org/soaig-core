@@ -81,6 +81,10 @@ describe("upstream-auth", function()
     end)
   end)
 
+  it("tells which secret it needs", function()
+    assert.same({ "crm" }, plugin.secrets(prepare()))
+  end)
+
   it("presents a name and a password", function()
     local request = call(prepare({ username = "bot@example.com" }))
     assert.equal("Basic " .. ngx.encode_base64("bot@example.com:s3cret"), request.request_headers.Authorization)
