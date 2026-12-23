@@ -46,7 +46,7 @@
         "type": "string",
         "pattern": "^/([A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-F]{2})*$"
       },
-      "description": "Path prefixes where the plugin answers by itself, such as /llm. Soaig then creates what it needs: a route with the name of this plugin, and its services. Only for the plugins that offer it, and without service, route or consumer."
+      "description": "Path prefixes where the plugin answers by itself, such as /llm. Soaig then creates the route, with the name of this plugin, and the services."
     },
     "hosts": {
       "type": "array",
