@@ -151,6 +151,8 @@ test_stack() {
   . tests/proxies.sh
   # shellcheck source=tests/costs.sh
   . tests/costs.sh
+  # shellcheck source=tests/tls.sh
+  . tests/tls.sh
   # shellcheck source=tests/resilience.sh
   . tests/resilience.sh
   # shellcheck source=tests/clusters.sh

@@ -43,6 +43,8 @@ http {
     lua_max_running_timers 4096;
     lua_max_pending_timers 4096;
     lua_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    # Calls of the plugins. The default of OpenResty also accepts TLS 1.0 and 1.1.
+    lua_ssl_protocols TLSv1.2 TLSv1.3;
 
     client_body_temp_path /tmp/soaig/body;
     proxy_temp_path /tmp/soaig/proxy;

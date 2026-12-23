@@ -52,17 +52,59 @@ setting() {
 } > "$run/settings.sed"
 sed -f "$run/settings.sed" "$root/dataplane/nginx/nginx.conf.template" > "$run/nginx.conf"
 
+# usable <version> <name>: OpenSSL has this cipher for this version of TLS, and it gives
+# forward secrecy. Old versions, and words such as ALL, are never usable.
+usable() {
+  known=$(/usr/local/openresty/openssl3/bin/openssl ciphers -s "-tls$1" 'ECDHE+HIGH:!aNULL:!PSK')
+  case ":$known:" in
+    *":$2:"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The versions and the ciphers that the clients may use. The default ones are those of
+# the "intermediate" configuration of https://docs.tlsref.org, which Mozilla started.
+tls_policy() {
+  case ${SOAIG_TLS_MIN_VERSION:-1.2} in
+    1.2) versions="TLSv1.2 TLSv1.3" ;;
+    1.3) versions="TLSv1.3" ;;
+    *) die "SOAIG_TLS_MIN_VERSION must be 1.2 or 1.3" ;;
+  esac
+  ciphers=
+  suites=
+  for cipher in $(echo "${SOAIG_TLS_CIPHERS:-$default_ciphers}" | tr ',:' '  '); do
+    if usable 1_3 "$cipher"; then
+      suites="$suites:$cipher"
+    elif usable 1_2 "$cipher"; then
+      ciphers="$ciphers:$cipher"
+    else
+      die "SOAIG_TLS_CIPHERS: $cipher is unknown or too weak"
+    fi
+  done
+  [ -n "$suites" ] || die "SOAIG_TLS_CIPHERS needs a cipher of TLS 1.3, such as TLS_AES_256_GCM_SHA384"
+  [ -n "$ciphers" ] || [ "$versions" = TLSv1.3 ] \
+    || die "SOAIG_TLS_CIPHERS has no cipher of TLS 1.2: add one, or set SOAIG_TLS_MIN_VERSION to 1.3"
+  echo "ssl_protocols $versions;"
+  echo "ssl_conf_command Ciphersuites ${suites#:};"
+  [ -z "$ciphers" ] || echo "ssl_ciphers ${ciphers#:};"
+}
+
+default_ciphers=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256
+default_ciphers=$default_ciphers,ECDHE-ECDSA-AES128-GCM-SHA256,ECDHE-RSA-AES128-GCM-SHA256
+default_ciphers=$default_ciphers,ECDHE-ECDSA-AES256-GCM-SHA384,ECDHE-RSA-AES256-GCM-SHA384
+default_ciphers=$default_ciphers,ECDHE-ECDSA-CHACHA20-POLY1305,ECDHE-RSA-CHACHA20-POLY1305
+
 # HTTPS, when a certificate is given. SOAIG_CERTIFICATES_DIR adds others, by host.
 : > "$run/tls.conf"
 if [ -n "${SOAIG_TLS_CERTIFICATE:-}" ]; then
   [ -r "$SOAIG_TLS_CERTIFICATE" ] || die "cannot read SOAIG_TLS_CERTIFICATE"
   [ -r "${SOAIG_TLS_KEY:-}" ] || die "cannot read SOAIG_TLS_KEY"
   setting x "$SOAIG_TLS_CERTIFICATE$SOAIG_TLS_KEY${SOAIG_HTTPS_PORT:-8443}" > /dev/null
-  cat > "$run/tls.conf" <<EOF
+  tls_policy > "$run/tls.conf"
+  cat >> "$run/tls.conf" <<EOF
 listen ${SOAIG_HTTPS_PORT:-8443} ssl reuseport backlog=16384;
 ssl_certificate $SOAIG_TLS_CERTIFICATE;
 ssl_certificate_key $SOAIG_TLS_KEY;
-ssl_protocols TLSv1.2 TLSv1.3;
 ssl_session_cache shared:soaig_tls:10m;
 ssl_session_timeout 1d;
 ssl_session_tickets off;

@@ -272,6 +272,8 @@ Gateway:
 | `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>` |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
+| `SOAIG_TLS_MIN_VERSION` | `1.2` | Oldest version of TLS that clients may use: `1.2` or `1.3`. TLS 1.0 and 1.1 are always refused |
+| `SOAIG_TLS_CIPHERS` | the ["intermediate"](https://docs.tlsref.org/server-side-tls.html) ones | Only ciphers that clients may use, with their OpenSSL names, such as `TLS_AES_256_GCM_SHA384,ECDHE-RSA-AES256-GCM-SHA384`. At least one for each version of TLS that is allowed. The gateway does not start with an unknown or weak one |
 | `SOAIG_SECRETS_DIR` | | Keys that plugins present to other services: `<workspace>/<name>`. Changes are applied within 10 seconds |
 | `SOAIG_GEOIP_DATABASE` | the one of the image | Countries of the addresses, for the plugin [`geoip`](plugins/geoip): a file in the MaxMind DB format. Changes are applied within a minute |
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. They must replace the `X-Forwarded-Proto` of the client |
