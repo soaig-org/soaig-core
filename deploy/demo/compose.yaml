@@ -1,0 +1,50 @@
+# The demonstration on a server, behind a proxy that gets its certificate by itself:
+#   DEMO_DOMAIN=demo.example.com docker compose -f deploy/demo/compose.yaml up --detach
+name: soaig-demo
+
+services:
+  demo:
+    image: soaig-demo
+    build:
+      context: ../..
+      dockerfile: docker/demo.Dockerfile
+      args:
+        GATEWAY_IMAGE: "${SOAIG_GATEWAY_IMAGE:-ltoinel/soaig-gateway:latest}"
+        CONTROL_PLANE_IMAGE: "${SOAIG_CONTROL_PLANE_IMAGE:-ltoinel/soaig-control-plane:latest}"
+    environment:
+      # Starts again as new every day.
+      DEMO_LIFETIME: 1d
+      DEMO_TRUSTED_PROXIES: 172.31.250.0/24
+    networks: [inside]
+    read_only: true
+    tmpfs: ["/tmp:size=512m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    cpus: 1
+    pids_limit: 200
+    restart: always
+    logging: &logging { driver: json-file, options: { max-size: 10m, max-file: "2" } }
+
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: [caddy, reverse-proxy, --from, "${DEMO_DOMAIN:?the name of this server}", --to, "demo:8080"]
+    networks: [inside, outside]
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: always
+    logging: *logging
+
+networks:
+  # Without a way out: the demonstration cannot call anyone.
+  inside:
+    internal: true
+    ipam: { config: [{ subnet: 172.31.250.0/24 }] }
+  outside:
+
+volumes:
+  certificates:

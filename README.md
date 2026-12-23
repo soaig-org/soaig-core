@@ -35,6 +35,8 @@ This starts a gateway, the control plane, PostgreSQL, Valkey and a test API, wit
 
 `./start.sh --standalone` starts the gateway alone, on the same file and without database. `./start.sh help` lists the other commands.
 
+`./start.sh --demo` starts a demonstration with invented traffic, that visitors can only read. [`deploy/demo`](deploy/demo) tells how to put it online.
+
 ## Run a release
 
 The images are on Docker Hub, for amd64 and arm64: [`ltoinel/soaig-gateway`](https://hub.docker.com/r/ltoinel/soaig-gateway) and [`ltoinel/soaig-control-plane`](https://hub.docker.com/r/ltoinel/soaig-control-plane). A gateway needs nothing else than a file. This one publishes httpbin.org on `/httpbin`:

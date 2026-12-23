@@ -65,6 +65,7 @@ A commit is checked for secrets, format and message, a push for everything that 
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
 | `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
+| `./start.sh test demo` | What a visitor can do with the [public demonstration](../deploy/demo) | Docker |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 
 A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.

@@ -10,8 +10,10 @@ Usage: ./start.sh [command]
   (none)               start the gateway, the control plane, PostgreSQL, Valkey and a test API
   --obs                also start Prometheus and Grafana
   --standalone         start the gateway alone, on examples/orders.yaml
+  --demo               start the read-only demonstration of deploy/demo
   logs [container]     follow the logs
-  test [part]          run every test, or a part: lua, go, waf, stack or images
+  test [part]          run every test, or a part: lua, go, waf, stack, images
+                       or demo
   test endurance [s]   load the stack for that many seconds, 120 by default
   stop                 stop everything and keep the data
   reset                stop everything and delete the data
@@ -175,6 +177,39 @@ test_images() {
   compose run --rm test-integration
 }
 
+# The demonstration of the production images: the ones of SOAIG_GATEWAY_IMAGE and
+# SOAIG_CONTROL_PLANE_IMAGE, or new ones made from the sources.
+demo() {
+  if [ -z "${SOAIG_GATEWAY_IMAGE:-}" ]; then
+    SOAIG_GATEWAY_IMAGE=soaig-gateway:local
+    docker build --quiet --file docker/gateway.Dockerfile --tag "$SOAIG_GATEWAY_IMAGE" . > /dev/null
+  fi
+  if [ -z "${SOAIG_CONTROL_PLANE_IMAGE:-}" ]; then
+    SOAIG_CONTROL_PLANE_IMAGE=soaig-control-plane:local
+    docker build --quiet --file docker/control-plane.Dockerfile --tag "$SOAIG_CONTROL_PLANE_IMAGE" . > /dev/null
+  fi
+  docker build --quiet --file docker/demo.Dockerfile --tag soaig-demo --build-arg "GATEWAY_IMAGE=$SOAIG_GATEWAY_IMAGE" \
+    --build-arg "CONTROL_PLANE_IMAGE=$SOAIG_CONTROL_PLANE_IMAGE" . > /dev/null
+  docker rm --force soaig-demo > /dev/null 2>&1 || true
+  docker run --detach --name soaig-demo --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+    --memory 768m --pids-limit 200 --publish "127.0.0.1:${SOAIG_DEMO_PORT:-8080}:8080" soaig-demo > /dev/null
+  attempts=60
+  until [ "$(docker inspect --format '{{.State.Health.Status}}' soaig-demo)" = healthy ]; do
+    attempts=$((attempts - 1))
+    [ "$attempts" -gt 0 ] || die "The demonstration does not start. See docker logs soaig-demo"
+    sleep 1
+  done
+}
+
+test_demo() {
+  say "== Demonstration"
+  compose build --quiet test-go
+  demo
+  docker run --rm --network container:soaig-demo --volume "$PWD:/src:ro" --env GOFLAGS=-buildvcs=false \
+    --entrypoint go soaig-test-go:dev test -count=1 -tags=integration ./tests/demo
+  docker rm --force soaig-demo > /dev/null
+}
+
 case ${1:-} in
   "")
     prepare
@@ -196,6 +231,11 @@ case ${1:-} in
     ready standalone
     welcome standalone
     ;;
+  --demo)
+    prepare
+    demo
+    say "The demonstration runs on http://localhost:${SOAIG_DEMO_PORT:-8080}. To stop it: docker rm --force soaig-demo"
+    ;;
   logs)
     shift
     prepare
@@ -210,6 +250,7 @@ case ${1:-} in
       waf) test_waf ;;
       stack) test_stack ;;
       images) test_images ;;
+      demo) test_demo ;;
       endurance) test_endurance "${3:-}" ;;
       *) usage >&2; exit 2 ;;
     esac

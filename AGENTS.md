@@ -17,7 +17,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
 | `tests/`, `bench/` | Integration, resilience and endurance tests, benchmark |
-| `docker/`, `deploy/` | Images, development stack |
+| `docker/`, `deploy/` | Images, development stack, public demonstration (`deploy/demo/`) |
 
 ## Commands
 
