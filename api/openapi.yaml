@@ -1248,6 +1248,43 @@ paths:
                       $ref: '#/components/schemas/FindingRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/token-budgets:
+    get:
+      tags:
+      - Operations
+      operationId: listTokenBudgets
+      summary: Tell what the consumers used of their token budgets
+      description: Joins what the plugin `token-budget` of each gateway counts, for the workspaces that the caller may
+        read. A consumer that made no call in the current window is missing, and so are the clients without consumer.
+        Each gateway reports every 10 seconds, 2000 budgets at most, the closest to their limit first. One that reported
+        nothing for 30 seconds is left out.
+      parameters:
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      - name: consumer
+        in: query
+        description: Only the consumers with this name.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The budgets, by workspace, then by consumer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TokenBudget'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -2908,6 +2945,50 @@ components:
           items:
             type: string
         last_seen_at:
+          $ref: '#/components/schemas/Time'
+    TokenBudget:
+      type: object
+      required:
+      - workspace
+      - consumer
+      - plugin_id
+      - window
+      - limit
+      - used
+      - remaining
+      - resets_at
+      - shared
+      - last_used_at
+      properties:
+        workspace:
+          type: string
+        consumer:
+          type: string
+        plugin_id:
+          type: string
+          description: Identifier of the plugin that sets the budget.
+        window:
+          type: string
+          enum:
+          - day
+          - month
+        limit:
+          type: integer
+          description: Tokens that the consumer may use in this window.
+        used:
+          type: integer
+          description: Tokens used so far, with the weights of the plugin. It holds an estimate for the calls that run. It
+            can go past the limit, by the last call or when `shared` is false.
+        remaining:
+          type: integer
+        resets_at:
+          description: Start of the next window, when the count goes back to zero.
+          $ref: '#/components/schemas/Time'
+        shared:
+          type: boolean
+          description: Whether the gateways count together, through Redis. When false, `used` adds their counts, but each
+            gateway applies the limit alone and forgets its count when it restarts.
+        last_used_at:
           $ref: '#/components/schemas/Time'
     FindingName:
       type: string

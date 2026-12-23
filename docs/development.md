@@ -15,6 +15,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
+The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
+
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).

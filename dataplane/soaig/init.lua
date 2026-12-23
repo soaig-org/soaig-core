@@ -1,6 +1,7 @@
 --- Plugin SDK. This module is the only API a plugin may use.
 -- Its functions follow semantic versioning: a breaking change bumps the major
 -- number of `soaig.version`.
+local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local counters = require "soaig.counters"
 local findings = require "soaig.findings"
@@ -11,6 +12,7 @@ local metrics = require "soaig.metrics"
 local queue = require "soaig.queue"
 local random_bytes = require("resty.random").bytes
 local secrets = require "soaig.secrets"
+local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
 local uri = require "soaig.uri"
@@ -32,8 +34,11 @@ local soaig = {
   http = { request = http.request, post = http.post },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
+  -- Work done once for several requests, see soaig.shared.
+  shared = { run = shared.run },
   secrets = {},
   findings = {},
+  budgets = {},
   llm = {},
 }
 
@@ -482,11 +487,33 @@ function soaig.findings.record(conf, found)
   })
 end
 
+--- Shows a budget of the current consumer in the Admin API, each time that it is used.
+-- `conf` is the configuration that the plugin received: its field `budgets` lists the
+-- windows and their tokens. `budget` holds:
+--   index      place of the budget in this list
+--   counter    name of the counter that holds what is used
+--   resets_at  end of the current window, in seconds since 1970
+-- Requests without consumer are left out.
+function soaig.budgets.track(conf, budget)
+  local consumer = context().consumer
+  if consumer then
+    budgets.track(budget.counter, {
+      plugin = conf._id,
+      consumer = consumer.id,
+      index = budget.index,
+      window = conf.budgets[budget.index].window,
+      resets_at = budget.resets_at,
+      last_used_at = ngx.time(),
+    })
+  end
+end
+
 -- models --------------------------------------------------------------------
 
 --- Tells the other plugins what the request asks a model. `call` holds:
 --   operation    "chat", "responses", "messages" or "embeddings", or nil when the
 --                request consumes no token
+--   asks_budget  true when the client only asks for the state of its token budget
 --   format       format of the provider, "openai" or "anthropic"
 --   model        name of the model, as the provider knows it
 --   request      document sent by the client, to be read only

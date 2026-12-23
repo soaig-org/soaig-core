@@ -46,7 +46,7 @@ func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) erro
 
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
-	// The activity names objects of every workspace: see Activities and Findings.
+	// The activity names objects of every workspace: see Activities, Findings and TokenBudgets.
 	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at
 		FROM data_planes ORDER BY name`)
 	if err != nil {
@@ -64,12 +64,17 @@ type Report struct {
 
 // Activities returns what each gateway said of the services and the consumers.
 func (s *Store) Activities(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' - 'budgets' FROM data_planes WHERE status ? 'activity' ORDER BY name")
 }
 
 // Findings returns what the plugins of each gateway found suspicious.
 func (s *Store) Findings(ctx context.Context) ([]Report, error) {
 	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'findings' FROM data_planes WHERE status->'activity' ? 'findings' ORDER BY name")
+}
+
+// TokenBudgets returns what the consumers used of their token budgets on each gateway.
+func (s *Store) TokenBudgets(ctx context.Context) ([]Report, error) {
+	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'budgets' FROM data_planes WHERE status->'activity' ? 'budgets' ORDER BY name")
 }
 
 func (s *Store) reports(ctx context.Context, query string) ([]Report, error) {

@@ -1,4 +1,4 @@
-# 0022. Run the rules of OWASP with an engine in Rust
+# 0024. Run the rules of OWASP with an engine in Rust
 
 Replaces the choice of Coraza in [0016](0016-waf.md). The rest of that decision stays: a process of its own, the rules of OWASP, the settings of each route, the modes and the limits.
 

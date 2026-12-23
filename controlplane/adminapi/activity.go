@@ -138,7 +138,7 @@ func serves(clusters []store.Cluster, cluster, workspace string) bool {
 // joinReports gives add the last report of each gateway that is not silent, with
 // the workspaces that it may speak of and that the caller may read.
 func (s *server) joinReports(
-	r *http.Request, read func(context.Context) ([]store.Report, error), add func(content json.RawMessage, allowed func(string) bool) error,
+	r *http.Request, read func(context.Context) ([]store.Report, error), add func(latest store.Report, allowed func(string) bool) error,
 ) error {
 	reports, err := read(r.Context())
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *server) joinReports(
 		if s.silent(latest.LastSeenAt) {
 			continue
 		}
-		err := add(latest.Content, func(workspace string) bool {
+		err := add(latest, func(workspace string) bool {
 			return c.In(workspace) != "" && serves(clusters, latest.Cluster, workspace)
 		})
 		if err != nil {
@@ -165,9 +165,9 @@ func (s *server) joinReports(
 
 func (s *server) getActivity(w http.ResponseWriter, r *http.Request) error {
 	joined := activity{services: map[ref]*serviceActivity{}, consumers: map[ref]*consumerActivity{}}
-	err := s.joinReports(r, s.Store.Activities, func(content json.RawMessage, allowed func(string) bool) error {
+	err := s.joinReports(r, s.Store.Activities, func(latest store.Report, allowed func(string) bool) error {
 		var report activityReport
-		if err := json.Unmarshal(content, &report); err != nil {
+		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
 		}
 		joined.add(report, allowed)

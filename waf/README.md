@@ -1,6 +1,6 @@
 # soaig-waf
 
-The engine of the plugin [`waf`](../plugins/waf): it runs the rules of OWASP and the ones of the administrator on the requests that the gateway gives it, on a Unix socket. It is written in Rust, on [zentinel-modsec](https://crates.io/crates/zentinel-modsec). The reasons are in the decisions [0016](../docs/adr/0016-waf.md) and [0022](../docs/adr/0022-waf-engine-in-rust.md).
+The engine of the plugin [`waf`](../plugins/waf): it runs the rules of OWASP and the ones of the administrator on the requests that the gateway gives it, on a Unix socket. It is written in Rust, on [zentinel-modsec](https://crates.io/crates/zentinel-modsec). The reasons are in the decisions [0016](../docs/adr/0016-waf.md) and [0024](../docs/adr/0024-waf-engine-in-rust.md).
 
 | File | Role |
 | --- | --- |

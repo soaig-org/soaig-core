@@ -2,6 +2,7 @@
 local activity = require "soaig.activity"
 local balancer = require "soaig.balancer"
 local body = require "soaig.body"
+local budgets = require "soaig.budgets"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
@@ -29,7 +30,7 @@ local _M = {}
 local BUNDLED = {
   "acl", "agent-guard", "correlation-id", "cors", "fluent-bit", "http-log", "ip-restriction", "jwt", "key-auth",
   "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
-  "request-transformer", "response-transformer", "token-budget", "waf",
+  "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -82,6 +83,7 @@ function _M.init_worker()
   config.init_worker()
   metrics.init_worker()
   activity.init_worker()
+  budgets.init_worker()
   findings.init_worker()
   saturation.init_worker()
   counters.init_worker()
