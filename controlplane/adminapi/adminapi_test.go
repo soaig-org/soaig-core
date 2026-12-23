@@ -288,11 +288,12 @@ func TestConvertOpenAPI(t *testing.T) {
 // fakeStore has a fixed fleet, and fails on demand.
 type fakeStore struct {
 	adminapi.Store
-	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError error
+	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, liftedError, workspacesError error
 
-	nodes                         []store.DataPlane
-	activities, findings, budgets []store.Report
-	clusters                      []store.Cluster
+	nodes                               []store.DataPlane
+	activities, findings, budgets, bans []store.Report
+	lifted                              []config.SnapshotLiftedBan
+	clusters                            []store.Cluster
 }
 
 var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -309,6 +310,10 @@ func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
 	}, f.nodesError
 }
 
+func (f fakeStore) Workspaces(context.Context) ([]store.Workspace, error) {
+	return []store.Workspace{{Name: "shop"}, {Name: "bank"}}, f.workspacesError
+}
+
 func (f fakeStore) Activities(context.Context) ([]store.Report, error) {
 	return f.activities, f.activitiesError
 }
@@ -319,6 +324,14 @@ func (f fakeStore) Findings(context.Context) ([]store.Report, error) {
 
 func (f fakeStore) TokenBudgets(context.Context) ([]store.Report, error) {
 	return f.budgets, f.budgetsError
+}
+
+func (f fakeStore) Bans(context.Context) ([]store.Report, error) {
+	return f.bans, f.bansError
+}
+
+func (f fakeStore) LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error) {
+	return f.lifted, f.liftedError
 }
 
 func (f fakeStore) Clusters(context.Context) ([]store.Cluster, error) {

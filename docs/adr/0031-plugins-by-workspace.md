@@ -1,4 +1,4 @@
-# 0030. Let an administrator choose the plugins of each workspace
+# 0031. Let an administrator choose the plugins of each workspace
 
 ## Context
 

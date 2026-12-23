@@ -1,6 +1,7 @@
 --- Turns a decoded snapshot document into the tables read on the request path.
 -- Building never touches the active configuration, so a rejected snapshot has
 -- no effect on traffic.
+local bans = require "soaig.bans"
 local plugins = require "soaig.plugins"
 local router = require "soaig.router"
 
@@ -180,6 +181,15 @@ local function index_custom_ids(consumers)
   return index
 end
 
+--- When the bans of a client were lifted, by the key of the client.
+local function index_lifted_bans(lifted)
+  local index = {}
+  for _, entry in ipairs(lifted or {}) do
+    index[bans.key(entry.workspace, entry.address)] = entry.lifted_at
+  end
+  return index
+end
+
 --- Upstreams that have health checks, in a stable order.
 local function select_checked(upstreams)
   local checked = {}
@@ -227,6 +237,7 @@ function _M.build(document)
     custom_ids = index_custom_ids(consumers),
     credentials = document.credentials or {},
     global_plan = global_plan,
+    lifted_bans = index_lifted_bans(document.lifted_bans),
     plugins = prepared,
   }
 end
