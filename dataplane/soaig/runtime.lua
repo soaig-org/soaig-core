@@ -19,6 +19,7 @@ local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
+local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local gsub = string.gsub
@@ -89,6 +90,7 @@ function _M.init_worker()
   budgets.init_worker()
   findings.init_worker()
   saturation.init_worker()
+  traffic.init_worker()
   counters.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))

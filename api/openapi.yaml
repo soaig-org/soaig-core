@@ -1285,6 +1285,32 @@ paths:
                       $ref: '#/components/schemas/TokenBudget'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/traffic/countries:
+    get:
+      tags:
+      - Operations
+      operationId: listCountries
+      summary: Tell from which countries the requests come
+      description: Joins what the plugin `geoip` of each gateway counted in the last hour, by steps of ten minutes, for the
+        workspaces that the caller may read. Requests on a route without this plugin are missing. The ones that it refused
+        are there. Each gateway reports every 10 seconds, 2000 pairs of a workspace and a country at most. One that
+        reported nothing for 30 seconds is left out, and one that restarts forgets its counts.
+      responses:
+        '200':
+          description: The countries, by workspace, then by cluster.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CountryTraffic'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -2994,6 +3020,26 @@ components:
             gateway applies the limit alone and forgets its count when it restarts.
         last_used_at:
           $ref: '#/components/schemas/Time'
+    CountryTraffic:
+      type: object
+      required:
+      - workspace
+      - country
+      - requests
+      properties:
+        workspace:
+          type: string
+        cluster:
+          type: string
+          description: Cluster of the gateways that received the requests. Absent for the gateways without cluster.
+        country:
+          type: string
+          pattern: ^[A-Z]{2}$
+          description: ISO 3166 code of the country. XX stands for the addresses without a known country.
+          example: FR
+        requests:
+          type: integer
+          description: Requests in the last hour.
     FindingName:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.

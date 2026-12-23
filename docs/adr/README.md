@@ -31,3 +31,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0025](0025-disabled-routes.md) | Refuse the requests of a disabled route, instead of forgetting it |
 | [0026](0026-fallback-between-services.md) | Send a request to another service when the first one fails |
 | [0027](0027-countries.md) | Find the country of a client in a file of the gateway |
+| [0031](0031-traffic-by-country.md) | Count the requests by country in the plugin geoip |

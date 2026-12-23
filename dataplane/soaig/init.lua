@@ -17,6 +17,7 @@ local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
+local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local soaig = {
@@ -41,6 +42,7 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
+  traffic = {},
   llm = {},
 }
 
@@ -533,6 +535,12 @@ function soaig.budgets.track(conf, budget)
       last_used_at = ngx.time(),
     })
   end
+end
+
+--- Shows a request on the map of the portal, under the country of its client: a code of
+-- two letters, or XX when it is unknown. For the access phase, once for each request.
+function soaig.traffic.count_country(country)
+  traffic.count_country(context().route.workspace, country)
 end
 
 -- models --------------------------------------------------------------------

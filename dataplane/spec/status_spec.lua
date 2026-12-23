@@ -70,6 +70,7 @@ describe("status", function()
     local _, private = answer("report")
     assert.same({
       services = {}, consumers = {}, findings = { counts = {}, rules = {}, requests = {} }, budgets = {},
+      countries = {},
     }, private.activity)
   end)
 

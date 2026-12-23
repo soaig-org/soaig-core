@@ -31,6 +31,7 @@ end
 function _M.access(conf)
   local country = soaig.request.country() or UNKNOWN
   soaig.request.annotate("country", country)
+  soaig.traffic.count_country(country)
   if conf.header then
     soaig.request.set_header(conf.header, country)
   end
