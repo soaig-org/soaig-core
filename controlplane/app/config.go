@@ -37,6 +37,8 @@ type Config struct {
 	Addresses adminapi.Addresses
 	// UpdateCheck asks GitHub whether a newer release exists.
 	UpdateCheck bool
+	// Monitoring looks for problems.
+	Monitoring bool
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -60,14 +62,17 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	withPortal, err := onOrOff("SOAIG_PORTAL", or)
+	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
 	if err != nil {
 		return c, err
 	}
 	if withPortal {
 		c.PortalDir = portalDir
 	}
-	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", or); err != nil {
+	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
+		return c, err
+	}
+	if c.Monitoring, err = onOrOff("SOAIG_MONITORING", "off", or); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -89,9 +94,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	return c, err
 }
 
-// onOrOff reads a switch that is on by default.
-func onOrOff(name string, or func(name, fallback string) string) (bool, error) {
-	value := or(name, "on")
+// onOrOff reads a switch.
+func onOrOff(name, fallback string, or func(name, fallback string) string) (bool, error) {
+	value := or(name, fallback)
 	if value != "on" && value != "off" {
 		return false, fmt.Errorf("%s must be on or off, not %q", name, value)
 	}

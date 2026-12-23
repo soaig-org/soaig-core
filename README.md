@@ -59,7 +59,7 @@ Start the images of the new version, the control plane first. It updates the sch
 
 Save the database before, for example with `pg_dump`: going back to an older version is not supported once the schema has changed.
 
-The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user. It counts the gateways without cluster, and the ones of the clusters where this user reads a workspace. The role `viewer` in one workspace of each cluster is enough, but it also reads the settings of the plugins: keep the token secret.
+The portal shows the version of each gateway, and which ones are older than the control plane. For an alert, let Prometheus read `/metrics` on the port of the Admin API, with the token of a user. It counts the gateways without cluster, and the ones of the clusters where this user reads a workspace. The role `viewer` in one workspace of each cluster is enough, and a token with the scope `monitoring` reads nothing else.
 
 ```yaml
 scrape_configs:
@@ -101,6 +101,18 @@ A worker of nginx uses one CPU: it can be full while the machine looks idle. The
 ```
 
 Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
+
+## Find the problems
+
+With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
+
+```yaml
+      - alert: SoaigProblem
+        expr: sum by (kind, workspace, cluster) (soaig_problems{severity="critical"}) > 0
+      - alert: SoaigControlPlaneSilent
+        expr: absent(up{job="soaig-control-plane"} == 1)
+        for: 2m
+```
 
 ## Change the configuration
 
@@ -234,7 +246,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic and compatible services, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, audit log, single sign-on, detection of the problems | |
 
 ## Settings
 
@@ -278,6 +290,7 @@ Control plane:
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
+| `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.

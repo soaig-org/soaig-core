@@ -36,3 +36,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0030](0030-bans.md) | Ban the addresses that attack, in the gateways, and lift the bans with the snapshot |
 | [0032](0032-response-cache.md) | Keep the answers of the services in the memory of the gateway |
 | [0033](0033-llm-cache.md) | Only give again the answer to the same request to a model |
+| [0035](0035-monitoring.md) | Find the problems with fixed rules, in the control plane |

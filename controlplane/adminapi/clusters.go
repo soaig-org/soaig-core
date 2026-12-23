@@ -25,14 +25,14 @@ func visible(c caller, cluster store.Cluster) (store.Cluster, bool) {
 }
 
 // visibleClusters lists the clusters that the caller may know.
-func (s *server) visibleClusters(r *http.Request) ([]store.Cluster, error) {
-	clusters, err := s.Store.Clusters(r.Context())
+func (s *server) visibleClusters(ctx context.Context) ([]store.Cluster, error) {
+	clusters, err := s.Store.Clusters(ctx)
 	if err != nil {
 		return nil, err
 	}
 	readable := []store.Cluster{}
 	for _, cluster := range clusters {
-		if seen, ok := visible(callerOf(r), cluster); ok {
+		if seen, ok := visible(callerIn(ctx), cluster); ok {
 			readable = append(readable, seen)
 		}
 	}
@@ -40,7 +40,7 @@ func (s *server) visibleClusters(r *http.Request) ([]store.Cluster, error) {
 }
 
 func (s *server) listClusters(w http.ResponseWriter, r *http.Request) error {
-	clusters, err := s.visibleClusters(r)
+	clusters, err := s.visibleClusters(r.Context())
 	if err != nil {
 		return err
 	}

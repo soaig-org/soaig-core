@@ -53,7 +53,9 @@ type Options struct {
 	ServiceAccounts []string
 	// Revocations lists the certificates to refuse.
 	Revocations *pki.Revocations
-	Logger      *slog.Logger
+	// Refused receives the name of each gateway that proves it and may not connect.
+	Refused func(name string)
+	Logger  *slog.Logger
 }
 
 // Server implements the ConfigSync service.
@@ -74,6 +76,9 @@ type Server struct {
 
 // New returns a server. Run must be started for it to follow publications.
 func New(options Options) *Server {
+	if options.Refused == nil {
+		options.Refused = func(string) {}
+	}
 	return &Server{
 		Options: options, retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
 		checkPeriod: defaultCheckPeriod,

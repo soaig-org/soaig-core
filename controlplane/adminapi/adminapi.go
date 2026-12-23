@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -48,7 +49,7 @@ type Store interface {
 	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
 	CloseSession(ctx context.Context, hash string) error
 	Tokens(ctx context.Context, user string) ([]store.Token, error)
-	CreateToken(ctx context.Context, user, name, hash string, expiresAt time.Time) (store.Token, error)
+	CreateToken(ctx context.Context, user, hash string, wanted store.Token) (store.Token, error)
 	DeleteToken(ctx context.Context, user, name string) error
 
 	Users(ctx context.Context, after string, limit int) ([]store.User, error)
@@ -67,6 +68,10 @@ type Store interface {
 	DeleteGroup(ctx context.Context, name string) error
 
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
+
+	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
+	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
+	LastProblemEvent(context.Context) (int64, error)
 }
 
 // Options configures the API.
@@ -88,8 +93,12 @@ type Options struct {
 	Addresses Addresses
 	// SingleSignOn is nil when people only sign in with a password.
 	SingleSignOn *SingleSignOn
-	Logger       *slog.Logger
-	Now          func() time.Time
+	// Monitoring is true when something looks for problems.
+	Monitoring bool
+	// Signals receives what only the control plane sees. Nil without monitoring.
+	Signals *monitoring.Signals
+	Logger  *slog.Logger
+	Now     func() time.Time
 }
 
 type server struct {
@@ -135,6 +144,7 @@ func (s *server) routes() []route {
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
 		{"GET /v1/bans", signedIn, s.listBans},
 		{"GET /v1/audit", signedIn, s.listChanges},
+		{"GET /v1/problems", signedIn, s.listProblems},
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},

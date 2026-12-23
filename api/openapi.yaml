@@ -1301,6 +1301,47 @@ paths:
                       $ref: '#/components/schemas/TokenBudget'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/problems:
+    get:
+      tags:
+      - Operations
+      operationId: listProblems
+      summary: List what is wrong
+      description: With `SOAIG_MONITORING=on`, the control plane applies fixed rules every 10 seconds to what the gateways
+        report. A problem opens when the next look confirms it, and closes after 3 minutes without it. The caller sees the
+        problems of the workspaces that they read, and of the gateways that serve them. What concerns the control plane
+        itself is for the administrators.
+      parameters:
+      - name: state
+        in: query
+        description: '`all` adds the problems that ended in the last 7 days.'
+        schema:
+          enum:
+          - open
+          - all
+          default: open
+      responses:
+        '200':
+          description: The open problems, the latest first, then those that ended. 1000 at most.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - monitoring
+                - items
+                properties:
+                  monitoring:
+                    type: boolean
+                    description: False when nothing looks for problems. The list is then empty.
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Problem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/bans:
     get:
       tags:
@@ -1652,7 +1693,7 @@ paths:
       - Session
       operationId: createToken
       summary: Create a token for a script
-      description: It has the rights of its user.
+      description: It has the rights of its user, or only opens the monitoring with the scope `monitoring`.
       requestBody:
         required: true
         content:
@@ -2022,7 +2063,8 @@ paths:
       summary: Expose the metrics of the control plane to Prometheus
       description: '`soaig_gateways_to_upgrade` counts, by cluster, the online gateways that run an older version of Soaig
         than the control plane. The label is empty for the gateways without cluster. A user sees the same clusters as in
-        `/v1/data-planes`.'
+        `/v1/data-planes`. `soaig_problems` counts the open problems of `/v1/problems`, by kind, severity, workspace and
+        cluster. It is missing when `SOAIG_MONITORING` is off.'
       responses:
         '200':
           description: The metrics, in the text format of Prometheus.
@@ -2077,7 +2119,8 @@ components:
     token:
       type: http
       scheme: bearer
-      description: The token of a session, a token of a user, or the value of SOAIG_ADMIN_TOKEN.
+      description: The token of a session, a token of a user, or the value of SOAIG_ADMIN_TOKEN. A token with the scope
+        `monitoring` only opens `GET /v1/problems` and `GET /metrics`. Everything else answers 403.
   parameters:
     workspace:
       name: workspace
@@ -2358,6 +2401,10 @@ components:
         expires_at:
           type: string
           format: date-time
+        scope:
+          enum:
+          - monitoring
+          description: Missing for a token with all the rights of its user.
     TokenDocument:
       type: object
       additionalProperties: false
@@ -2371,6 +2418,10 @@ components:
           type: string
           format: date-time
           description: A year from now at most.
+        scope:
+          enum:
+          - monitoring
+          description: Missing for a token with all the rights of its user.
     CreatedToken:
       type: object
       additionalProperties: false
@@ -2388,6 +2439,10 @@ components:
         expires_at:
           type: string
           format: date-time
+        scope:
+          enum:
+          - monitoring
+          description: Missing for a token with all the rights of its user.
         token:
           type: string
     AuditEntry:
@@ -2939,6 +2994,51 @@ components:
         first_seen_at:
           $ref: '#/components/schemas/Time'
         last_seen_at:
+          $ref: '#/components/schemas/Time'
+    Problem:
+      type: object
+      required:
+      - id
+      - kind
+      - family
+      - severity
+      - message
+      - first_seen_at
+      - last_seen_at
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+          description: Such as `gateway_offline`. A newer version may add some.
+        family:
+          enum:
+          - stability
+          - attack
+          - security
+          - quota
+        severity:
+          enum:
+          - critical
+          - warning
+          - info
+        workspace:
+          type: string
+          description: Missing for a problem of a gateway or of the control plane.
+        cluster:
+          type: string
+          description: Cluster of the gateways that have the problem. Missing when they have none.
+        object:
+          type: string
+          description: Name of the gateway, service, route, consumer or user.
+        message:
+          type: string
+          description: What happens, in English.
+        first_seen_at:
+          $ref: '#/components/schemas/Time'
+        last_seen_at:
+          $ref: '#/components/schemas/Time'
+        closed_at:
           $ref: '#/components/schemas/Time'
     WorkerLoad:
       type: object

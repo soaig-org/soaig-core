@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -35,12 +36,12 @@ type ban struct {
 // currentBans returns the bans that the gateways report, without the ones that were
 // lifted since: a report may be 10 seconds old. The gateways also remember the bans of a
 // workspace that was deleted, until they end.
-func (s *server) currentBans(r *http.Request) (map[bannedClient]ban, error) {
-	lifted, err := s.Store.LiftedBans(r.Context())
+func (s *server) currentBans(ctx context.Context) (map[bannedClient]ban, error) {
+	lifted, err := s.Store.LiftedBans(ctx)
 	if err != nil {
 		return nil, err
 	}
-	workspaces, err := s.Store.Workspaces(r.Context())
+	workspaces, err := s.Store.Workspaces(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +53,7 @@ func (s *server) currentBans(r *http.Request) (map[bannedClient]ban, error) {
 		liftedAt[bannedClient{l.Workspace, l.Address}] = l.LiftedAt
 	}
 	bans := map[bannedClient]ban{}
-	err = s.joinReports(r, s.Store.Bans, func(latest store.Report, allowed func(string) bool) error {
+	err = s.joinReports(ctx, s.Store.Bans, func(latest store.Report, allowed func(string) bool) error {
 		var report []ban
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
@@ -71,19 +72,25 @@ func (s *server) currentBans(r *http.Request) (map[bannedClient]ban, error) {
 }
 
 func (s *server) listBans(w http.ResponseWriter, r *http.Request) error {
-	bans, err := s.currentBans(r)
+	items, err := s.sortedBans(r.Context(), r.URL.Query().Get("workspace"))
 	if err != nil {
 		return err
 	}
-	if workspace := r.URL.Query().Get("workspace"); workspace != "" {
+	reply(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+// sortedBans returns the current bans, the latest first, of one workspace or of all.
+func (s *server) sortedBans(ctx context.Context, workspace string) ([]ban, error) {
+	bans, err := s.currentBans(ctx)
+	if workspace != "" {
 		maps.DeleteFunc(bans, func(client bannedClient, _ ban) bool { return client.Workspace != workspace })
 	}
 	items := slices.AppendSeq([]ban{}, maps.Values(bans))
 	slices.SortFunc(items, func(x, y ban) int {
 		return cmp.Or(y.BannedAt.Compare(x.BannedAt.Time), cmp.Compare(x.Workspace, y.Workspace), cmp.Compare(x.Address, y.Address))
 	})
-	reply(w, http.StatusOK, map[string]any{"items": items})
-	return nil
+	return items, err
 }
 
 // clientOf returns the name that the gateways give to the client at an address.

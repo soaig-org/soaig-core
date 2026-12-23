@@ -94,6 +94,7 @@ func (s *Server) stillValid(i identity) error {
 		return nil
 	}
 	s.Logger.Warn("data plane refused", "certificate", i.certificate.Subject.CommonName, "error", reason)
+	s.Refused(i.certificate.Subject.CommonName)
 	return status.Error(codes.Unauthenticated, reason)
 }
 
@@ -106,6 +107,7 @@ func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
 	cluster := latest.clusterOf(pod.ServiceAccount)
 	if cluster == "" && !slices.Contains(s.ServiceAccounts, pod.ServiceAccount) {
 		s.Logger.Warn("data plane refused", "pod", pod.Name, "error", "no cluster accepts its service account")
+		s.Refused(pod.Name)
 		return identity{}, status.Error(codes.Unauthenticated, "the token of the pod is refused")
 	}
 	if !config.ValidName(pod.Name) {
