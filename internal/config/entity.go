@@ -78,7 +78,9 @@ func (e *ValidationError) Error() string {
 
 // ServiceSpec is the document of a service.
 type ServiceSpec struct {
-	Name           string `json:"name"`
+	Name string `json:"name"`
+	// A pointer, because the documents saved before this field are enabled.
+	Enabled        *bool  `json:"enabled,omitempty"`
 	Protocol       string `json:"protocol"`
 	Host           string `json:"host"`
 	Port           int    `json:"port,omitempty"`
@@ -94,7 +96,9 @@ type ServiceSpec struct {
 // RouteSpec is the document of a route. What it leaves out of the retries and
 // the timeouts comes from its service.
 type RouteSpec struct {
-	Name         string              `json:"name"`
+	Name string `json:"name"`
+	// A pointer, because the documents saved before this field are enabled.
+	Enabled      *bool               `json:"enabled,omitempty"`
 	Service      string              `json:"service"`
 	Hosts        []string            `json:"hosts,omitempty"`
 	Paths        []string            `json:"paths,omitempty"`

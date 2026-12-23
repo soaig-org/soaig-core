@@ -132,6 +132,34 @@ routes:
 	}
 }
 
+// A gateway serves what does not say that it is disabled: the documents saved before
+// this field say nothing.
+func TestCompileKeepsWhatIsDisabled(t *testing.T) {
+	d := parse(t, `
+services: [{name: s, host: a.b, enabled: false}]
+routes:
+  - {name: off, service: s, paths: [/a], enabled: false}
+  - {name: on, service: s, paths: [/b]}
+`)
+	routes := d.Entities[config.KindRoute]
+	routes = append(routes, config.Entity{
+		ID: "old", Workspace: config.DefaultWorkspace, Kind: config.KindRoute, Name: "saved-before",
+		Spec: json.RawMessage(`{"name":"saved-before","service":"s","paths":["/c"]}`),
+	})
+	s, err := catalog(t).Compile(append(routes, d.Entities[config.KindService]...), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enabled := s.Services[0].Enabled; enabled == nil || *enabled {
+		t.Errorf("service: %+v", s.Services[0])
+	}
+	for i, want := range []string{`"name":"off","enabled":false,`, `"name":"on","enabled":true,`, `"name":"saved-before","service"`} {
+		if got, err := json.Marshal(s.Routes[i].RouteSpec); err != nil || !strings.Contains(string(got), want) {
+			t.Errorf("%s, %v, want %s", got, err, want)
+		}
+	}
+}
+
 func TestCompileGRPC(t *testing.T) {
 	s := compile(t, parse(t, `
 services: [{name: s, protocol: grpcs, host: a.b}, {name: web, host: a.b}]
@@ -315,8 +343,8 @@ func TestPluginResolution(t *testing.T) {
 func TestNormalize(t *testing.T) {
 	c := catalog(t)
 	for _, test := range []struct{ kind, document, want string }{
-		{"service", `{"name":"s","host":"a.b"}`, `{"connect_timeout":5000,"host":"a.b","name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
-		{"service", `{"name":"s","host":"a.b","max_body_size":1000}`, `{"connect_timeout":5000,"host":"a.b","max_body_size":1000,"name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
+		{"service", `{"name":"s","host":"a.b"}`, `{"connect_timeout":5000,"enabled":true,"host":"a.b","name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
+		{"service", `{"name":"s","host":"a.b","max_body_size":1000}`, `{"connect_timeout":5000,"enabled":true,"host":"a.b","max_body_size":1000,"name":"s","path":"/","protocol":"http","read_timeout":60000,"retries":2,"write_timeout":60000}`},
 		{"upstream", `{"name":"u","targets":[{"host":"a","port":1}]}`, `{"name":"u","targets":[{"host":"a","port":1,"weight":1}]}`},
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},

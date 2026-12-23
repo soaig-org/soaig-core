@@ -117,6 +117,8 @@ curl -X POST http://localhost:8001/v1/workspaces/default/services \
 
 Or with a file kept in Git: `soaigctl apply --dry-run soaig.yaml`, then `soaigctl apply soaig.yaml`.
 
+To stop the traffic of a route or of a service for a while, set `enabled: false` on it. The gateway then answers its requests with a 503, and no other route takes them. A gateway of version 0.4.0 or earlier ignores this field: update every gateway first.
+
 Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
 ```bash
