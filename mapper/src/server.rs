@@ -15,7 +15,7 @@ use std::{
 
 use crate::{
     filter::{Failure, Filter, Mistake},
-    watchdog::{Watchdog, now},
+    watchdog::{Watchdog, forbid_core_dumps, now},
 };
 
 /// The plugin sends at most a filter of 64 KiB and a document of 1 MiB.
@@ -75,6 +75,7 @@ fn log(level: &str, message: &str) {
 /// Answers the requests of the socket that the parent gives as the standard input.
 /// `parent` is told by the parent itself, which may already be dead.
 pub fn work(parent: u32) -> io::Result<()> {
+    forbid_core_dumps()?;
     let listener = UnixListener::from(io::stdin().as_fd().try_clone_to_owned()?);
     let watchdog = Watchdog::start(parent);
     let mut filters = Filters::default();

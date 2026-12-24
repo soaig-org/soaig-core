@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::{Failure, Filter, Mistake},
-    watchdog::{Watchdog, now},
+    watchdog::{Watchdog, forbid_core_dumps, now},
 };
 
 /// Time for one preview, in milliseconds. It is the longest that a gateway would wait.
@@ -41,6 +41,7 @@ struct Problem {
 /// Reads a filter and an example on the standard input, and writes the result or the
 /// mistake. The control plane checks the filters with it.
 pub fn preview() -> io::Result<()> {
+    forbid_core_dumps()?;
     let mut text = String::new();
     io::stdin().read_to_string(&mut text)?;
     let request: Request = serde_json::from_str(&text)?;

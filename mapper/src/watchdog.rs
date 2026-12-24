@@ -1,4 +1,5 @@
 use std::{
+    io,
     os::unix::process::parent_id,
     process,
     sync::{
@@ -8,6 +9,8 @@ use std::{
     thread::{self, Thread},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 
 /// Status of a process that ran out of time.
 const TOO_LATE: i32 = 3;
@@ -32,6 +35,12 @@ struct State {
     /// When the thread looks at the deadline again, or 0 while it is awake. Waking it up
     /// costs more than most filters: it is only done when it would come too late.
     wakes: AtomicU64,
+}
+
+/// Forbids the image that Linux writes of a process that crashes: it would hold the document
+/// of a client, and take seconds during which the process answers nobody.
+pub fn forbid_core_dumps() -> io::Result<()> {
+    Ok(set_dumpable_behavior(DumpableBehavior::NotDumpable)?)
 }
 
 impl Watchdog {

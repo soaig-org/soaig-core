@@ -28,13 +28,12 @@ local function load(path)
   if current and current.signature == signature then
     return true
   end
-  local content
-  content, err = file.read(path)
-  if not content then
-    return nil, err
+  local bytes, size = file.load(path)
+  if not bytes then
+    return nil, size
   end
   local database
-  database, err = mmdb.open(content)
+  database, err = mmdb.open(bytes, size)
   if not database then
     return nil, path .. ": " .. err
   end

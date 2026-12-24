@@ -12,7 +12,7 @@ The engine of the plugin [`data-mapper`](../plugins/data-mapper): it runs filter
 
 ## What a filter cannot do
 
-A process runs one filter at a time. When a filter loops, needs more than 256 MiB or goes too deep, its process ends, only its own request fails, and another process takes its place.
+A process runs one filter at a time. When a filter loops, needs more than 256 MiB or goes too deep, its process ends, only its own request fails, and another process takes its place. It leaves no core dump, which would hold the document of a client.
 
 A filter does not read files, the environment or other documents: `env`, `$ENV`, `input`, `inputs`, `debug`, `stderr`, `halt`, `import` and `include` do not exist.
 
