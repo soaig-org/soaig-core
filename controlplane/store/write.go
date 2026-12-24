@@ -102,14 +102,17 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err != nil {
 		return nil, err
 	}
-	limits, err := hostLimits(ctx, tx)
+	hosts, plugins, err := limitsOf(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	if err := limits.Check(entities); err != nil {
+	if err := hosts.Check(s.withProvided(entities)); err != nil {
 		return nil, err
 	}
-	limits.Complete(snapshot)
+	if err := plugins.Check(entities); err != nil {
+		return nil, err
+	}
+	hosts.Complete(snapshot)
 	clusters, err := listClusters(ctx, tx)
 	if err != nil {
 		return nil, err

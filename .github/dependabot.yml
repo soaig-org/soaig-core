@@ -25,6 +25,6 @@ updates:
     groups:
       images: { patterns: ["*"] }
   - package-ecosystem: docker-compose
-    directory: /deploy
+    directories: [/deploy, /deploy/demo]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }

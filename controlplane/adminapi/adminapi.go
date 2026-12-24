@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -21,10 +23,11 @@ type Store interface {
 	Ping(context.Context) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
-	CreateWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
-	LimitWorkspace(ctx context.Context, name string, hosts []string) (store.Workspace, error)
+	CreateWorkspace(ctx context.Context, name string, limits store.Limits) (store.Workspace, error)
+	LimitWorkspace(ctx context.Context, name string, change func(*store.Limits)) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
+	Provided(ctx context.Context, workspace string) ([]config.Entity, error)
 	Get(ctx context.Context, workspace string, kind config.Kind, ref string) (config.Entity, error)
 	Create(context.Context, config.Entity) (config.Entity, error)
 	Put(context.Context, config.Entity) (config.Entity, error)
@@ -38,6 +41,9 @@ type Store interface {
 	Bans(context.Context) ([]store.Report, error)
 	LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error)
 	LiftBan(ctx context.Context, workspace, address string) error
+	Countries(context.Context) ([]store.Report, error)
+	Costs(ctx context.Context, month, workspace string) ([]store.Cost, error)
+	CostMonths(context.Context) ([]store.CostMonth, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
 	Cluster(ctx context.Context, name string) (store.Cluster, error)
@@ -48,14 +54,14 @@ type Store interface {
 	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
 	CloseSession(ctx context.Context, hash string) error
 	Tokens(ctx context.Context, user string) ([]store.Token, error)
-	CreateToken(ctx context.Context, user, name, hash string, expiresAt time.Time) (store.Token, error)
+	CreateToken(ctx context.Context, user, hash string, wanted store.Token) (store.Token, error)
 	DeleteToken(ctx context.Context, user, name string) error
 
 	Users(ctx context.Context, after string, limit int) ([]store.User, error)
 	User(ctx context.Context, name string) (store.User, error)
-	PasswordHash(ctx context.Context, name string) (string, error)
-	CreateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
-	UpdateUser(ctx context.Context, name string, rights store.Rights, passwordHash string) (store.User, error)
+	Credentials(ctx context.Context, login string) (store.Credentials, error)
+	CreateUser(ctx context.Context, name string, profile store.Profile, rights store.Rights, passwordHash string) (store.User, error)
+	UpdateUser(ctx context.Context, name string, profile store.ProfileUpdate, rights store.Rights, passwordHash string) (store.User, error)
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
 	DeleteUser(ctx context.Context, name string) error
 
@@ -67,6 +73,10 @@ type Store interface {
 	DeleteGroup(ctx context.Context, name string) error
 
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
+
+	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
+	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
+	LastProblemEvent(context.Context) (int64, error)
 }
 
 // Options configures the API.
@@ -88,8 +98,14 @@ type Options struct {
 	Addresses Addresses
 	// SingleSignOn is nil when people only sign in with a password.
 	SingleSignOn *SingleSignOn
-	Logger       *slog.Logger
-	Now          func() time.Time
+	// Monitoring is true when something looks for problems.
+	Monitoring bool
+	// Signals receives what only the control plane sees. Nil without monitoring.
+	Signals *monitoring.Signals
+	// MCP opens the monitoring to agents.
+	MCP    bool
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 type server struct {
@@ -106,6 +122,10 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
+	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes())
+}
+
+func (s *server) accountRoutes() []route {
 	return []route{
 		{"DELETE /v1/session", signedIn, s.closeSession},
 		{"GET /v1/me", signedIn, s.getMe},
@@ -123,7 +143,11 @@ func (s *server) routes() []route {
 		{"GET /v1/groups/{name}", administrator, s.getGroup},
 		{"PUT /v1/groups/{name}", administrator, s.putGroup},
 		{"DELETE /v1/groups/{name}", administrator, s.deleteGroup},
+	}
+}
 
+func (s *server) fleetRoutes() []route {
+	return []route{
 		// These only show what the caller may read.
 		{"GET /v1/clusters", signedIn, s.listClusters},
 		{"GET /v1/clusters/{name}", signedIn, s.getCluster},
@@ -134,7 +158,21 @@ func (s *server) routes() []route {
 		{"GET /v1/findings", signedIn, s.getFindings},
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
 		{"GET /v1/bans", signedIn, s.listBans},
+		{"GET /v1/traffic/countries", signedIn, s.listCountries},
+		{"GET /v1/costs", signedIn, s.getCosts},
 		{"GET /v1/audit", signedIn, s.listChanges},
+		{"GET /v1/problems", signedIn, s.listProblems},
+
+		{"GET /metrics", signedIn, s.getMetrics},
+		{"GET /v1/snapshot", signedIn, s.getSnapshot},
+		{"GET /v1/plugins", signedIn, s.listPlugins},
+		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
+		{"POST /v1/filters/preview", signedIn, s.tryFilter},
+	}
+}
+
+func (s *server) workspaceRoutes() []route {
+	return []route{
 		{"GET /v1/workspaces", signedIn, s.listWorkspaces},
 		{"POST /v1/workspaces", administrator, s.createWorkspace},
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
@@ -142,18 +180,13 @@ func (s *server) routes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
+		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
 		{"DELETE /v1/workspaces/{workspace}/bans/{address}", editor, s.liftBan},
 		{"GET /v1/workspaces/{workspace}/{collection}", viewer, s.listEntities},
 		{"POST /v1/workspaces/{workspace}/{collection}", editor, s.createEntity},
 		{"GET /v1/workspaces/{workspace}/{collection}/{name}", viewer, s.getEntity},
 		{"PUT /v1/workspaces/{workspace}/{collection}/{name}", editor, s.putEntity},
 		{"DELETE /v1/workspaces/{workspace}/{collection}/{name}", editor, s.deleteEntity},
-
-		{"GET /metrics", signedIn, s.getMetrics},
-		{"GET /v1/snapshot", signedIn, s.getSnapshot},
-		{"GET /v1/plugins", signedIn, s.listPlugins},
-		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
-		{"POST /v1/filters/preview", signedIn, s.tryFilter},
 	}
 }
 
@@ -185,6 +218,10 @@ func New(options Options) http.Handler {
 	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))
 	root.Handle("/v1/", s.authenticate(api))
 	root.Handle("GET /metrics", s.authenticate(api))
+	if options.MCP {
+		api.Handle("POST "+mcpPath, s.handler(allow(user, s.agentServer().Serve)))
+		root.Handle(mcpPath, s.authenticate(api))
+	}
 	if options.Portal != nil {
 		root.Handle("GET "+portal.Path, options.Portal)
 		root.Handle("GET /{$}", http.RedirectHandler(portal.Path, http.StatusFound))

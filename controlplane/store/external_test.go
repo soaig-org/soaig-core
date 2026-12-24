@@ -91,7 +91,7 @@ func TestExternalUsers(t *testing.T) {
 	if err := s.AcceptExternalUser(ctx, store.ExternalUser{Subject: "issuer 2", Name: "ada", Groups: []string{"team"}}, code("x")); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("name of another: %v", err)
 	}
-	if _, err := s.UpdateUser(ctx, "ada", store.Rights{Administrator: true}, ""); !errors.Is(err, store.ErrExternal) {
+	if _, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{}, store.Rights{Administrator: true}, ""); !errors.Is(err, store.ErrExternal) {
 		t.Errorf("got %v", err)
 	}
 
@@ -111,6 +111,30 @@ func TestExternalUsers(t *testing.T) {
 	if err := s.AcceptExternalUser(ctx, ada, code("y")); !errors.Is(err, store.ErrNoRole) {
 		t.Errorf("got %v", err)
 	}
+}
+
+func TestProfileOfExternalUsers(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	putGroup(t, s, "team", roles("default", store.RoleEditor))
+	if _, err := s.CreateUser(ctx, "local", store.Profile{Email: "ada@example.com"}, store.Rights{}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	person := store.ExternalUser{Subject: "issuer 1", Name: "ada", FirstName: "Ada", LastName: "Lovelace", Email: "ada@example.com", Groups: []string{"team"}}
+	for i, lastName := range []string{"Lovelace", "Byron"} { // the provider changes it
+		person.LastName = lastName
+		if err := s.AcceptExternalUser(ctx, person, code(lastName)); err != nil {
+			t.Fatal(err)
+		}
+		want := store.Profile{FirstName: "Ada", LastName: lastName, Email: "ada@example.com"}
+		if got, err := s.User(ctx, "ada"); err != nil || got.Profile != want {
+			t.Errorf("sign in %d: %+v, %v", i, got, err)
+		}
+	}
+	// The address of the provider opens nothing here.
+	if got, err := s.Credentials(ctx, "ada@example.com"); err != nil || got.Name != "local" {
+		t.Errorf("%+v, %v", got, err)
+	}
+	expectTraceWithoutProfile(t, s)
 }
 
 func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
@@ -137,7 +161,7 @@ func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
 
 func TestDeletedWorkspaceLeavesGroups(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "payments", nil); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "payments", store.Limits{}); err != nil {
 		t.Fatal(err)
 	}
 	putGroup(t, s, "team", roles("payments", store.RoleEditor))

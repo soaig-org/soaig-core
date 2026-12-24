@@ -15,6 +15,7 @@ routes:
   - {name: both, service: api, hosts: [HOST], paths: [/both]}
   - {name: slow, service: slow, hosts: [HOST], paths: [/slow]}
   - {name: closed, service: closed, hosts: [HOST], paths: [/closed]}
+  - {name: cached, service: api, hosts: [HOST], paths: [/cached]}
   - {name: loops, service: api, hosts: [HOST], paths: [/loops]}
   - {name: grows, service: api, hosts: [HOST], paths: [/grows]}
 plugins:
@@ -29,6 +30,8 @@ plugins:
       max_body_size: 2000
   - {name: slow, plugin: data-mapper, route: slow, config: {response: {filter: .}}}
   - {name: closed, plugin: data-mapper, route: closed, config: {response: {filter: .}}}
+  - {name: cached, plugin: data-mapper, route: cached, config: {response: {filter: "{ method }"}}}
+  - {name: cache, plugin: response-cache, route: cached, config: {ttl: 60}}
   - {name: loops, plugin: data-mapper, route: loops, config: {request: {filter: "def f: f; f"}, timeout: 200}}
   - {name: grows, plugin: data-mapper, route: grows, config: {request: {filter: "def f: 1 + f; f"}, timeout: 200}}
 `
@@ -89,6 +92,20 @@ func TestDataMapperHasNoWayAround(t *testing.T) {
 	if response.StatusCode != 200 || body != "" || response.ContentLength > 0 {
 		t.Errorf("HEAD: got %d, %d bytes", response.StatusCode, response.ContentLength)
 	}
+}
+
+// The cache keeps what the filter gave, and not the answer of the service.
+func TestDataMapperFillsTheCache(t *testing.T) {
+	host := workspace(t, mapped)
+	engineAnswers(t, host)
+	const answer = `{"method":"GET"}`
+	eventually(t, "Soaig; hit "+answer, func() string {
+		response, body := send(t, host, "GET", "/cached", "", nil)
+		if body != answer {
+			t.Errorf("got %d %s", response.StatusCode, body)
+		}
+		return response.Header.Get("Cache-Status") + " " + body
+	})
 }
 
 func TestDataMapperSurvivesItsFilters(t *testing.T) {

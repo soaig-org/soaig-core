@@ -1,0 +1,76 @@
+# The same shop for the agents: a model with a budget for each person, and the catalog
+# as MCP tools.
+format: soaig/v1
+workspace: assistant
+
+services:
+  - { name: models, host: 127.0.0.1, port: 9000 }
+  - { name: catalog, host: 127.0.0.1, port: 9000 }
+
+routes:
+  - { name: models, service: models, paths: [/models], methods: [POST] }
+  - { name: catalog, service: catalog, paths: [/catalog] }
+
+consumers:
+  - { name: alice }
+  - { name: bruno }
+  - { name: chloe }
+
+# Their keys are "demo-" and the name of the consumer.
+keys:
+  - { name: alice, consumer: alice, sha256: c3fe0b469a6d4f19a25fbec114762d2186aa2c22888f52c5550a77fc104bcff3 }
+  - { name: bruno, consumer: bruno, sha256: 9dd1e6cdf6dce531b8171e5714256b2edaea4be17681d0c49247894c096d3e22 }
+  - { name: chloe, consumer: chloe, sha256: cb65e61e698acd0d8b458504e88c5596406aa9f461ee416547052ce1e09daac3 }
+
+plugins:
+  - { name: request-id, plugin: correlation-id }
+  - { name: metrics, plugin: prometheus }
+  - { name: countries, plugin: geoip }
+
+  - { name: models-key, plugin: key-auth, route: models }
+  # The model is false: it needs no key and answers the same thing to everyone.
+  - name: models-provider
+    plugin: llm-proxy
+    route: models
+    config: { format: openai, models: [demo-model] }
+  - name: alice-budget
+    plugin: token-budget
+    consumer: alice
+    config: { budgets: [{ window: day, tokens: 20000000 }] }
+  - name: bruno-budget
+    plugin: token-budget
+    consumer: bruno
+    config: { budgets: [{ window: day, tokens: 8000000 }], alert_at: 0.8 }
+  - name: chloe-budget
+    plugin: token-budget
+    consumer: chloe
+    config: { budgets: [{ window: day, tokens: 50000 }] }
+
+  - name: catalog-quota
+    plugin: rate-limiting
+    route: catalog
+    config:
+      by: ip
+      limits: [{ window: minute, limit: 60 }]
+  - name: catalog-tools
+    plugin: mcp
+    route: catalog
+    config:
+      instructions: The catalog of a bookshop that does not exist.
+      tools:
+        - name: search_books
+          description: Searches the books by title or author. Without search, returns all of them.
+          path: /books
+          query: { search: search }
+          input_schema:
+            type: object
+            properties:
+              search: { type: string, description: Part of a title or of the name of an author. }
+        - name: get_book
+          description: Returns one book from its number.
+          path: /books/{id}
+          input_schema:
+            type: object
+            required: [id]
+            properties:
+              id: { type: integer, minimum: 1 }

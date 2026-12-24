@@ -16,8 +16,8 @@
         "additionalProperties": false,
         "required": ["window", "limit"],
         "properties": {
-          "window": { "enum": ["second", "minute", "hour", "day"] },
-          "limit": { "type": "integer", "minimum": 1 }
+          "window": { "description": "Length of the window, which slides.", "enum": ["second", "minute", "hour", "day"] },
+          "limit": { "description": "Requests allowed in the window.", "type": "integer", "minimum": 1 }
         }
       }
     },

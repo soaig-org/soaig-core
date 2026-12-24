@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -60,6 +61,19 @@ type matchedRule struct {
 	Name string `json:"name,omitempty"`
 }
 
+// countryFinding is what a count by country is about, all the hours together.
+type countryFinding struct {
+	routeRef
+	Country string `json:"country"`
+	Finding string `json:"finding"`
+	Refused bool   `json:"refused"`
+}
+
+type countryCount struct {
+	countryFinding
+	Requests uint64 `json:"requests"`
+}
+
 type findingRuleKey struct {
 	routeRef
 	matchedRule
@@ -85,6 +99,7 @@ type findingRequest struct {
 	Method    string   `json:"method"`
 	Path      string   `json:"path"`
 	Client    string   `json:"client"`
+	Country   string   `json:"country,omitempty"`
 	Consumer  string   `json:"consumer,omitempty"`
 	Finding   string   `json:"finding"`
 	Refused   bool     `json:"refused"`
@@ -98,16 +113,18 @@ type findingRequest struct {
 
 // findingsReport is written by dataplane/soaig/findings.lua.
 type findingsReport struct {
-	Counts   []findingCount   `json:"counts"`
-	Rules    []findingRule    `json:"rules"`
-	Requests []findingRequest `json:"requests"`
+	Counts    []findingCount   `json:"counts"`
+	Countries []countryCount   `json:"countries"`
+	Rules     []findingRule    `json:"rules"`
+	Requests  []findingRequest `json:"requests"`
 }
 
 // findings joins the reports of the gateways.
 type findings struct {
-	counts   map[findingKind]uint64
-	rules    map[findingRuleKey]*findingRule
-	requests []findingRequest
+	counts    map[findingKind]uint64
+	countries map[countryFinding]uint64
+	rules     map[findingRuleKey]*findingRule
+	requests  []findingRequest
 }
 
 // add keeps what a report says of the workspaces that allowed accepts.
@@ -117,7 +134,21 @@ func (f *findings) add(report findingsReport, allowed func(workspace string) boo
 			f.counts[count.findingKind] += count.Requests
 		}
 	}
-	for _, rule := range report.Rules {
+	for _, count := range report.Countries {
+		if allowed(count.Workspace) {
+			f.countries[count.countryFinding] += count.Requests
+		}
+	}
+	f.addRules(report.Rules, allowed)
+	for _, request := range report.Requests {
+		if allowed(request.Workspace) {
+			f.requests = append(f.requests, request)
+		}
+	}
+}
+
+func (f *findings) addRules(rules []findingRule, allowed func(workspace string) bool) {
+	for _, rule := range rules {
 		if !allowed(rule.Workspace) {
 			continue
 		}
@@ -132,11 +163,6 @@ func (f *findings) add(report findingsReport, allowed func(workspace string) boo
 		}
 		known.Requests = requests
 	}
-	for _, request := range report.Requests {
-		if allowed(request.Workspace) {
-			f.requests = append(f.requests, request)
-		}
-	}
 }
 
 func (f *findings) sortedCounts() []findingCount {
@@ -147,6 +173,19 @@ func (f *findings) sortedCounts() []findingCount {
 	slices.SortFunc(counts, func(x, y findingCount) int {
 		return cmp.Or(x.At.Compare(y.At.Time), x.compare(y.routeRef), cmp.Compare(x.Finding, y.Finding),
 			cmp.Compare(strconv.FormatBool(x.Refused), strconv.FormatBool(y.Refused)))
+	})
+	return counts
+}
+
+// sortedCountries starts with the largest counts.
+func (f *findings) sortedCountries() []countryCount {
+	counts := []countryCount{}
+	for kind, requests := range f.countries {
+		counts = append(counts, countryCount{kind, requests})
+	}
+	slices.SortFunc(counts, func(x, y countryCount) int {
+		return cmp.Or(cmp.Compare(y.Requests, x.Requests), cmp.Compare(x.Country, y.Country), x.compare(y.routeRef),
+			cmp.Compare(x.Finding, y.Finding), cmp.Compare(strconv.FormatBool(x.Refused), strconv.FormatBool(y.Refused)))
 	})
 	return counts
 }
@@ -174,9 +213,14 @@ func (f *findings) latestRequests() []findingRequest {
 	return latest
 }
 
-func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
-	joined := findings{counts: map[findingKind]uint64{}, rules: map[findingRuleKey]*findingRule{}}
-	err := s.joinReports(r, s.Store.Findings, func(latest store.Report, allowed func(string) bool) error {
+// currentFindings joins what the gateways found suspicious.
+func (s *server) currentFindings(ctx context.Context) (findings, error) {
+	joined := findings{
+		counts:    map[findingKind]uint64{},
+		countries: map[countryFinding]uint64{},
+		rules:     map[findingRuleKey]*findingRule{},
+	}
+	err := s.joinReports(ctx, s.Store.Findings, func(latest store.Report, allowed func(string) bool) error {
 		var report findingsReport
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
@@ -184,14 +228,25 @@ func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
 		joined.add(report, allowed)
 		return nil
 	})
+	return joined, err
+}
+
+// findingsSince is the start of the first hour that the gateways remember.
+func (s *server) findingsSince() time.Time {
+	return s.Now().UTC().Truncate(time.Hour).Add(-(findingHours - 1) * time.Hour)
+}
+
+func (s *server) getFindings(w http.ResponseWriter, r *http.Request) error {
+	joined, err := s.currentFindings(r.Context())
 	if err != nil {
 		return err
 	}
 	reply(w, http.StatusOK, map[string]any{
-		"since":    s.Now().UTC().Truncate(time.Hour).Add(-(findingHours - 1) * time.Hour),
-		"counts":   joined.sortedCounts(),
-		"rules":    joined.sortedRules(),
-		"requests": joined.latestRequests(),
+		"since":     s.findingsSince(),
+		"counts":    joined.sortedCounts(),
+		"countries": joined.sortedCountries(),
+		"rules":     joined.sortedRules(),
+		"requests":  joined.latestRequests(),
 	})
 	return nil
 }

@@ -111,3 +111,18 @@ func TestActivityWithoutDatabase(t *testing.T) {
 		client{t: t, handler: handler(t, s, nil)}.do("GET", "/v1/activity", "", http.StatusInternalServerError)
 	}
 }
+
+func TestMissingSecrets(t *testing.T) {
+	c := client{t: t, handler: handler(t, fakeStore{activities: []store.Report{
+		report("", time.Second, `{"missing_secrets":[{"workspace":"shop","name":"openai"},{"workspace":"shop","name":"mistral"}]}`),
+		report("", time.Second, `{"missing_secrets":[{"workspace":"shop","name":"openai"}]}`),
+		report("pay", time.Second, `{"missing_secrets":[{"workspace":"shop","name":"foreign"}]}`),
+	}}, func() time.Time { return now })}
+	var names []string
+	for _, item := range c.do("GET", "/v1/activity", "", http.StatusOK)["missing_secrets"].([]any) {
+		names = append(names, item.(map[string]any)["name"].(string))
+	}
+	if len(names) != 2 || names[0] != "mistral" || names[1] != "openai" {
+		t.Errorf("got %v", names)
+	}
+}

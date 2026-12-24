@@ -2,7 +2,7 @@
 -- other processes of the gateway: one that loops or crashes only loses its own request.
 local soaig = require "soaig"
 
-local _M = { name = "data-mapper", version = "0.1.0", priority = 745 }
+local _M = { name = "data-mapper", version = "0.1.0", priority = 744 }
 
 local SOCKET = "/tmp/soaig/mapper.sock"
 local DURATION = "soaig_data_mapper_duration_seconds"

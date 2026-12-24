@@ -14,7 +14,7 @@ import (
 
 // banned is a ban that began and ends so many seconds from now.
 func banned(workspace, address string, from, to int64) string {
-	return fmt.Sprintf(`{"workspace":%q,"address":%q,"route":"orders","attacks":10,"abuse_score":90,"bans":1,"banned_at":%d,"expires_at":%d}`,
+	return fmt.Sprintf(`{"workspace":%q,"address":%q,"country":"FR","route":"orders","attacks":10,"abuse_score":90,"bans":1,"banned_at":%d,"expires_at":%d}`,
 		workspace, address, now.Unix()+from, now.Unix()+to)
 }
 
@@ -24,7 +24,7 @@ func getBans(t *testing.T, s fakeStore, query string) string {
 	var lines []string
 	for _, item := range c.do("GET", "/v1/bans"+query, "", http.StatusOK)["items"].([]any) {
 		b := item.(map[string]any)
-		lines = append(lines, fmt.Sprintf("%v/%v until %v", b["workspace"], b["address"], b["expires_at"]))
+		lines = append(lines, fmt.Sprintf("%v/%v %v until %v", b["workspace"], b["address"], b["country"], b["expires_at"]))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -45,14 +45,14 @@ func TestBansAreJoined(t *testing.T) {
 		},
 		clusters: []store.Cluster{{Name: "stolen"}},
 	}
-	want := "shop/192.0.2.5 until 2026-01-01T00:01:00Z\n" +
-		"shop/192.0.2.1 until 2026-01-01T00:02:00Z\n" +
-		"shop/192.0.2.2 until 2026-01-01T00:01:00Z\n" +
-		"bank/192.0.2.1 until 2026-01-01T00:01:00Z"
+	want := "shop/192.0.2.5 FR until 2026-01-01T00:01:00Z\n" +
+		"shop/192.0.2.1 FR until 2026-01-01T00:02:00Z\n" +
+		"shop/192.0.2.2 FR until 2026-01-01T00:01:00Z\n" +
+		"bank/192.0.2.1 FR until 2026-01-01T00:01:00Z"
 	if got := getBans(t, s, ""); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	if got := getBans(t, s, "?workspace=bank"); got != "bank/192.0.2.1 until 2026-01-01T00:01:00Z" {
+	if got := getBans(t, s, "?workspace=bank"); got != "bank/192.0.2.1 FR until 2026-01-01T00:01:00Z" {
 		t.Errorf("got %s", got)
 	}
 }

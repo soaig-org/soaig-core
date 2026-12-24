@@ -221,6 +221,57 @@ func TestUsers(t *testing.T) {
 	c.do("GET", path, "", http.StatusNotFound)
 }
 
+func TestProfiles(t *testing.T) {
+	c, _ := newClient(t)
+	create := func(name, profile string, status int) map[string]any {
+		t.Helper()
+		return c.do("POST", "/v1/users", fmt.Sprintf(`{"name":%q,"password":%q,%s}`, name, goodPassword, profile), status)
+	}
+	ada := create("ada", `"first_name":" Ada ","last_name":"Lovelace","email":"Ada@Example.com"`, http.StatusCreated)
+	if ada["first_name"] != "Ada" || ada["last_name"] != "Lovelace" || ada["email"] != "ada@example.com" {
+		t.Errorf("%v", ada)
+	}
+	if me := c.open("ADA@example.com", goodPassword).do("GET", "/v1/me", "", http.StatusOK); me["name"] != "ada" || me["first_name"] != "Ada" {
+		t.Errorf("%v", me)
+	}
+
+	for field, profile := range map[string]string{
+		"first_name": `"first_name":"` + strings.Repeat("a", 101) + `"`,
+		"last_name":  `"last_name":"a\u0000b"`,
+		"email":      `"email":"Ada <ada@example.org>"`,
+	} {
+		if got := problem(create("bob", profile, http.StatusUnprocessableEntity)); got != field {
+			t.Errorf("want %s, got %s", field, got)
+		}
+	}
+	if got := problem(create("bob", `"email":"ADA@example.com"`, http.StatusUnprocessableEntity)); got != "email" {
+		t.Errorf("same address: got %s", got)
+	}
+
+	const path, rights = "/v1/users/ada", `{"administrator":false,"roles":{}`
+	if got := c.do("PUT", path, rights+"}", http.StatusOK); got["email"] != "ada@example.com" {
+		t.Errorf("a client that ignores the profile removes it: %v", got)
+	}
+	if got := c.do("PUT", path, rights+`,"email":""}`, http.StatusOK); got["email"] != nil || got["first_name"] != "Ada" {
+		t.Errorf("%v", got)
+	}
+	c.do("PUT", path, rights+`,"email":"ada"}`, http.StatusUnprocessableEntity)
+	c.do("POST", "/v1/session", fmt.Sprintf(`{"name":"ada@example.com","password":%q}`, goodPassword), http.StatusUnauthorized)
+}
+
+func TestAddressesCannotBeUsedToGuessMore(t *testing.T) {
+	c, _ := newClient(t)
+	for _, spelling := range []string{"a@b.test", "A@b.test", "a@B.test", "a@b.Test", "A@B.TEST"} {
+		c.do("POST", "/v1/session", fmt.Sprintf(`{"name":%q,"password":"wrong"}`, spelling), http.StatusUnauthorized)
+	}
+	c.do("POST", "/v1/session", `{"name":"a@b.TEST","password":"wrong"}`, http.StatusTooManyRequests)
+}
+
+// problem returns the first field that an answer refuses.
+func problem(answer map[string]any) string {
+	return answer["error"].(map[string]any)["problems"].([]any)[0].(map[string]any)["path"].(string)
+}
+
 func TestAudit(t *testing.T) {
 	admin, _ := newClient(t)
 	ada := admin.signIn("ada", `"roles":{"*":"editor"}`)
@@ -294,15 +345,15 @@ func (brokenAccounts) Tokens(context.Context, string) ([]store.Token, error) {
 	return nil, errBroken
 }
 
-func (brokenAccounts) CreateToken(context.Context, string, string, string, time.Time) (store.Token, error) {
+func (brokenAccounts) CreateToken(context.Context, string, string, store.Token) (store.Token, error) {
 	return store.Token{}, errBroken
 }
 
-func (b brokenAccounts) PasswordHash(context.Context, string) (string, error) {
+func (b brokenAccounts) Credentials(context.Context, string) (store.Credentials, error) {
 	if b.hash == "" {
-		return "", errBroken
+		return store.Credentials{}, errBroken
 	}
-	return b.hash, nil
+	return store.Credentials{Name: "ada", PasswordHash: b.hash}, nil
 }
 
 func (brokenAccounts) OpenSession(context.Context, string, string, time.Time) error { return errBroken }

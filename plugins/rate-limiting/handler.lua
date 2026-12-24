@@ -25,6 +25,7 @@ function _M.prepare(config)
   }
 end
 
+--- Who the request is counted for, and whether it is an address.
 local function identity(conf)
   local by = conf.by
   if by == "route" then
@@ -42,7 +43,7 @@ local function identity(conf)
     end
   end
   -- Anonymous traffic is always counted per address.
-  return "ip:" .. soaig.request.ip()
+  return "ip:" .. soaig.request.ip(), true
 end
 
 --- Counts the request in one window. Returns whether it fits.
@@ -71,7 +72,8 @@ function _M.access(conf)
   local now = ngx.now()
   -- Counters belong to the binding: a limit set on a service is shared by all of
   -- its routes.
-  local base = conf._id .. ":" .. identity(conf) .. ":"
+  local client, is_address = identity(conf)
+  local base = conf._id .. ":" .. client .. ":"
   local tightest, tightest_remaining, tightest_reset
   local counted = {}
 
@@ -81,6 +83,10 @@ function _M.access(conf)
       -- A refused request does not consume the other quotas.
       for j, key in ipairs(counted) do
         soaig.counters.add(key, -1, conf.limits[j].window * 2, conf.shared)
+      end
+      if is_address then
+        -- For the plugin ban. The limit of a consumer or of a route says nothing of an address.
+        soaig.findings.note({ finding = "over_limit", refused = true })
       end
       local headers = { ["Retry-After"] = reset }
       if not conf.hide_headers then

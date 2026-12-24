@@ -4,7 +4,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -12,8 +11,9 @@ import (
 )
 
 func TestClusters(t *testing.T) {
-	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "payments", nil); err != nil {
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	if _, err := s.CreateWorkspace(ctx, "payments", store.Limits{}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := latest(t, s)
@@ -62,10 +62,7 @@ func TestClusters(t *testing.T) {
 	if err := s.DeleteCluster(ctx, "payments"); !errors.Is(err, store.ErrInUse) {
 		t.Errorf("got %v", err)
 	}
-	time.Sleep(2 * time.Millisecond)
-	if err := s.ForgetEphemeral(ctx, time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
+	execute(t, url, "UPDATE data_planes SET last_seen_at = now() - interval '2 hours'")
 	if err := s.DeleteCluster(ctx, "payments"); err != nil {
 		t.Error(err)
 	}

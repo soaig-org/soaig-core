@@ -1,0 +1,10 @@
+name: connection-limiting
+version: 0.1.0
+author: Soaig
+summary: Limits the requests that one address has in progress at the same time.
+category: traffic
+priority: 1940
+phases: [access, log]
+scopes: [global, service, route]
+protocols: [http, grpc]
+soaig: ">=0.5.0 <1.0.0"

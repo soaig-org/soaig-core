@@ -438,6 +438,124 @@ func (x *Report) GetStatus() []byte {
 	return nil
 }
 
+// Calls that have a price, counted since the gateway started. These are totals: the
+// next message repairs one that was lost.
+type Costs struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The same as in Hello.
+	Cluster    string `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	InstanceId string `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// Drawn at random when nginx starts: its counts start again from zero.
+	Run string `protobuf:"bytes,3,opt,name=run,proto3" json:"run,omitempty"`
+	// Grows with the counts. The control plane ignores a message that comes late.
+	Sequence uint64 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	// JSON list, written by dataplane/soaig/costs.lua.
+	Items         []byte `protobuf:"bytes,5,opt,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Costs) Reset() {
+	*x = Costs{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Costs) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Costs) ProtoMessage() {}
+
+func (x *Costs) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Costs.ProtoReflect.Descriptor instead.
+func (*Costs) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Costs) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *Costs) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *Costs) GetRun() string {
+	if x != nil {
+		return x.Run
+	}
+	return ""
+}
+
+func (x *Costs) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *Costs) GetItems() []byte {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type CostsSaved struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CostsSaved) Reset() {
+	*x = CostsSaved{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CostsSaved) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CostsSaved) ProtoMessage() {}
+
+func (x *CostsSaved) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CostsSaved.ProtoReflect.Descriptor instead.
+func (*CostsSaved) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{7}
+}
+
 var File_soaig_sync_v1_sync_proto protoreflect.FileDescriptor
 
 const file_soaig_sync_v1_sync_proto_rawDesc = "" +
@@ -467,10 +585,20 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\x06Report\x123\n" +
 	"\asent_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12)\n" +
 	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\fR\x06status2W\n" +
+	"\x06status\x18\x03 \x01(\fR\x06status\"\x86\x01\n" +
+	"\x05Costs\x12\x18\n" +
+	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1f\n" +
+	"\vinstance_id\x18\x02 \x01(\tR\n" +
+	"instanceId\x12\x10\n" +
+	"\x03run\x18\x03 \x01(\tR\x03run\x12\x1a\n" +
+	"\bsequence\x18\x04 \x01(\x04R\bsequence\x12\x14\n" +
+	"\x05items\x18\x05 \x01(\fR\x05items\"\f\n" +
+	"\n" +
+	"CostsSaved2\x97\x01\n" +
 	"\n" +
 	"ConfigSync\x12I\n" +
-	"\aConnect\x12\x1b.soaig.sync.v1.AgentMessage\x1a\x1d.soaig.sync.v1.ControlMessage(\x010\x01B8Z6github.com/soaig-org/soaig-core/internal/syncpb;syncpbb\x06proto3"
+	"\aConnect\x12\x1b.soaig.sync.v1.AgentMessage\x1a\x1d.soaig.sync.v1.ControlMessage(\x010\x01\x12>\n" +
+	"\vReportCosts\x12\x14.soaig.sync.v1.Costs\x1a\x19.soaig.sync.v1.CostsSavedB8Z6github.com/soaig-org/soaig-core/internal/syncpb;syncpbb\x06proto3"
 
 var (
 	file_soaig_sync_v1_sync_proto_rawDescOnce sync.Once
@@ -484,7 +612,7 @@ func file_soaig_sync_v1_sync_proto_rawDescGZIP() []byte {
 	return file_soaig_sync_v1_sync_proto_rawDescData
 }
 
-var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*AgentMessage)(nil),          // 0: soaig.sync.v1.AgentMessage
 	(*ControlMessage)(nil),        // 1: soaig.sync.v1.ControlMessage
@@ -492,18 +620,22 @@ var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*Snapshot)(nil),              // 3: soaig.sync.v1.Snapshot
 	(*Ack)(nil),                   // 4: soaig.sync.v1.Ack
 	(*Report)(nil),                // 5: soaig.sync.v1.Report
-	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
+	(*Costs)(nil),                 // 6: soaig.sync.v1.Costs
+	(*CostsSaved)(nil),            // 7: soaig.sync.v1.CostsSaved
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
 }
 var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	2, // 0: soaig.sync.v1.AgentMessage.hello:type_name -> soaig.sync.v1.Hello
 	4, // 1: soaig.sync.v1.AgentMessage.ack:type_name -> soaig.sync.v1.Ack
 	5, // 2: soaig.sync.v1.AgentMessage.report:type_name -> soaig.sync.v1.Report
 	3, // 3: soaig.sync.v1.ControlMessage.snapshot:type_name -> soaig.sync.v1.Snapshot
-	6, // 4: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
+	8, // 4: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
 	0, // 5: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
-	1, // 6: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	6, // [6:7] is the sub-list for method output_type
-	5, // [5:6] is the sub-list for method input_type
+	6, // 6: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
+	1, // 7: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	7, // 8: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	7, // [7:9] is the sub-list for method output_type
+	5, // [5:7] is the sub-list for method input_type
 	5, // [5:5] is the sub-list for extension type_name
 	5, // [5:5] is the sub-list for extension extendee
 	0, // [0:5] is the sub-list for field type_name
@@ -528,7 +660,7 @@ func file_soaig_sync_v1_sync_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_soaig_sync_v1_sync_proto_rawDesc), len(file_soaig_sync_v1_sync_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

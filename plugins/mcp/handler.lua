@@ -10,7 +10,7 @@ local soaig = require "soaig"
 local tools = require "plugins.mcp.tools"
 local views = require "plugins.mcp.views"
 
-local _M = { name = "mcp", version = "0.1.0", priority = 850 }
+local _M = { name = "mcp", version = "0.1.1", priority = 850 }
 
 local is_object, json = tools.is_object, tools.json
 

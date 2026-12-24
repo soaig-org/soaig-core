@@ -20,7 +20,7 @@ type DataPlane struct {
 	FirstSeenAt     time.Time       `json:"first_seen_at"`
 	LastSeenAt      time.Time       `json:"last_seen_at"`
 	// Ephemeral data planes are forgotten when they stop reporting.
-	Ephemeral bool `json:"-" db:"-"`
+	Ephemeral bool `json:"-"`
 }
 
 // SaveDataPlane records a report of a gateway.
@@ -37,17 +37,24 @@ func (s *Store) SaveDataPlane(ctx context.Context, d DataPlane) error {
 	return err
 }
 
+// lastGatewayRetention is how long the last gateways of a cluster stay known.
+const lastGatewayRetention = 24 * time.Hour
+
 // ForgetEphemeral removes the ephemeral gateways that reported nothing for a
-// while.
+// while. When their whole cluster is silent, they stay longer: a cluster that is down
+// must not look like one that never had a gateway.
 func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) error {
-	_, err := s.pool.Exec(ctx, "DELETE FROM data_planes WHERE ephemeral AND last_seen_at < now() - $1::interval", silence)
+	_, err := s.pool.Exec(ctx, `DELETE FROM data_planes AS gone WHERE ephemeral AND last_seen_at < now() - $1::interval
+		AND (last_seen_at < now() - $2::interval OR EXISTS (
+			SELECT FROM data_planes AS other WHERE other.cluster = gone.cluster AND other.last_seen_at >= now() - $1::interval))`,
+		silence, lastGatewayRetention)
 	return err
 }
 
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
-	// The activity names objects of every workspace: see Activities, Findings, TokenBudgets and Bans.
-	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at
+	// The activity names objects of every workspace: see the functions below.
+	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at, ephemeral
 		FROM data_planes ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -64,7 +71,7 @@ type Report struct {
 
 // Activities returns what each gateway said of the services and the consumers.
 func (s *Store) Activities(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' - 'budgets' - 'bans' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' - 'budgets' - 'bans' - 'countries' FROM data_planes WHERE status ? 'activity' ORDER BY name")
 }
 
 // Findings returns what the plugins of each gateway found suspicious.
@@ -75,6 +82,11 @@ func (s *Store) Findings(ctx context.Context) ([]Report, error) {
 // TokenBudgets returns what the consumers used of their token budgets on each gateway.
 func (s *Store) TokenBudgets(ctx context.Context) ([]Report, error) {
 	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'budgets' FROM data_planes WHERE status->'activity' ? 'budgets' ORDER BY name")
+}
+
+// Countries returns how many requests each gateway received from each country.
+func (s *Store) Countries(ctx context.Context) ([]Report, error) {
+	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'countries' FROM data_planes WHERE status->'activity' ? 'countries' ORDER BY name")
 }
 
 func (s *Store) reports(ctx context.Context, query string) ([]Report, error) {

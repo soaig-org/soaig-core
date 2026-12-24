@@ -77,6 +77,9 @@ func TestPodsAreNamedByKubernetes(t *testing.T) {
 			t.Errorf("%q: got %v", authorization, err)
 		}
 	}
+	if len(f.refused) != 1 || <-f.refused != "soaig.other" {
+		t.Error("the pod that no cluster accepts is not reported")
+	}
 }
 
 func TestCertificateWinsOverToken(t *testing.T) {

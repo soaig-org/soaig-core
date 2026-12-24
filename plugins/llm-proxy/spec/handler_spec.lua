@@ -154,9 +154,138 @@ describe("llm-proxy", function()
     end)
   end)
 
+  describe("with paths of its own", function()
+    local real_fall_back, replacements
+
+    before_each(function()
+      real_fall_back, replacements = soaig.request.fall_back, nil
+      soaig.request.fall_back = function(list) replacements = list end
+      soaig.secrets.get = function(name) return name ~= "none" and "key-of-" .. name or nil end
+    end)
+    after_each(function() soaig.request.fall_back = real_fall_back end)
+
+    local disabled
+    before_each(function() disabled = {} end)
+
+    --- Sends a call under /llm. Returns the request, the service and its path.
+    local function ask(items, body, options)
+      options = options or {}
+      options.path = "/llm" .. (options.path or "/chat/completions")
+      options.prefix_length, options.strip_path = 4, true
+      options.services = {}
+      for _, item in ipairs(items) do
+        options.services[item.provider] = { name = item.provider, disabled = disabled[item.provider] }
+      end
+      local request = call(plugin.prepare({ providers = items }), body, options)
+      local ctx = request.ctx.soaig
+      return request, ctx.service.name, ctx.path:sub(5)
+    end
+
+    local function others()
+      local list = {}
+      for i, replacement in ipairs(replacements or {}) do
+        list[i] = replacement.service
+      end
+      return list
+    end
+
+    it("finds the format, the address and the key", function()
+      local openai, anthropic = { provider = "openai" }, { provider = "anthropic", secret = "mine" }
+      for _, path in ipairs({ "/chat/completions", "/v1/chat/completions" }) do
+        local request, service, sent = ask({ openai }, CHAT, { path = path, headers = { Authorization = "Bearer mine" } })
+        assert.same({ "openai", "/chat/completions" }, { service, sent })
+        assert.same({ Authorization = "Bearer key-of-openai" }, request.request_headers)
+      end
+      local request, service, sent = ask({ openai, anthropic }, CHAT, { path = "/v1/messages" })
+      assert.same({ "anthropic", "/messages" }, { service, sent })
+      assert.same({ ["X-API-Key"] = "key-of-mine" }, request.request_headers)
+      assert.equal("anthropic", soaig.llm.call().format)
+      assert.is_nil(replacements)
+    end)
+
+    it("follows the order of the providers that have the model", function()
+      local items = {
+        { provider = "openai", models = { fast = "gpt-small", big = "gpt-big" } },
+        { provider = "mistral", models = { fast = "mistral-small", other = "mistral-other" } },
+        { provider = "ollama", models = { fast = "llama" } },
+      }
+      local request, service = ask(items, '{"model":"fast","stream":true}')
+      assert.equal("openai", service)
+      assert.equal('{"stream_options":{"include_usage":true},"model":"gpt-small","stream":true}', request.sent)
+      assert.same({ "mistral", "ollama" }, others())
+      replacements[1].change()
+      assert.equal('{"model":"mistral-small","stream":true}', ngx.req.get_body_data())
+      assert.same({ Authorization = "Bearer key-of-mistral" }, request.request_headers)
+      replacements[2].change()
+      assert.same({}, request.request_headers)
+
+      replacements = nil
+      assert.equal("mistral", select(2, ask(items, { model = "other" })))
+      assert.is_nil(replacements)
+      assert.same({ 403, "model_not_allowed" }, { code((ask(items, { model = "gpt-small" }))) })
+    end)
+
+    it("leaves out a provider without key, or turned off", function()
+      local items = { { provider = "openai", secret = "none", models = { m = "a" } }, { provider = "mine", models = { m = "b" } } }
+      local request, service = ask(items, CHAT)
+      assert.equal("mine", service)
+      assert.matches("no secret named none", request.logs[1].message)
+      disabled.mine = true
+      assert.same({ 503, "service_disabled" }, { code((ask(items, CHAT))) })
+      assert.same({ 503, "provider_key_missing" }, { code((ask({ items[1] }, CHAT))) })
+    end)
+
+    it("refuses what no provider serves", function()
+      local function refusal(provider, path, method)
+        return { code((ask({ { provider = provider } }, CHAT, { path = path, method = method }))) }
+      end
+      assert.same({ 404, "unknown_endpoint" }, refusal("mistral", "/responses"))
+      assert.same({ 404, "unknown_endpoint" }, refusal("openai", "/v1/messages"))
+      assert.same({ 404, "unknown_endpoint" }, refusal("openai", "/v1/files"))
+      assert.same({ 404, "unknown_endpoint" }, refusal("openai", "/files/chat/completions"))
+      assert.same({ 404, "unknown_endpoint" }, refusal("openai", "/chat/completions", "DELETE"))
+    end)
+
+    it("lists the models that clients may ask for", function()
+      local items = { { provider = "openai", models = { b = "x", a = "y" } }, { provider = "mistral", models = { b = "z" } } }
+      local document = cjson.decode(ask(items, nil, { path = "/v1/models", method = "GET" }).body())
+      assert.same({ "a", "b" }, { document.data[1].id, document.data[2].id })
+      assert.is_nil(document.data[3])
+
+      local list = { path = "/v1/models", method = "GET" }
+      assert.is_nil((ask({ { provider = "openai" } }, nil, list)).exited)
+      list = { path = "/v1/models", method = "GET", headers = { ["anthropic-version"] = "2023-06-01" } }
+      local request = ask({ { provider = "anthropic" } }, nil, list)
+      assert.equal("key-of-anthropic", request.request_headers["X-API-Key"])
+    end)
+
+    it("leaves the budget to token-budget", function()
+      assert.is_nil((ask({ { provider = "openai" } }, nil, { path = "/token-budget", method = "GET" })).exited)
+      assert.is_true(soaig.llm.call().asks_budget)
+    end)
+
+    it("knows the providers of its manifest", function()
+      local manifest = assert(io.open("plugins/llm-proxy/plugin.yaml")):read("*a")
+      local providers = require "plugins.llm-proxy.providers"
+      local count = 0
+      for name in manifest:match("\nservices:\n(.-)\nguard:"):gmatch("\n?  (%l+): {") do
+        assert.is_table(providers.KNOWN[name])
+        count = count + 1
+      end
+      for _ in pairs(providers.KNOWN) do
+        count = count - 1
+      end
+      assert.equal(0, count)
+    end)
+  end)
+
+  it("tells which secrets it needs", function()
+    local conf = prepare({ fallbacks = { { service = "a", models = {} }, { service = "b", secret = "other", models = {} } } })
+    assert.same({ "provider", "other" }, plugin.secrets(conf))
+  end)
+
   it("works without a key, for a service that has none", function()
-    local conf = prepare()
-    conf.secret = nil
+    local conf = plugin.prepare({ format = "openai", aliases = {}, models = {}, stream_usage = true })
     assert.same({}, call(conf, CHAT, { headers = { Authorization = "Bearer mine" } }).request_headers)
   end)
 
@@ -315,6 +444,16 @@ describe("llm-proxy", function()
     local _, shown = answer(request, "text/event-stream", { STREAM[1] .. "data: ", STREAM[3]:sub(7), "" })
     assert.same({ STREAM[1] .. "data: ", STREAM[3]:sub(7), "" }, shown)
     assert.equal(10, soaig.llm.call().usage.input)
+  end)
+
+  it("does not count again an answer that was kept", function()
+    local request = call(prepare(), { model = "m", stream = true })
+    soaig.llm.call().cached = true
+    local shown = answer(request, "text/event-stream", {
+      'data: {"choices":[{}],"usage":null}\n\n', 'data: {"choices":[],"usage":{"prompt_tokens":5}}\n\n', "data: [DONE]\n\n",
+    })
+    assert.equal('data: {"choices":[{}],"usage":null}\n\ndata: [DONE]\n\n', shown)
+    assert.is_nil(soaig.llm.call().usage)
   end)
 
   it("keeps the last text when the consumption comes with it, as Mistral sends it", function()

@@ -9,22 +9,20 @@
 # MINIMUM percent of Kong.
 set -eu
 cd "$(dirname "$0")/.."
+. bench/common.sh
 
 seconds=${1:-15} rounds=${2:-3}
 gateway_cpus=${GATEWAY_CPUS:-0} upstream_cpus=${UPSTREAM_CPUS:-1} load_cpus=${LOAD_CPUS:-2,3}
 connections=${CONNECTIONS:-64} minimum=${MINIMUM:-90}
 soaig_image=${SOAIG_GATEWAY_IMAGE:-soaig-gateway} load_image=${SOAIG_BENCH_IMAGE:-soaig-bench}
 kong_image=kong:3.9@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683
-nginx_image=openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637
 
-count() { nproc_list=$(echo "$1" | tr ',' ' '); total=0
-  for part in $nproc_list; do total=$((total + ${part#*-} - ${part%-*} + 1)); done; echo $total; }
 workers=$(count "$gateway_cpus")
 work=$(mktemp -d)
 network=soaig-bench-$$
 
 cleanup() {
-  docker rm -f "$network-upstream" "$network-gateway" > /dev/null 2>&1 || true
+  docker rm -fv "$network-upstream" "$network-gateway" > /dev/null 2>&1 || true
   docker network rm "$network" > /dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -60,18 +58,17 @@ wait_gateway() {
   done
 }
 
-measure() { # soaig|kong ROUTES PLUGINS: appends "requests/s p50 p99 errors"
+measure() { # soaig|kong ROUTES PLUGINS: appends "requests/s p50 p99 errors memory"
   sh bench/config.sh "$1" "$2" "$3" > "$work/config.yaml"
   start_gateway "$1" "$work/config.yaml"
   wait_gateway
   load 3 "$2" > /dev/null
-  load "$seconds" "$2" | awk '/^RESULT/ { print $2, $3, $4, $5 }' > "$work/last"
+  load "$seconds" "$2" | awk '/^RESULT/ { print $2, $3, $4, $5 }' > "$work/result"
+  echo "$(cat "$work/result") $(memory "$network-gateway")" > "$work/last"
   echo "$1, $2 route(s), $3: $(cat "$work/last")" >&2
   cat "$work/last" >> "$work/$1-$2-$3"
-  docker rm -f "$network-gateway" > /dev/null
+  docker rm -fv "$network-gateway" > /dev/null
 }
-
-median() { sort -n -k1 "$1" | awk '{ line[NR] = $0 } END { print line[int((NR + 1) / 2)] }'; }
 
 echo "$workers worker(s), $connections connections, median of $rounds rounds of $seconds s"
 echo
@@ -84,11 +81,14 @@ for scenario in "1 none" "100 none" "100 limit" "100 limit+key"; do
     measure soaig "$routes" "$plugins"
     measure kong "$routes" "$plugins"
   done
-  line="$(median "$work/soaig-$routes-$plugins") $(median "$work/kong-$routes-$plugins")"
-  echo "$line" | awk -v routes="$routes" -v plugins="$plugins" -v minimum="$minimum" '{
-    ratio = $1 / $5 * 100
-    printf "| %d route(s), plugins: %s | %d | %d | %.0f%% | %.1f / %.1f ms | %.1f / %.1f ms | %d / %d |\n", routes, plugins, $1, $5, ratio, $2, $3, $6, $7, $4, $8
+  soaig=$(median "$work/soaig-$routes-$plugins")
+  [ "$routes" = 1 ] || print_measure "$workers" "$connections" "$routes" "$(plugin_names "$plugins")" GET off "$soaig" >> "$work/measures"
+  echo "$soaig $(median "$work/kong-$routes-$plugins")" | awk -v routes="$routes" -v plugins="$plugins" -v minimum="$minimum" '{
+    ratio = $1 / $6 * 100
+    printf "| %d route(s), plugins: %s | %d | %d | %.0f%% | %.1f / %.1f ms | %.1f / %.1f ms | %d / %d |\n", routes, plugins, $1, $6, ratio, $2, $3, $7, $8, $4, $9
     exit ratio < minimum
   }' || failed=1
 done
+echo
+cat "$work/measures"
 [ "$failed" = 0 ] || { echo; echo "Soaig is under $minimum% of Kong."; exit 1; }

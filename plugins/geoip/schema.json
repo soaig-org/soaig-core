@@ -25,7 +25,7 @@
         "format": "country"
       }
     },
-    "header": {
+    "header_name": {
       "description": "Header that tells the country to the service, such as X-Country-Code. It replaces the one that the client sent. By default, the country is not sent.",
       "type": "string",
       "pattern": "^[A-Za-z0-9-]+$",

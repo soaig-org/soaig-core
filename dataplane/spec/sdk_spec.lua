@@ -6,6 +6,19 @@ local soaig = require "soaig"
 describe("soaig SDK", function()
   after_each(helpers.reset)
 
+  it("sends the request to another path or another service", function()
+    local services = { second = { name = "second" }, off = { name = "off", disabled = true }, calls = { name = "calls", grpc = true } }
+    local ctx = helpers.context({ path = "/llm/v1/chat", prefix_length = 4, strip_path = true, services = services }).ctx.soaig
+    soaig.request.set_path("/chat")
+    assert.equal("/llm/chat", ctx.path)
+    for _, name in ipairs({ "none", "off", "calls" }) do
+      assert.is_false(soaig.request.set_service(name))
+    end
+    assert.equal("orders", ctx.service.name)
+    assert.is_true(soaig.request.set_service("second"))
+    assert.equal("second", ctx.service.name)
+  end)
+
   it("gives each plugin its own state", function()
     helpers.context()
     soaig.state("a").x = 1
@@ -227,6 +240,16 @@ describe("soaig SDK", function()
     assert.is_nil(request.header["Content-Length"])
   end)
 
+  it("answers in place of the service, byte for byte", function()
+    local request = helpers.context()
+    soaig.response.replay(301, { location = "/new", ["x-a"] = { "1", "2" } }, "body")
+    assert.equal(301, request.status)
+    assert.equal(301, request.exited)
+    assert.is_true(request.ctx.soaig.exited)
+    assert.equal("body", request.body())
+    assert.same({ location = "/new", ["x-a"] = { "1", "2" }, ["Content-Length"] = 4 }, request.header)
+  end)
+
   describe("rewrite", function()
     --- A request to /orders/mcp, on the route /orders.
     local function on_route(options)
@@ -335,6 +358,24 @@ describe("soaig SDK", function()
     assert.same({ "p1", "attack", true, 5, rules }, { found.plugin_id, found.finding, found.refused, found.score, found.rules })
     assert.same({ "42", "GET", "/caf%E9", "192.0.2.1", "app" },
       { found.request_id, found.method, found.path, found.client, found.consumer })
+  end)
+
+  it("tells the country of a suspicious client when a plugin found it", function()
+    local countries = {}
+    for i, country in ipairs({ "FR", false, "a country" }) do
+      local request = helpers.context({ lifted_bans = {} })
+      if country then
+        soaig.request.annotate("country", country)
+      end
+      soaig.findings.record({ _id = "p1" }, { finding = "attack", rules = {} })
+      findings.flush()
+      countries[i] = {
+        findings.report({ routes = { request.ctx.soaig.route } }).requests[1].country or "none",
+        soaig.bans.find(soaig.addresses.parse("192.0.2.1")).country or "none",
+      }
+      helpers.reset()
+    end
+    assert.same({ { "FR", "FR" }, { "none", "none" }, { "none", "none" } }, countries)
   end)
 
   it("describes the budget of a consumer to the Admin API", function()

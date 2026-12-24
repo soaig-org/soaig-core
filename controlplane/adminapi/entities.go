@@ -81,6 +81,30 @@ func (s *server) listEntities(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// listProvided shows what the plugins bring, which the collections do not hold.
+func (s *server) listProvided(w http.ResponseWriter, r *http.Request) error {
+	workspace := r.PathValue("workspace")
+	if err := s.requireWorkspace(r.Context(), workspace); err != nil {
+		return err
+	}
+	entities, err := s.Store.Provided(r.Context(), workspace)
+	if err != nil {
+		return err
+	}
+	provided := map[string][]map[string]any{}
+	for _, kind := range []config.Kind{config.KindService, config.KindRoute, config.KindPlugin} {
+		provided[kind.Plural()] = []map[string]any{}
+	}
+	for _, e := range entities {
+		document := map[string]any{}
+		_ = json.Unmarshal(e.Spec, &document) // written by the catalog
+		document["id"], document["workspace"], document["provided_by"] = e.ID, e.Workspace, e.ProvidedBy
+		provided[e.Kind.Plural()] = append(provided[e.Kind.Plural()], document)
+	}
+	reply(w, http.StatusOK, provided)
+	return nil
+}
+
 func (s *server) getEntity(w http.ResponseWriter, r *http.Request) error {
 	kind, err := collection(r)
 	if err != nil {

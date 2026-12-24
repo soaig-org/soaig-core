@@ -1,0 +1,255 @@
+package monitoring
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+)
+
+const (
+	// A gateway that is silent for longer was removed, and is no news.
+	forgottenAfter = 24 * time.Hour
+
+	// Fewer errors say little about a service that few people call.
+	minServiceErrors = 5
+
+	// The gateways count the attacks by hour. At the beginning of an hour, its count
+	// says nothing yet: the hour before counts too.
+	hourStart = 10 * time.Minute
+	// A wave is this many suspicious requests, and this many times the usual number: the
+	// median of the hours before, so that a wave that lasts does not become usual.
+	minWave     = 100
+	waveFactor  = 5
+	hoursBefore = 22
+	// Fewer suspicious requests that went through may be false positives.
+	minNotRefused = 20
+
+	manyBans           = 10
+	manyWrongPasswords = 10
+	nearlyUsed         = 0.9
+)
+
+// Observation is what the control plane knows at one moment. Its names all come from the
+// configuration or from a verified identity, never from a client.
+type Observation struct {
+	Now            time.Time
+	Gateways       []Gateway
+	Services       []Service
+	Attacks        []Attacks
+	Bans           map[string]int // by workspace
+	Budgets        []Budget
+	Administrators []string // added lately
+	WrongPasswords int
+	// RefusedGateways are the names of those that could not connect.
+	RefusedGateways []string
+}
+
+// Gateway is the state of a gateway.
+type Gateway struct {
+	Name, Cluster string
+	// Silence is the time since its last report.
+	Silence time.Duration
+	// Ephemeral gateways are replaced by others with another name.
+	Ephemeral                                              bool
+	Online, Saturated, ConfigurationRefused, UpgradeNeeded bool
+}
+
+// Service is how a service answered over the last two minutes.
+type Service struct {
+	Workspace, Name           string
+	Requests, Errors          uint64
+	Targets, UnhealthyTargets int
+}
+
+// Attacks counts the suspicious requests of a route during one hour.
+type Attacks struct {
+	Workspace, Route string
+	Hour             time.Time
+	Refused          bool
+	Requests         uint64
+}
+
+// Budget is what a consumer used of its tokens.
+type Budget struct {
+	Workspace, Consumer string
+	Used, Limit         float64
+}
+
+// Detect applies every rule.
+func Detect(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for _, rule := range []func(Observation) []store.FoundProblem{
+		clusters, gateways, services, attacks, bans, budgets, platform,
+	} {
+		problems = append(problems, rule(o)...)
+	}
+	return problems
+}
+
+func clusters(o Observation) []store.FoundProblem {
+	known, online := map[string]int{}, map[string]int{}
+	for _, gateway := range o.Gateways {
+		if gateway.Silence < forgottenAfter {
+			known[gateway.Cluster]++
+		}
+		if gateway.Online {
+			online[gateway.Cluster]++
+		}
+	}
+	var problems []store.FoundProblem
+	for _, cluster := range slices.Sorted(maps.Keys(known)) {
+		if online[cluster] > 0 {
+			continue
+		}
+		message := fmt.Sprintf("No gateway of the cluster %s is online.", cluster)
+		if cluster == "" {
+			message = "None of the gateways without cluster is online."
+		}
+		problems = append(problems, found(store.ProblemKey{Kind: ClusterDown, Cluster: cluster}, message))
+	}
+	return problems
+}
+
+func gateways(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for _, g := range o.Gateways {
+		add := func(is bool, kind, what string) {
+			if is {
+				key := store.ProblemKey{Kind: kind, Cluster: g.Cluster, Object: g.Name}
+				problems = append(problems, found(key, fmt.Sprintf("The gateway %s %s.", g.Name, what)))
+			}
+		}
+		add(!g.Online && !g.Ephemeral && g.Silence < forgottenAfter, GatewayOffline, "does not report any more")
+		add(g.Online && g.ConfigurationRefused, ConfigurationRefused, "refused the last configuration and keeps the one before")
+		add(g.Online && g.Saturated, GatewaySaturated, "is saturated: requests wait")
+		add(g.Online && g.UpgradeNeeded, UpgradeNeeded, "runs an older version of Soaig than the control plane")
+	}
+	return problems
+}
+
+func services(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for _, s := range o.Services {
+		key := store.ProblemKey{Kind: ServiceFailing, Workspace: s.Workspace, Object: s.Name}
+		switch {
+		case s.Targets > 0 && s.UnhealthyTargets == s.Targets:
+			problems = append(problems, found(key, fmt.Sprintf("All %d targets of the service %s fail their health checks.", s.Targets, s.Name)))
+		case s.Errors >= minServiceErrors && s.Errors*2 >= s.Requests:
+			problems = append(problems, found(key, fmt.Sprintf("The service %s failed %d of its last %d requests.", s.Name, s.Errors, s.Requests)))
+		}
+	}
+	return problems
+}
+
+type route struct{ workspace, name string }
+
+// attacked is what the hours say of a route.
+type attacked struct {
+	// recent covers the current hour, before the others.
+	recent, notRefused uint64
+	before             map[time.Time]uint64
+}
+
+func attacks(o Observation) []store.FoundProblem {
+	since := o.Now.Add(-hourStart).Truncate(time.Hour)
+	routes := map[route]*attacked{}
+	for _, count := range o.Attacks {
+		key := route{count.Workspace, count.Route}
+		if routes[key] == nil {
+			routes[key] = &attacked{before: map[time.Time]uint64{}}
+		}
+		routes[key].add(count, since)
+	}
+	var problems []store.FoundProblem
+	for _, key := range slices.SortedFunc(maps.Keys(routes), func(x, y route) int {
+		return cmp.Or(cmp.Compare(x.workspace, y.workspace), cmp.Compare(x.name, y.name))
+	}) {
+		about := func(kind string) store.ProblemKey {
+			return store.ProblemKey{Kind: kind, Workspace: key.workspace, Object: key.name}
+		}
+		if seen := routes[key]; seen.isWave() {
+			problems = append(problems, found(about(AttackWave),
+				fmt.Sprintf("The route %s received %d suspicious requests within the hour, far more than usual.", key.name, seen.recent)))
+		}
+		if seen := routes[key]; seen.notRefused >= minNotRefused {
+			problems = append(problems, found(about(AttacksNotRefused),
+				fmt.Sprintf("The route %s let %d suspicious requests through within the hour: its protection only detects.", key.name, seen.notRefused)))
+		}
+	}
+	return problems
+}
+
+func (a *attacked) add(count Attacks, since time.Time) {
+	if count.Hour.Before(since) {
+		a.before[count.Hour] += count.Requests
+		return
+	}
+	a.recent += count.Requests
+	if !count.Refused {
+		a.notRefused += count.Requests
+	}
+}
+
+func (a *attacked) isWave() bool {
+	return a.recent >= minWave && a.recent >= waveFactor*a.usual()
+}
+
+// usual is the median of the hours before. The gateways do not report the quiet ones.
+func (a *attacked) usual() uint64 {
+	if len(a.before) <= hoursBefore/2 {
+		return 0
+	}
+	counts := slices.Sorted(maps.Values(a.before))
+	return counts[len(counts)-hoursBefore/2-1]
+}
+
+func bans(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for _, workspace := range slices.Sorted(maps.Keys(o.Bans)) {
+		if count := o.Bans[workspace]; count >= manyBans {
+			problems = append(problems, found(store.ProblemKey{Kind: ManyBans, Workspace: workspace},
+				fmt.Sprintf("%d addresses are banned in the workspace %s.", count, workspace)))
+		}
+	}
+	return problems
+}
+
+func budgets(o Observation) []store.FoundProblem {
+	// A consumer may have several budgets: the fullest one counts.
+	shares := map[route]float64{}
+	for _, budget := range o.Budgets {
+		if budget.Limit > 0 {
+			key := route{budget.Workspace, budget.Consumer}
+			shares[key] = max(shares[key], budget.Used/budget.Limit)
+		}
+	}
+	var problems []store.FoundProblem
+	for key, share := range shares {
+		if share >= nearlyUsed {
+			problems = append(problems, found(store.ProblemKey{Kind: BudgetNearlyUsed, Workspace: key.workspace, Object: key.name},
+				fmt.Sprintf("The consumer %s used %.0f%% of a token budget.", key.name, min(share, 1)*100)))
+		}
+	}
+	return problems
+}
+
+func platform(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	if o.WrongPasswords >= manyWrongPasswords {
+		problems = append(problems, found(store.ProblemKey{Kind: WrongPasswords},
+			fmt.Sprintf("%d wrong passwords were given to the control plane in %d minutes.", o.WrongPasswords, int(signalWindow.Minutes()))))
+	}
+	for _, name := range o.RefusedGateways {
+		problems = append(problems, found(store.ProblemKey{Kind: GatewayRefused, Object: name},
+			fmt.Sprintf("The gateway %s tries to connect and is refused.", name)))
+	}
+	for _, name := range o.Administrators {
+		problems = append(problems, found(store.ProblemKey{Kind: AdministratorAdded, Object: name},
+			fmt.Sprintf("%s received the rights of an administrator.", name)))
+	}
+	return problems
+}

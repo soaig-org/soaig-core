@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/pricing.json",
+  "title": "pricing",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["price"],
+  "properties": {
+    "price": {
+      "description": "Price of one call, such as 0.002. A change applies to the next calls. With 0, calls are counted and cost nothing.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000
+    },
+    "currency": {
+      "description": "Code of the currency, such as EUR or USD. Each currency has its own total.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "default": "EUR"
+    }
+  }
+}

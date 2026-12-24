@@ -40,6 +40,8 @@ type Store interface {
 	SaveDataPlane(context.Context, store.DataPlane) error
 	RegisterCluster(ctx context.Context, name string) error
 	ForgetEphemeral(ctx context.Context, silence time.Duration) error
+	SaveCosts(context.Context, store.CostReport) error
+	ForgetCostReports(context.Context) error
 }
 
 // Options configures the server.
@@ -53,7 +55,9 @@ type Options struct {
 	ServiceAccounts []string
 	// Revocations lists the certificates to refuse.
 	Revocations *pki.Revocations
-	Logger      *slog.Logger
+	// Refused receives the name of each gateway that proves it and may not connect.
+	Refused func(name string)
+	Logger  *slog.Logger
 }
 
 // Server implements the ConfigSync service.
@@ -74,6 +78,9 @@ type Server struct {
 
 // New returns a server. Run must be started for it to follow publications.
 func New(options Options) *Server {
+	if options.Refused == nil {
+		options.Refused = func(string) {}
+	}
 	return &Server{
 		Options: options, retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
 		checkPeriod: defaultCheckPeriod,
@@ -115,6 +122,9 @@ func (s *Server) followRevocations(ctx context.Context) {
 func (s *Server) forget(ctx context.Context) {
 	if err := s.Store.ForgetEphemeral(ctx, ephemeralRetention); err != nil && ctx.Err() == nil {
 		s.Logger.Error("cannot forget the data planes that left", "error", err)
+	}
+	if err := s.Store.ForgetCostReports(ctx); err != nil && ctx.Err() == nil {
+		s.Logger.Error("cannot forget the old reports of costs", "error", err)
 	}
 }
 

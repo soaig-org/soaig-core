@@ -1,0 +1,139 @@
+package monitoring_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/soaig-org/soaig-core/controlplane/monitoring"
+)
+
+var now = time.Date(2026, 1, 1, 12, 30, 0, 0, time.UTC)
+
+// kindsOf lists what the rules find, as kind:workspace:cluster:object.
+func kindsOf(o monitoring.Observation) []string {
+	if o.Now.IsZero() {
+		o.Now = now
+	}
+	found := []string{}
+	for _, p := range monitoring.Detect(o) {
+		found = append(found, strings.Join([]string{p.Kind, p.Workspace, p.Cluster, p.Object}, ":"))
+	}
+	slices.Sort(found)
+	return found
+}
+
+func check(t *testing.T, name string, o monitoring.Observation, want ...string) {
+	t.Helper()
+	if got := kindsOf(o); !slices.Equal(got, want) {
+		t.Errorf("%s: got %v, want %v", name, got, want)
+	}
+}
+
+func TestQuietFleet(t *testing.T) {
+	check(t, "nothing", monitoring.Observation{})
+	check(t, "a healthy gateway", monitoring.Observation{Gateways: []monitoring.Gateway{{Name: "a", Online: true}}})
+}
+
+func TestGateways(t *testing.T) {
+	up := monitoring.Gateway{Name: "up", Cluster: "shop", Online: true}
+	down := monitoring.Gateway{Name: "down", Cluster: "shop", Silence: time.Minute}
+	pod := monitoring.Gateway{Name: "pod", Cluster: "shop", Silence: time.Minute, Ephemeral: true}
+	removed := monitoring.Gateway{Name: "removed", Cluster: "shop", Silence: 25 * time.Hour}
+	fleet := func(gateways ...monitoring.Gateway) monitoring.Observation {
+		return monitoring.Observation{Gateways: gateways}
+	}
+	check(t, "one of two", fleet(up, down), "gateway_offline::shop:down")
+	check(t, "a replaced pod", fleet(up, pod))
+	check(t, "a whole cluster", fleet(pod, down), "cluster_down::shop:", "gateway_offline::shop:down")
+	check(t, "a removed gateway", fleet(removed))
+	check(t, "no cluster", fleet(monitoring.Gateway{Name: "g", Silence: time.Minute}), "cluster_down:::", "gateway_offline:::g")
+
+	ill := monitoring.Gateway{Name: "ill", Saturated: true, ConfigurationRefused: true, UpgradeNeeded: true}
+	silent := ill
+	silent.Name, silent.Silence = "silent", 25*time.Hour
+	ill.Online = true
+	check(t, "states of an online gateway", fleet(ill, silent),
+		"configuration_refused:::ill", "gateway_saturated:::ill", "upgrade_needed:::ill")
+}
+
+func TestServices(t *testing.T) {
+	check(t, "services", monitoring.Observation{Services: []monitoring.Service{
+		{Workspace: "w", Name: "fine", Requests: 100, Errors: 10},
+		{Workspace: "w", Name: "rare", Requests: 1, Errors: 1},
+		{Workspace: "w", Name: "failing", Requests: 10, Errors: 5},
+		{Workspace: "w", Name: "weak", Targets: 2, UnhealthyTargets: 1},
+		{Workspace: "w", Name: "dead", Targets: 2, UnhealthyTargets: 2},
+	}}, "service_failing:w::dead", "service_failing:w::failing")
+}
+
+func hours(route string, refused bool, perHour ...uint64) []monitoring.Attacks {
+	var counts []monitoring.Attacks
+	for ago, requests := range perHour {
+		hour := now.Truncate(time.Hour).Add(-time.Duration(ago) * time.Hour)
+		counts = append(counts, monitoring.Attacks{Workspace: "w", Route: route, Hour: hour, Refused: refused, Requests: requests})
+	}
+	return counts
+}
+
+func TestAttackWaves(t *testing.T) {
+	usual := slices.Repeat([]uint64{50}, 22)
+	for name, test := range map[string]struct {
+		counts []monitoring.Attacks
+		want   []string
+	}{
+		"few":                 {hours("r", true, 99), nil},
+		"sudden":              {hours("r", true, 100), []string{"attack_wave:w::r"}},
+		"usual":               {hours("r", true, slices.Concat([]uint64{200}, usual)...), nil},
+		"far more than usual": {hours("r", true, slices.Concat([]uint64{250}, usual)...), []string{"attack_wave:w::r"}},
+		"for hours":           {hours("r", true, 500, 500, 500, 500), []string{"attack_wave:w::r"}},
+		"over":                {hours("r", true, 0, 500), nil},
+		"let through":         {hours("r", false, 20), []string{"attacks_not_refused:w::r"}},
+		"rarely let through":  {hours("r", false, 19, 500), nil},
+		"two routes":          {append(hours("b", true, 100), hours("a", true, 100)...), []string{"attack_wave:w::a", "attack_wave:w::b"}},
+	} {
+		check(t, name, monitoring.Observation{Attacks: test.counts}, test.want...)
+	}
+	// Five minutes after the hour, a wave of the hour before still counts.
+	early := monitoring.Observation{Now: now.Truncate(time.Hour).Add(5 * time.Minute), Attacks: hours("r", true, 0, 500)}
+	check(t, "at the start of an hour", early, "attack_wave:w::r")
+}
+
+func TestBansAndBudgets(t *testing.T) {
+	check(t, "bans", monitoring.Observation{Bans: map[string]int{"calm": 9, "hit": 10}}, "many_bans:hit::")
+	check(t, "budgets", monitoring.Observation{Budgets: []monitoring.Budget{
+		{Workspace: "w", Consumer: "ada", Used: 95, Limit: 100},
+		{Workspace: "w", Consumer: "ada", Used: 1, Limit: 100},
+		{Workspace: "w", Consumer: "bob", Used: 89, Limit: 100},
+		{Workspace: "w", Consumer: "eve", Used: 1},
+	}}, "budget_nearly_used:w::ada")
+}
+
+func TestControlPlane(t *testing.T) {
+	check(t, "a forgotten password", monitoring.Observation{WrongPasswords: 9})
+	check(t, "all", monitoring.Observation{WrongPasswords: 10, RefusedGateways: []string{"old"}, Administrators: []string{"user ada"}},
+		"administrator_added:::user ada", "gateway_refused:::old", "wrong_passwords:::")
+}
+
+func TestKinds(t *testing.T) {
+	if monitoring.Family(monitoring.ClusterDown) != "stability" || monitoring.Family("later") != "" {
+		t.Error("wrong family")
+	}
+	for kind, want := range map[string]bool{monitoring.ClusterDown: false, monitoring.WrongPasswords: true, "later": true} {
+		if monitoring.OfPlatform(kind) != want {
+			t.Errorf("%s: want %v", kind, want)
+		}
+	}
+	if !monitoring.IsSeverity("info") || monitoring.IsSeverity("bad") {
+		t.Error("wrong severities")
+	}
+	if !monitoring.AtLeast("critical", "warning") || monitoring.AtLeast("info", "warning") {
+		t.Error("wrong order")
+	}
+	items := []string{"info", "critical", "warning"}
+	monitoring.SortBySeverity(items, func(s string) string { return s })
+	if !slices.Equal(items, []string{"critical", "warning", "info"}) {
+		t.Errorf("got %v", items)
+	}
+}

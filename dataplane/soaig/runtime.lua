@@ -7,6 +7,7 @@ local budgets = require "soaig.budgets"
 local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
 local dns = require "soaig.dns"
@@ -22,6 +23,7 @@ local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
+local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local gsub = string.gsub
@@ -33,9 +35,10 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "agent-guard", "ban", "correlation-id", "cors", "data-mapper", "fluent-bit", "geoip", "http-log", "ip-restriction",
-  "jwt", "key-auth", "llm-proxy", "mcp", "mock", "opentelemetry", "prometheus", "rate-limiting", "request-size-limiting",
-  "request-transformer", "response-transformer", "token-budget", "upstream-auth", "waf",
+  "acl", "agent-guard", "ban", "connection-limiting", "correlation-id", "cors", "data-mapper", "fluent-bit", "geoip",
+  "http-log", "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "opentelemetry",
+  "pricing", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer", "response-cache",
+  "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -76,6 +79,7 @@ function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   body.init(os.getenv("SOAIG_MAX_BODY_SIZE") or "10m", os.getenv("SOAIG_BODY_SIZE_CEILING") or "100m")
   dns.init()
+  costs.init()
   redis.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
@@ -90,14 +94,22 @@ function _M.init_worker()
   metrics.init_worker()
   activity.init_worker()
   budgets.init_worker()
+  costs.init_worker()
   findings.init_worker()
   saturation.init_worker()
+  traffic.init_worker()
   counters.init_worker()
   bans.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))
   countries.init_worker(os.getenv("SOAIG_GEOIP_DATABASE"))
+end
+
+--- The agent, which only runs with a control plane, finds the last costs beside the snapshot.
+function _M.exit_worker()
+  local has_agent = os.getenv("SOAIG_CONTROL_PLANE") ~= nil
+  costs.exit_worker(has_agent and config.folder() or nil)
 end
 
 --- Configuration of a step for this request: the one of its consumer, if any.
@@ -301,6 +313,20 @@ local function plan_of(ctx)
   return ctx.route and ctx.route.plan or ctx.snapshot and ctx.snapshot.global_plan
 end
 
+--- Shows the answer of the service to the plugin that asked for it, see
+-- soaig.response.observe.
+local function show(ctx, part, ...)
+  local observer = ctx.observer
+  if not observer or not ctx.accepted or ctx.failures then
+    return
+  end
+  local ok, err = xpcall(observer[part], traceback, ...)
+  if not ok then
+    ctx.observer = nil
+    ngx.log(ngx.ERR, "a plugin failed to observe an answer: ", err)
+  end
+end
+
 --- Prepares the document that takes the place of an error page of nginx.
 local function describe_error()
   local default = ERRORS[ngx.status] or { "error", "The gateway rejected this request." }
@@ -317,6 +343,11 @@ function _M.header_filter()
   local ctx = ngx.ctx.soaig
   if is_gateway_error(ctx) then
     describe_error()
+    if ctx then
+      ctx.observer = nil
+    end
+  elseif ctx and ctx.observer then
+    show(ctx, "head", ngx.status, ngx.resp.get_headers(0))
   end
   if ctx then
     run(plan_of(ctx), "header_filter", ctx)
@@ -348,6 +379,9 @@ function _M.body_filter()
   end
   local ctx = request.soaig
   if ctx then
+    if ctx.observer then
+      show(ctx, "chunk", ngx.arg[1] or "", ngx.arg[2])
+    end
     local plan = plan_of(ctx)
     if plan and plan.body_filter then
       run(plan, "body_filter", ctx)

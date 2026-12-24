@@ -110,7 +110,32 @@ local function compile_entry(entry, prepared)
       return nil, err
     end
   end
-  return { name = entry.plugin, handler = handler, config = config, by_consumer = by_consumer }
+  return {
+    name = entry.plugin,
+    handler = handler,
+    priority = entry.priority or handler.priority,
+    config = config,
+    by_consumer = by_consumer,
+  }
+end
+
+--- Adds to `needed` the names of the secrets that these entries, once compiled, need.
+-- A plugin tells them with an optional function, secrets(config).
+function _M.collect_secrets(entries, prepared, needed)
+  for _, entry in ipairs(entries or {}) do
+    local handler = registry[entry.plugin]
+    if handler.secrets then
+      local bindings = { entry.default }
+      for _, binding in pairs(entry.consumers or {}) do
+        bindings[#bindings + 1] = binding
+      end
+      for _, binding in pairs(bindings) do
+        for _, name in ipairs(handler.secrets(prepared[binding.id])) do
+          needed[name] = true
+        end
+      end
+    end
+  end
 end
 
 --- Compiles resolved plugin entries into one ordered list per phase.
@@ -124,8 +149,8 @@ function _M.compile(entries, prepared)
     compiled[i] = item
   end
   sort(compiled, function(a, b)
-    if a.handler.priority ~= b.handler.priority then
-      return a.handler.priority > b.handler.priority
+    if a.priority ~= b.priority then
+      return a.priority > b.priority
     end
     return a.name < b.name
   end)

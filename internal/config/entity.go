@@ -4,6 +4,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -46,6 +47,9 @@ type Entity struct {
 	Spec      json.RawMessage
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// ProvidedBy is the name of the plugin that brings this entity, see Provided. Empty
+	// for what people wrote.
+	ProvidedBy string `db:"-"`
 }
 
 // Problem is one reason why a configuration is rejected.
@@ -156,13 +160,30 @@ type KeySpec struct {
 
 // PluginSpec is the document of a plugin binding.
 type PluginSpec struct {
-	Name     string          `json:"name"`
-	Plugin   string          `json:"plugin"`
-	Enabled  bool            `json:"enabled"`
-	Service  string          `json:"service,omitempty"`
-	Route    string          `json:"route,omitempty"`
-	Consumer string          `json:"consumer,omitempty"`
-	Config   json.RawMessage `json:"config"`
+	Name     string `json:"name"`
+	Plugin   string `json:"plugin"`
+	Enabled  bool   `json:"enabled"`
+	Priority int    `json:"priority,omitempty"`
+	Service  string `json:"service,omitempty"`
+	Route    string `json:"route,omitempty"`
+	Consumer string `json:"consumer,omitempty"`
+	// Paths and Hosts are those of the route that the plugin brings.
+	Paths  []string        `json:"paths,omitempty"`
+	Hosts  []string        `json:"hosts,omitempty"`
+	Config json.RawMessage `json:"config"`
 }
 
-func (e Entity) ref() string { return fmt.Sprintf("%s/%s", e.Kind, e.Name) }
+// ref names what a person must change to fix the entity.
+func (e Entity) ref() string {
+	if e.ProvidedBy != "" {
+		return fmt.Sprintf("%s/%s", KindPlugin, e.ProvidedBy)
+	}
+	return fmt.Sprintf("%s/%s", e.Kind, e.Name)
+}
+
+// compareEntities orders entities by workspace, kind and name, then puts what people
+// wrote before what a plugin brings.
+func compareEntities(a, b Entity) int {
+	return cmp.Or(strings.Compare(a.Workspace, b.Workspace), strings.Compare(string(a.Kind), string(b.Kind)),
+		strings.Compare(a.Name, b.Name), strings.Compare(a.ProvidedBy, b.ProvidedBy))
+}

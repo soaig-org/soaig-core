@@ -12,25 +12,34 @@ type Token struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Scope is empty for a token with all the rights of its user.
+	Scope string `json:"scope,omitempty"`
 }
+
+// ScopeMonitoring is the scope of a token that only opens the monitoring.
+const ScopeMonitoring = "monitoring"
 
 // Caller is the user behind a session or a token.
 type Caller struct {
 	Name string
+	Profile
 	Rights
 	ExpiresAt time.Time
 	// Session tells a session from a named token.
 	Session bool
 	// External is true when the identity provider vouches for the user.
 	External bool
+	// Scope is the one of the token.
+	Scope string
 }
 
 // Authenticate finds the user of a session or a token that has not expired.
 func (s *Store) Authenticate(ctx context.Context, hash string) (Caller, error) {
 	var c Caller
-	err := s.pool.QueryRow(ctx, `SELECT users.name, administrator, roles, expires_at, tokens.name IS NULL, subject IS NOT NULL
+	err := s.pool.QueryRow(ctx, `SELECT users.name, first_name, last_name, email, administrator, roles, expires_at,
+		tokens.name IS NULL, subject IS NOT NULL, scope
 		FROM tokens JOIN users ON users.name = user_name WHERE hash = $1 AND expires_at > now()`, hash).
-		Scan(&c.Name, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External)
+		Scan(&c.Name, &c.FirstName, &c.LastName, &c.Email, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External, &c.Scope)
 	return one(c, err)
 }
 
@@ -60,7 +69,7 @@ func (s *Store) CloseSession(ctx context.Context, hash string) error {
 
 // Tokens lists the tokens of a user by name, without the sessions.
 func (s *Store) Tokens(ctx context.Context, user string) ([]Token, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, created_at, expires_at FROM tokens
+	rows, err := s.pool.Query(ctx, `SELECT name, created_at, expires_at, scope FROM tokens
 		WHERE user_name = $1 AND name IS NOT NULL ORDER BY name COLLATE "C"`, user)
 	if err != nil {
 		return nil, err
@@ -68,10 +77,10 @@ func (s *Store) Tokens(ctx context.Context, user string) ([]Token, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Token])
 }
 
-// CreateToken adds a token to a user.
-func (s *Store) CreateToken(ctx context.Context, user, name, hash string, expiresAt time.Time) (Token, error) {
-	rows, err := s.pool.Query(ctx, `INSERT INTO tokens (hash, user_name, name, expires_at) VALUES ($1, $2, $3, $4)
-		RETURNING name, created_at, expires_at`, hash, user, name, expiresAt)
+// CreateToken adds a token to a user, with the name, the end date and the scope of wanted.
+func (s *Store) CreateToken(ctx context.Context, user, hash string, wanted Token) (Token, error) {
+	rows, err := s.pool.Query(ctx, `INSERT INTO tokens (hash, user_name, name, expires_at, scope) VALUES ($1, $2, $3, $4, $5)
+		RETURNING name, created_at, expires_at, scope`, hash, user, wanted.Name, wanted.ExpiresAt, wanted.Scope)
 	if err != nil {
 		return Token{}, err
 	}

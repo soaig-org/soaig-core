@@ -3,7 +3,7 @@ local soaig = require "soaig"
 
 -- After the plugins that may refuse or count a request: a mocked API keeps its
 -- authentication and its quotas.
-local _M = { name = "mock", version = "0.1.0", priority = 700 }
+local _M = { name = "mock", version = "0.1.1", priority = 700 }
 
 local function has_content_type(headers)
   for name in pairs(headers) do

@@ -4,7 +4,9 @@
 local addresses = require "soaig.addresses"
 local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
+local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
 local fallback = require "soaig.fallback"
@@ -20,6 +22,7 @@ local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
+local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local soaig = {
@@ -30,6 +33,13 @@ local soaig = {
   service = {},
   consumer = {},
   credentials = {},
+  -- Texts that a gateway can lose without harm, see soaig.cache:
+  --   get(key, shared), or nil
+  --   set(key, text, seconds, shared)
+  -- The workers share them, up to SOAIG_CACHE_SIZE: then what was not used for the longest
+  -- time leaves. With `shared`, they are also in Redis for the other gateways, and `get`
+  -- is only for the access phase.
+  cache = { get = cache.get, set = cache.set },
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
   -- Counters in memory, see soaig.counters.
   counters = { get = counters.get, add = counters.add },
@@ -38,6 +48,7 @@ local soaig = {
   -- IPv4 and IPv6 addresses, see soaig.addresses.
   addresses = {
     parse = addresses.parse, ranges = addresses.ranges, within = addresses.within, is_public = addresses.is_public,
+    holder = addresses.holder,
   },
   -- Calls to other services, see soaig.http.
   http = { request = http.request, post = http.post },
@@ -48,8 +59,10 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
+  costs = {},
   -- Clients refused for a while, see soaig.bans.
   bans = { use = bans.use, add = bans.add, claim = bans.claim, hold = bans.hold },
+  traffic = {},
   llm = {},
 }
 
@@ -147,6 +160,11 @@ function soaig.request.country()
   return countries.of(ngx.var.binary_remote_addr)
 end
 
+--- Tells whether the plugins let the request go to its service, for the log phase.
+function soaig.request.was_sent()
+  return context().accepted == true
+end
+
 --- Changes a header of the request sent to the upstream.
 function soaig.request.set_header(name, value)
   ngx.req.set_header(name, value)
@@ -190,6 +208,25 @@ function soaig.request.rewrite(request)
   ngx.req.set_method(ngx["HTTP_" .. request.method])
   ngx.req.set_uri_args(request.query or {})
   ngx.req.set_body_data(request.body or "")
+  return true
+end
+
+--- Changes the path of the service that the request goes to, already encoded. The
+-- route stays the same.
+function soaig.request.set_path(path)
+  local ctx = context()
+  ctx.path = client_path(ctx, path)
+end
+
+--- Sends the request to another service of the workspace than the one of the route, in
+-- the access phase. Returns false when it does not exist, is turned off or speaks gRPC.
+function soaig.request.set_service(name)
+  local ctx = context()
+  local service = ctx.snapshot.service_names[ctx.route.workspace][name]
+  if not service or service.disabled or service.grpc then
+    return false
+  end
+  ctx.service = service
   return true
 end
 
@@ -445,6 +482,30 @@ function soaig.response.exit(status, body, headers)
   return ngx.exit(status)
 end
 
+--- Ends the request with these exact bytes, in place of the service. The headers may be
+-- the ones of soaig.response.observe.
+function soaig.response.replay(status, headers, body)
+  context().exited = true
+  ngx.status = status
+  for name, value in pairs(headers) do
+    ngx.header[name] = value
+  end
+  ngx.header["Content-Length"] = #body
+  -- Without this, nginx writes its own page for a redirection without body.
+  ngx.send_headers()
+  ngx.print(body)
+  return ngx.exit(status)
+end
+
+--- Shows the answer of the service as it was given, before any plugin changes it. For
+-- the access phase. `observer` holds two functions:
+--   head(status, headers)  called once
+--   chunk(text, last)      called for each part of the body
+-- Neither is called when the gateway answers, or a service that replaces the one asked.
+function soaig.response.observe(observer)
+  context().observer = observer
+end
+
 --- Ends the request with the standard error document.
 function soaig.response.error(status, code, message, headers)
   return soaig.response.exit(status, { error = { code = code, message = message } }, headers)
@@ -526,6 +587,21 @@ function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
 end
 
+--- Country of the client, when a plugin found it before this one. Nobody looks for it
+-- on a route that does not ask for it.
+local function known_country(ctx)
+  local country = ctx.annotations and ctx.annotations.country
+  return country and country:match("^%u%u$")
+end
+
+--- Tells the other plugins what this one found in the request, without showing it. `found`
+-- has the fields of soaig.findings.record.
+function soaig.findings.note(found)
+  local ctx = context()
+  ctx.findings = ctx.findings or {}
+  ctx.findings[#ctx.findings + 1] = found
+end
+
 --- Shows something suspicious in the page Security of the portal, in the access phase.
 -- `conf` is the configuration that the plugin received. `found` holds:
 --   finding   short name, such as "attack"
@@ -534,15 +610,15 @@ end
 --   rules     what matched, as a list of { id or name, message, fields }. A finding
 --             without rules is only counted. Never put there a value sent by the client.
 function soaig.findings.record(conf, found)
+  soaig.findings.note(found)
   local ctx = context()
-  ctx.findings = ctx.findings or {}
-  ctx.findings[#ctx.findings + 1] = found
   local consumer = ctx.consumer
   findings.record({
     route = ctx.route.id,
     plugin = conf._id,
     finding = found.finding,
     refused = found.refused or false,
+    country = known_country(ctx),
     score = found.score,
     rules = found.rules,
     request = {
@@ -555,10 +631,18 @@ function soaig.findings.record(conf, found)
   })
 end
 
---- What the plugins found suspicious in this request, as they gave it to
--- soaig.findings.record.
+--- What the plugins found in this request, as they gave it to soaig.findings.record or
+-- soaig.findings.note.
 function soaig.findings.list()
   return context().findings or {}
+end
+
+--- Adds the request to the calls that have a price, in the log phase. The Admin API gives
+-- what they cost each month, by consumer, service and route. `price` is a number, and
+-- `currency` a code of three capital letters.
+function soaig.costs.record(price, currency)
+  local ctx = context()
+  costs.record(ctx.route, ctx.consumer, price, currency)
 end
 
 --- Shows a budget of the current consumer in the Admin API, each time that it is used.
@@ -587,7 +671,15 @@ end
 -- only the ones that look at them refuse the client. Call soaig.bans.use in `prepare`.
 function soaig.bans.find(address)
   local ctx = context()
-  return bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
+  local client = bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
+  client.country = known_country(ctx)
+  return client
+end
+
+--- Shows a request on the map of the portal, under the country of its client: a code of
+-- two letters, or XX when it is unknown. For the access phase, once for each request.
+function soaig.traffic.count_country(country)
+  traffic.count_country(context().route.workspace, country)
 end
 
 -- models --------------------------------------------------------------------
@@ -599,6 +691,7 @@ end
 --   format       format of the provider, "openai" or "anthropic"
 --   model        name of the model, as the provider knows it
 --   request      document sent by the client, to be read only
+--   cached       true when a plugin gives again an earlier answer: nothing is consumed
 --   usage        once known: input (all of it), cached_input and cache_write (parts
 --                of input) and output, in tokens
 --   complete     true when `usage` is final
