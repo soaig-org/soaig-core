@@ -9,6 +9,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
+	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
 
 const (
@@ -42,6 +43,10 @@ type Config struct {
 	Monitoring, MCP bool
 	// SMTP sends the problems by email. It is nil without a server, and needs Monitoring.
 	SMTP *alerts.Server
+	// Marketplace is where plugins are installed from. It is empty when that is off.
+	Marketplace marketplace.Source
+	// MarketplaceKeys are the ones whose plugins are trusted.
+	MarketplaceKeys marketplace.Keys
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -75,7 +80,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
 		return c, err
 	}
-	if err = c.readMonitoring(getenv, or); err != nil {
+	if err = errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -95,6 +100,17 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
 	return c, err
+}
+
+// readMarketplace reads where the plugins come from, and who may sign them.
+func (c *Config) readMarketplace(getenv func(string) string, or func(name, fallback string) string) (err error) {
+	if source := or("SOAIG_MARKETPLACE", marketplace.Official); source != "off" {
+		c.Marketplace = marketplace.Source(source)
+	}
+	if c.MarketplaceKeys, err = marketplace.KeysFromEnv(getenv); err != nil {
+		return fmt.Errorf("SOAIG_MARKETPLACE_KEYS: %w", err)
+	}
+	return nil
 }
 
 // readMonitoring reads what finds the problems, and what tells them. Agents and emails need

@@ -1,10 +1,12 @@
 package marketplace
 
 import (
-	"crypto/ed25519"
+	"archive/tar"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path"
 	"path/filepath"
 
 	"go.yaml.in/yaml/v3"
@@ -18,6 +20,10 @@ func ReadManifest(dir string) (*config.Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseManifest(content)
+}
+
+func parseManifest(content []byte) (*config.Manifest, error) {
 	var manifest config.Manifest
 	if err := yaml.Unmarshal(content, &manifest); err != nil {
 		return nil, fmt.Errorf("plugin.yaml: %w", err)
@@ -27,8 +33,8 @@ func ReadManifest(dir string) (*config.Manifest, error) {
 
 // Install checks an archive, then puts the plugin in its own folder of dir. It replaces
 // the version that is there. On an error, that version stays.
-func (r *Release) Install(content []byte, key ed25519.PublicKey, soaig, dir string) error {
-	if err := r.Verify(content, key); err != nil {
+func (r *Release) Install(content []byte, keys Keys, soaig, dir string) error {
+	if err := r.Verify(content, keys); err != nil {
 		return err
 	}
 	if !config.ValidName(r.Name) {
@@ -60,6 +66,35 @@ func (r *Release) check(dir, soaig string) error {
 	if err != nil {
 		return err
 	}
+	return r.matches(manifest, soaig)
+}
+
+// Files checks an archive, and returns what the control plane needs of it.
+func (r *Release) Files(content []byte, keys Keys, soaig string) (config.PluginFiles, error) {
+	var files config.PluginFiles
+	if err := r.Verify(content, keys); err != nil {
+		return files, err
+	}
+	err := walk(content, func(header *tar.Header, archive io.Reader) (err error) {
+		switch path.Clean(header.Name) {
+		case r.Name + "/plugin.yaml":
+			files.Manifest, err = io.ReadAll(archive)
+		case r.Name + "/schema.json":
+			files.Schema, err = io.ReadAll(archive)
+		}
+		return err
+	})
+	if err != nil {
+		return files, err
+	}
+	manifest, err := parseManifest(files.Manifest)
+	if err != nil {
+		return files, err
+	}
+	return files, r.matches(manifest, soaig)
+}
+
+func (r *Release) matches(manifest *config.Manifest, soaig string) error {
 	if manifest.Name != r.Name || manifest.Version != r.Version {
 		return fmt.Errorf("the package holds %s %s instead of %s %s", manifest.Name, manifest.Version, r.Name, r.Version)
 	}

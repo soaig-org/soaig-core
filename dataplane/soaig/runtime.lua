@@ -55,25 +55,28 @@ local ERRORS = {
   [504] = { "upstream_timeout", "The upstream service did not answer in time." },
 }
 
---- Names in SOAIG_PLUGINS, where "bundled" stands for the official plugins.
+--- Names in SOAIG_PLUGINS, where "bundled" stands for the plugins of the image. The second
+-- result tells whether "installed" is there, for the ones that the control plane installs.
 function _M.allowed_plugins(value)
-  local names, seen = {}, {}
+  local names, seen, with_installed = {}, {}, false
   local function add(name)
     if not seen[name] then
       seen[name] = true
       names[#names + 1] = name
     end
   end
-  for name in (value or "bundled"):gmatch("[^,%s]+") do
+  for name in (value or "bundled,installed"):gmatch("[^,%s]+") do
     if name == "bundled" then
       for _, bundled in ipairs(BUNDLED) do
         add(bundled)
       end
+    elseif name == "installed" then
+      with_installed = true
     else
       add(name)
     end
   end
-  return names
+  return names, with_installed
 end
 
 function _M.init()

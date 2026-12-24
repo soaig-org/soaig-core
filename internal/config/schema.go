@@ -33,16 +33,21 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	if err != nil {
 		return schema{}, nil, err
 	}
+	s, err := parseSchema(name, content)
+	return s, content, err
+}
+
+func parseSchema(name string, content []byte) (schema, error) {
 	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(content))
 	if err != nil {
-		return schema{}, nil, fmt.Errorf("%s: %w", name, err)
+		return schema{}, fmt.Errorf("%s: %w", name, err)
 	}
 	object, ok := document.(map[string]any)
 	if !ok {
-		return schema{}, nil, fmt.Errorf("%s: not a JSON object", name)
+		return schema{}, fmt.Errorf("%s: not a JSON object", name)
 	}
 	compiled, err := compileSchema(name, object)
-	return schema{compiled: compiled, document: object}, content, err
+	return schema{compiled: compiled, document: object}, err
 }
 
 func compileSchema(name string, document map[string]any) (*jsonschema.Schema, error) {

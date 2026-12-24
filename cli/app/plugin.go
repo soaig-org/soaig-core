@@ -33,16 +33,17 @@ func plugin(ctx context.Context, args []string, env Env) error {
 func pluginInstall(ctx context.Context, args []string, env Env) error {
 	flags := newFlags("plugin install")
 	source := flags.String("from", marketplace.Official, "address of a catalog, or folder that holds it with the packages")
-	keyFile := flags.String("key", "", "public key of the marketplace")
+	keyFile := flags.String("key", "", "public key of another marketplace than the one of Soaig")
 	dir := flags.String("dir", "/etc/soaig/plugins", "folder of the plugins")
 	platform := flags.String("platform", "linux/"+runtime.GOARCH, "platform of the gateway")
 	if err := parse(flags, args, env, 1, 1); err != nil {
 		return err
 	}
-	if *keyFile == "" {
-		return errNoKey
+	var files []string
+	if *keyFile != "" {
+		files = append(files, *keyFile)
 	}
-	key, err := pki.LoadVerifyingKey(*keyFile)
+	keys, err := marketplace.TrustedKeys(files...)
 	if err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func pluginInstall(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	if err := release.Install(content, key, internal.Version, *dir); err != nil {
+	if err := release.Install(content, keys, internal.Version, *dir); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(env.Stdout, "installed: %s %s in %s\n", release.Name, release.Version, filepath.Join(*dir, release.Name))

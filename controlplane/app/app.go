@@ -42,7 +42,6 @@ const (
 
 // dependencies is what the servers share.
 type dependencies struct {
-	catalog *config.Catalog
 	tls     *tls.Config
 	signer  ed25519.PrivateKey
 	revoked *pki.Revocations
@@ -133,7 +132,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &dependencies{catalog: catalog, tls: tlsConfig, signer: signer, revoked: revoked, pods: pods, store: db}, nil
+	return &dependencies{tls: tlsConfig, signer: signer, revoked: revoked, pods: pods, store: db}, nil
 }
 
 // podVerifier returns nil when every data plane needs a certificate.
@@ -174,9 +173,10 @@ func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Sto
 
 func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
 	return adminapi.Options{
-		Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
+		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
 		Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
+		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
 }

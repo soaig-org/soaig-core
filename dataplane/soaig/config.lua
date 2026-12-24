@@ -7,6 +7,7 @@
 local cjson = require "cjson.safe"
 local file = require "soaig.file"
 local health = require "soaig.health"
+local plugins = require "soaig.plugins"
 local snapshot = require "soaig.snapshot"
 
 local _M = {}
@@ -44,7 +45,20 @@ function _M.read()
   if not document then
     return nil, "invalid JSON: " .. err
   end
-  return snapshot.build(document)
+  if type(document) ~= "table" then
+    return nil, "unsupported snapshot format"
+  end
+  local undo
+  undo, err = plugins.install(document.installed_plugins, _M.folder())
+  if not undo then
+    return nil, err
+  end
+  local built
+  built, err = snapshot.build(document)
+  if not built then
+    undo()
+  end
+  return built, err
 end
 
 --- Returns the active snapshot, or nil before the first one is loaded.

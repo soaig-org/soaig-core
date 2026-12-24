@@ -42,6 +42,7 @@ type Store interface {
 	ForgetEphemeral(ctx context.Context, silence time.Duration) error
 	SaveCosts(context.Context, store.CostReport) error
 	ForgetCostReports(context.Context) error
+	PluginPackage(ctx context.Context, plugin, sha256 string) (store.PluginPackage, error)
 }
 
 // Options configures the server.

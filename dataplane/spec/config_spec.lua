@@ -63,6 +63,28 @@ describe("config", function()
     assert.is_nil(config.last_error())
   end)
 
+  it("refuses a plugin that is not in its folder, and keeps the plugins of a bad snapshot out", function()
+    local plugins = require "soaig.plugins"
+    plugins.load({}, true)
+    write('{"format":1,"version":4}')
+    start()
+    write('{"format":1,"version":5,"installed_plugins":{"t-gone":{"version":"1.0.0"}}}')
+    local built, err = config.reload()
+    assert.is_nil(built)
+    assert.matches("'t%-gone' cannot be loaded", err)
+
+    local undone = false
+    local install = plugins.install
+    plugins.install = function() return function() undone = true end end
+    write('{"format":9,"version":6}')
+    assert.is_nil(config.reload())
+    plugins.install = install
+    assert.is_true(undone)
+    write("3")
+    assert.equal("unsupported snapshot format", select(2, config.reload()))
+    assert.equal(4, config.current().version)
+  end)
+
   it("keeps the previous version when the file is invalid", function()
     write('{"format":1,"version":4}')
     start()

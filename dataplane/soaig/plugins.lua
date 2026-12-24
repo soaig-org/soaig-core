@@ -9,7 +9,13 @@ local _M = {}
 -- "rewrite" runs before routing, so only global plugins can use it.
 _M.PHASES = { "rewrite", "access", "header_filter", "body_filter", "log" }
 
+-- Handlers that the current configuration may use, by name.
 local registry = {}
+
+-- The ones that nginx loaded when it started, and what the control plane may add.
+local own = {}
+local accepts_installed = false
+local installed = {}
 
 local function validate(name, handler)
   if type(handler) ~= "table" then
@@ -49,27 +55,112 @@ function _M.outdated(handler, folder)
   return bundled and is_older(handler.version, bundled) and bundled or nil
 end
 
+--- Returns the handler of a plugin, or nil and a message.
+local function load_handler(name)
+  local ok, handler = pcall(require, "plugins." .. name .. ".handler")
+  if not ok then
+    return nil, "plugin '" .. name .. "' cannot be loaded: " .. tostring(handler)
+  end
+  local valid, err = validate(name, handler)
+  if not valid then
+    return nil, "plugin '" .. name .. "' is invalid: " .. err
+  end
+  local newer = _M.outdated(handler)
+  if newer then
+    ngx.log(ngx.WARN, "the installed plugin ", name, " ", handler.version, " replaces the version ", newer,
+      " of this image: update it")
+  end
+  return handler
+end
+
 --- Loads the allowed plugins. Raises an error when one cannot be loaded: a
--- gateway must not start with a missing security plugin.
-function _M.load(names)
+-- gateway must not start with a missing security plugin. `with_installed` also allows the
+-- ones that come with the configuration.
+function _M.load(names, with_installed)
   local loaded = {}
   for _, name in ipairs(names) do
-    local ok, handler = pcall(require, "plugins." .. name .. ".handler")
-    if not ok then
-      error("plugin '" .. name .. "' cannot be loaded: " .. tostring(handler), 0)
-    end
-    local valid, err = validate(name, handler)
-    if not valid then
-      error("plugin '" .. name .. "' is invalid: " .. err, 0)
-    end
-    local newer = _M.outdated(handler)
-    if newer then
-      ngx.log(ngx.WARN, "the installed plugin ", name, " ", handler.version, " replaces the version ", newer,
-        " of this image: update it")
+    local handler, err = load_handler(name)
+    if not handler then
+      error(err, 0)
     end
     loaded[name] = handler
   end
-  registry = loaded
+  registry, own, installed, accepts_installed = loaded, loaded, {}, with_installed
+end
+
+--- Modules of a plugin that are already loaded.
+local function modules_of(name)
+  local prefix = "plugins." .. name .. "."
+  local found = {}
+  for module, value in pairs(package.loaded) do
+    if type(module) == "string" and module:sub(1, #prefix) == prefix then
+      found[module] = value
+    end
+  end
+  return found
+end
+
+local function replace_modules(name, modules)
+  for module in pairs(modules_of(name)) do
+    package.loaded[module] = nil
+  end
+  for module, value in pairs(modules) do
+    package.loaded[module] = value
+  end
+end
+
+--- Loads a version from the folder where the agent put it. The requests in progress keep
+-- the functions of the version that they started with. Returns the handler and the modules
+-- that it replaced, or nil and a message.
+local function load_version(name, version, folder)
+  local previous, search = modules_of(name), package.path
+  replace_modules(name, {})
+  package.path = folder .. "/plugins/" .. name .. "-" .. version .. "/?.lua;" .. search
+  local handler, err = load_handler(name)
+  package.path = search
+  if handler and handler.version ~= version then
+    handler, err = nil, "plugin '" .. name .. "' has the version " .. handler.version .. " instead of " .. version
+  end
+  if not handler then
+    replace_modules(name, previous)
+    return nil, err
+  end
+  return handler, previous
+end
+
+--- Makes the plugins that come with a configuration available, before it is compiled.
+-- `packages` holds their versions by name. Returns a function that undoes it, or nil and a
+-- message.
+function _M.install(packages, folder)
+  local wanted, handlers, replaced = {}, {}, {}
+  -- A plugin may call require later: it must find the modules of its own version.
+  local function restore_modules()
+    for name, modules in pairs(replaced) do
+      replace_modules(name, modules)
+    end
+  end
+  for name, handler in pairs(own) do
+    wanted[name] = handler
+  end
+  for name, wanted_package in pairs(accepts_installed and packages or {}) do
+    local handler = installed[name]
+    if not handler or handler.version ~= wanted_package.version then
+      local previous
+      handler, previous = load_version(name, wanted_package.version, folder)
+      if not handler then
+        restore_modules()
+        return nil, previous
+      end
+      replaced[name] = previous
+    end
+    wanted[name], handlers[name] = handler, handler
+  end
+  local before, installed_before = registry, installed
+  registry, installed = wanted, handlers
+  return function()
+    registry, installed = before, installed_before
+    restore_modules()
+  end
 end
 
 function _M.get(name)

@@ -544,8 +544,8 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 	file := func(content string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(content)} }
 	manifest := file("name: a")
 	for want, folder := range map[string]fstest.MapFS{
-		"cannot unmarshal":          {"a/plugin.yaml": file("- a")},
-		"does not match its folder": {"a/plugin.yaml": file("name: b")},
+		"cannot unmarshal":          {"a/plugin.yaml": file("- a"), "a/schema.json": file("{}")},
+		"does not match its folder": {"a/plugin.yaml": file("name: b"), "a/schema.json": file("{}")},
 		"does not exist":            {"a/plugin.yaml": manifest},
 		"invalid character":         {"a/plugin.yaml": manifest, "a/schema.json": file("x")},
 		"not a JSON object":         {"a/plugin.yaml": manifest, "a/schema.json": file("[]")},
@@ -577,6 +577,28 @@ func TestInstalledPluginReplacesTheOfficialOne(t *testing.T) {
 	}
 	if got, want := len(c.Plugins()), len(catalog(t).Plugins()); got != want {
 		t.Errorf("got %d plugins, want %d", got, want)
+	}
+}
+
+func TestCatalogWithInstalledPlugins(t *testing.T) {
+	bundled := catalog(t)
+	files := config.PluginFiles{Manifest: []byte("name: hello\nscopes: [global]"), Schema: []byte("{}")}
+	extended, err := bundled.With(map[string]config.PluginFiles{"hello": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(extended.Plugins()), len(bundled.Plugins())+1; got != want {
+		t.Errorf("got %d plugins, want %d", got, want)
+	}
+	document := []byte(`{"name":"greet","plugin":"hello"}`)
+	if _, _, err := extended.Normalize(config.KindPlugin, document); err != nil {
+		t.Error(err)
+	}
+	if _, _, err := bundled.Normalize(config.KindPlugin, document); err == nil {
+		t.Error("the first catalog changed")
+	}
+	if _, err := bundled.With(map[string]config.PluginFiles{"other": files}); err == nil {
+		t.Error("a plugin with the name of another one is accepted")
 	}
 }
 

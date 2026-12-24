@@ -98,7 +98,11 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err := tx.QueryRow(ctx, "SELECT nextval('snapshot_version')").Scan(&version); err != nil {
 		return nil, err
 	}
-	snapshot, err := s.catalog.Compile(entities, version)
+	catalog, err := s.readCatalog(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := catalog.Compile(entities, version)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +110,7 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err != nil {
 		return nil, err
 	}
-	if err := hosts.Check(s.withProvided(entities)); err != nil {
+	if err := hosts.Check(withProvided(catalog, entities)); err != nil {
 		return nil, err
 	}
 	if err := plugins.Check(entities); err != nil {
@@ -120,6 +124,9 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	snapshot.Clusters = make(map[string]config.SnapshotCluster, len(clusters))
 	for _, cluster := range clusters {
 		snapshot.Clusters[cluster.Name] = cluster.SnapshotCluster
+	}
+	if snapshot.InstalledPlugins, err = listPackages(ctx, tx); err != nil {
+		return nil, err
 	}
 	snapshot.LiftedBans, err = listLiftedBans(ctx, tx)
 	return snapshot, err

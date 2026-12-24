@@ -14,7 +14,8 @@ import (
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
-func (f fixture) reportCosts(t *testing.T, node string, costs *syncpb.Costs) error {
+// client connects with the certificate of a node, or without any.
+func (f fixture) client(t *testing.T, node string) syncpb.ConfigSyncClient {
 	t.Helper()
 	creds := credentials.NewTLS(nil)
 	if node != "" {
@@ -28,8 +29,13 @@ func (f fixture) reportCosts(t *testing.T, node string, costs *syncpb.Costs) err
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close() }()
-	_, err = syncpb.NewConfigSyncClient(conn).ReportCosts(t.Context(), costs)
+	t.Cleanup(func() { _ = conn.Close() })
+	return syncpb.NewConfigSyncClient(conn)
+}
+
+func (f fixture) reportCosts(t *testing.T, node string, costs *syncpb.Costs) error {
+	t.Helper()
+	_, err := f.client(t, node).ReportCosts(t.Context(), costs)
 	return err
 }
 

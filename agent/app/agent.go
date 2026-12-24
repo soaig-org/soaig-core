@@ -31,6 +31,7 @@ const (
 type agent struct {
 	Config
 	logger   *slog.Logger
+	client   syncpb.ConfigSyncClient
 	key      ed25519.PublicKey
 	gateway  *gateway
 	instance instance
@@ -80,15 +81,15 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 		return fmt.Errorf("reading the identifier of this gateway: %w", err)
 	}
 
-	a := &agent{Config: c, logger: logger, key: key, gateway: newGateway(c.ControlSocket), instance: self}
 	client := syncpb.NewConfigSyncClient(conn)
-	go (&costs{agent: a, client: client}).follow(ctx)
+	a := &agent{Config: c, logger: logger, client: client, key: key, gateway: newGateway(c.ControlSocket), instance: self}
+	go (&costs{agent: a}).follow(ctx)
 	backoff := c.MinBackoff
 	for {
 		// The delays are the ones of this loop, not those of gRPC, which grow to
 		// two minutes.
 		conn.ResetConnectBackoff()
-		connected, err := a.session(ctx, client)
+		connected, err := a.session(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}

@@ -62,7 +62,7 @@ func newCatalog(t *testing.T) *config.Catalog {
 func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options)) http.Handler {
 	t.Helper()
 	options := adminapi.Options{
-		Store: s, Catalog: newCatalog(t), Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
+		Store: s, Token: token, OpenAPI: api.OpenAPI, Schemas: api.Schemas,
 		Portal:       http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		NewerRelease: func() *releases.Release { return nil },
@@ -298,7 +298,7 @@ func TestLargeBodies(t *testing.T) {
 }
 
 func TestPlugins(t *testing.T) {
-	c := client{t: t, handler: handler(t, nil, nil)}
+	c := client{t: t, handler: handler(t, fakeStore{}, nil)}
 	if got := names(c.do("GET", "/v1/plugins", "", http.StatusOK)); !slices.Contains(got, "key-auth") {
 		t.Errorf("got %v", got)
 	}
@@ -336,6 +336,8 @@ type fakeStore struct {
 	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, countriesError, liftedError, workspacesError error
 	costsError, monthsError                                                                                                                                    error
 
+	catalogError, installedError error
+
 	costs  []store.Cost
 	months []store.CostMonth
 
@@ -346,6 +348,17 @@ type fakeStore struct {
 }
 
 var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func (f fakeStore) Catalog(context.Context) (*config.Catalog, error) {
+	if f.catalogError != nil {
+		return nil, f.catalogError
+	}
+	return config.NewCatalog(api.Schemas, plugins.Folders("")...)
+}
+
+func (f fakeStore) InstalledPlugins(context.Context) ([]store.InstalledPlugin, error) {
+	return nil, f.installedError
+}
 
 func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {
 	status := json.RawMessage("{}")

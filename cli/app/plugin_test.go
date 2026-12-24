@@ -50,7 +50,7 @@ func TestPlugin(t *testing.T) {
 	run(t, map[string]string{"SOAIG_PLUGINS_DIR": installed}, file, "validate", "-").want(t, 0, "valid")
 	install("--key", public, "hello@0.1.0").want(t, 0, "installed: hello 0.1.0")
 
-	install("hello").want(t, 1, "--key is required")
+	install("hello").want(t, 1, "the signature of the package is not valid")
 	install("--key", "none", "hello").want(t, 1, "none")
 	install("--key", public, "other").want(t, 1, `no plugin "other"`)
 	install("--key", public, "--from", installed, "hello").want(t, 1, "marketplace.json")

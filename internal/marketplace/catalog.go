@@ -4,6 +4,7 @@ package marketplace
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,6 +25,10 @@ type Catalog struct {
 // Plugin is a plugin with its versions, the newest first.
 type Plugin struct {
 	Name       string    `json:"name"`
+	Summary    string    `json:"summary"`
+	Category   string    `json:"category"`
+	Author     string    `json:"author"`
+	License    string    `json:"license"`
 	Repository string    `json:"repository"`
 	Versions   []Version `json:"versions"`
 }
@@ -59,8 +64,16 @@ const ThirdPartyWarning = "This plugin comes from a third party. Soaig is not re
 
 // ThirdParty tells whether the source is somewhere else than in the repositories of Soaig.
 func (r *Release) ThirdParty() bool {
-	return !strings.HasPrefix(r.Repository, "https://github.com/soaig-org/")
+	return ThirdParty(r.Repository)
 }
+
+// ThirdParty tells whether a source is somewhere else than in the repositories of Soaig.
+func ThirdParty(repository string) bool {
+	return !strings.HasPrefix(repository, "https://github.com/soaig-org/")
+}
+
+// ErrUnknownPlugin is returned for a name that is not in the catalog.
+var ErrUnknownPlugin = errors.New("the marketplace has no plugin")
 
 // ParseCatalog reads marketplace.json.
 func ParseCatalog(content []byte) (*Catalog, error) {
@@ -77,41 +90,61 @@ func ParseCatalog(content []byte) (*Catalog, error) {
 // Find returns the package to install. Without a version, it is the newest one that
 // works with this version of Soaig.
 func (c *Catalog) Find(name, version, soaig, platform string) (*Release, error) {
+	found, err := c.search(name, version, soaig, func(p Package) bool { return p.Platform == platform || p.Platform == AnyPlatform })
+	if err != nil {
+		return nil, err
+	}
+	return found[0], nil
+}
+
+// FindAll does the same for every platform: a control plane may have gateways of each.
+func (c *Catalog) FindAll(name, version, soaig string) ([]*Release, error) {
+	return c.search(name, version, soaig, func(Package) bool { return true })
+}
+
+func (c *Catalog) search(name, version, soaig string, wanted func(Package) bool) ([]*Release, error) {
 	i := slices.IndexFunc(c.Plugins, func(p Plugin) bool { return p.Name == name })
 	if i < 0 {
-		return nil, fmt.Errorf("the marketplace has no plugin %q", name)
+		return nil, fmt.Errorf("%w %q", ErrUnknownPlugin, name)
 	}
+	plugin := c.Plugins[i]
 	reason := fmt.Errorf("the plugin %s has no version %s", name, version)
 	if version == "" {
 		reason = fmt.Errorf("no version of the plugin %s works with Soaig %s", name, soaig)
 	}
-	for _, v := range c.Plugins[i].Versions {
+	for _, v := range plugin.Versions {
 		if version != "" && v.Version != version {
 			continue
 		}
-		found, err := v.find(name, soaig, platform)
+		err := v.Usable(soaig)
 		if err == nil {
-			found.Repository = c.Plugins[i].Repository
-			return found, nil
+			found := plugin.releases(v, wanted)
+			if len(found) > 0 {
+				return found, nil
+			}
+			err = errors.New("it has no package for this platform")
 		}
 		if version != "" {
-			return nil, err
+			return nil, fmt.Errorf("%s %s: %w", name, v.Version, err)
 		}
 	}
 	return nil, reason
 }
 
-func (v Version) find(name, soaig, platform string) (*Release, error) {
-	if v.Withdrawn != "" {
-		return nil, fmt.Errorf("%s %s is withdrawn: %s", name, v.Version, v.Withdrawn)
-	}
-	if err := Supports(v.Soaig, soaig); err != nil {
-		return nil, fmt.Errorf("%s %s: %w", name, v.Version, err)
-	}
-	for _, p := range v.Packages {
-		if p.Platform == platform || p.Platform == AnyPlatform {
-			return &Release{Name: name, Version: v.Version, Package: p}, nil
+func (p Plugin) releases(v Version, wanted func(Package) bool) []*Release {
+	var found []*Release
+	for _, candidate := range v.Packages {
+		if wanted(candidate) {
+			found = append(found, &Release{Name: p.Name, Version: v.Version, Repository: p.Repository, Package: candidate})
 		}
 	}
-	return nil, fmt.Errorf("%s %s has no package for %s", name, v.Version, platform)
+	return found
+}
+
+// Usable returns an error when nobody should install this version with this Soaig.
+func (v Version) Usable(soaig string) error {
+	if v.Withdrawn != "" {
+		return fmt.Errorf("it is withdrawn: %s", v.Withdrawn)
+	}
+	return Supports(v.Soaig, soaig)
 }

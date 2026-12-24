@@ -36,7 +36,6 @@ type costsReport struct {
 // report at a time: a report must never overtake another.
 type costs struct {
 	*agent
-	client syncpb.ConfigSyncClient
 	// known is the version of the last counts that the control plane saved.
 	known  string
 	failed bool

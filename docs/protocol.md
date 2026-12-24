@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md) and [0037](adr/0037-costs.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md) and [0046](adr/0046-installed-plugins.md).
 
 ## Who talks to whom
 
@@ -16,7 +16,9 @@ sequenceDiagram
     A->>C: Hello (version on disk, cluster, identifier)
     C->>A: Headers: accepted
     C->>A: Snapshot, if the version differs
-    A->>A: Check the signature, replace the file
+    A->>A: Check the signature
+    A->>C: GetPackage, for each plugin that is not on the disk
+    A->>A: Check the package, replace the file
     A->>G: POST /reload
     G->>A: Every worker runs it
     A->>C: Ack
@@ -84,12 +86,23 @@ The calls that the plugin `pricing` counts take another way, `ReportCosts`: a re
 - The control plane leaves out the months before the last one, and what a cluster says of a workspace that it does not serve.
 - An older control plane answers `UNIMPLEMENTED`. The agent tries again, so an update within the month loses nothing.
 
+## Installed plugins
+
+A snapshot lists the plugins that an administrator installed, with their version and the SHA-256 of their package for each platform. The agent downloads the missing ones with `GetPackage`, a request with an answer, on the same connection.
+
+- The agent checks the signature of the marketplace, with the key of Soaig or those of `SOAIG_MARKETPLACE_KEYS`. The signature of the snapshot is not enough: the control plane chooses the plugins, but cannot write one.
+- Each version has its own folder, `plugins/<name>-<version>`, beside the snapshot. The file changes once every plugin is there.
+- The gateway loads the plugins with the snapshot, in each worker, without restarting nginx. A plugin that cannot be loaded refuses the snapshot, and the previous version keeps running.
+- Once the snapshot runs, the agent removes the versions that it does not need. A gateway that restarts finds its plugins on the disk: keep its folder on a volume.
+- `NOT_FOUND` means that another version was just installed: its snapshot follows.
+
 ## When something fails
 
 | Failure | What happens |
 | --- | --- |
 | The control plane or its database stops | The gateway serves its last configuration, and can restart with it. The agent reconnects after a random delay that grows to 10 seconds |
 | The signature is wrong | `Ack` with an error. The file is not touched |
+| A plugin cannot be downloaded, or its signature is wrong | `Ack` with an error. The file is not touched, and the agent tries again every 10 seconds |
 | The gateway refuses the snapshot | `Ack` with an error, and the previous file comes back. The next publication or connection brings another snapshot |
 | The disk is full, nginx does not answer, or some workers are late | `Ack` with an error. The agent tries the same snapshot every 10 seconds, until it works or a newer one arrives |
 | A notification of the database is lost | Each instance of the control plane reads the latest version every 30 seconds |
@@ -118,6 +131,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 | `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type |
 | `upstreams`, `consumers` | By identifier |
 | `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
+| `installed_plugins` | By name: the version, and the SHA-256 of the package by platform |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
 | `lifted_bans` | Workspace, address and time of the bans that an editor lifted: the ones that began before do not count any more |
 | `clusters` | Only in the snapshot of the gateways without cluster |

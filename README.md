@@ -212,6 +212,18 @@ curl -X PUT http://localhost:8001/v1/workspaces/default \
 
 A plugin outside the list is refused, whoever configures it. A list that leaves out a plugin still in use, even disabled, is refused too: delete it from the workspace first. `null` allows every plugin again.
 
+### Install a plugin
+
+The control plane installs the plugins of the [marketplace](https://github.com/soaig-org/soaig-marketplace) on every gateway, without a restart. `GET /v1/marketplace` lists them, with their versions, and an administrator chooses:
+
+```bash
+curl -X PUT http://localhost:8001/v1/installed-plugins/mock \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"version": "0.1.2"}'
+```
+
+Without a version, it is the newest one that works with your Soaig. The control plane and the gateways check the signature of the package. `DELETE` on the same address uninstalls the plugin, unless a configuration still uses it. Nothing is updated without you: after an update of Soaig, look at the versions of your plugins too. When `third_party` is true, the plugin does not come from Soaig, which is not responsible for its code: install it only if you trust its author.
+
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
 ## Share a control plane between projects
@@ -315,7 +327,7 @@ Gateway:
 | `SOAIG_TOKEN_FILE` | | Token of the Kubernetes pod, presented to the control plane in place of a certificate |
 | `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
-| `SOAIG_PLUGINS` | `bundled` | Plugins that may run, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
+| `SOAIG_PLUGINS` | `bundled,installed` | Plugins that may run: `bundled` for those of the image, `installed` for those that the control plane installs, or names, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
 | `SOAIG_TLS_MIN_VERSION` | `1.2` | Oldest version of TLS that clients may use: `1.2` or `1.3`. TLS 1.0 and 1.1 are always refused |
@@ -347,6 +359,7 @@ Control plane:
 | `SOAIG_OIDC_NAME` | `SSO` | Name of the provider on the button of the portal |
 | `SOAIG_OIDC_GROUPS_CLAIM` | `groups` | Field of the identity token that lists the groups |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins. Give it the same plugins as the gateways |
+| `SOAIG_MARKETPLACE` | the one of Soaig | Where administrators install plugins from: address of a catalog, or folder that holds it with the packages, for a network without access to the Internet. `off` installs nothing |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
@@ -356,6 +369,8 @@ Control plane:
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
+
+Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketplaces than the one of Soaig, separated by commas. Whoever holds one of these keys can run code in your gateways.
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 

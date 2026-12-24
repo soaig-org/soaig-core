@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	ConfigSync_Connect_FullMethodName     = "/soaig.sync.v1.ConfigSync/Connect"
 	ConfigSync_ReportCosts_FullMethodName = "/soaig.sync.v1.ConfigSync/ReportCosts"
+	ConfigSync_GetPackage_FullMethodName  = "/soaig.sync.v1.ConfigSync/GetPackage"
 )
 
 // ConfigSyncClient is the client API for ConfigSync service.
@@ -35,6 +36,9 @@ type ConfigSyncClient interface {
 	// Apart from the stream, because the gateway must know that its counts are saved
 	// before it forgets them.
 	ReportCosts(ctx context.Context, in *Costs, opts ...grpc.CallOption) (*CostsSaved, error)
+	// Archive of a plugin that a snapshot lists. Apart from the stream, so that a large
+	// one does not hold the configurations and the reports back.
+	GetPackage(ctx context.Context, in *PackageRequest, opts ...grpc.CallOption) (*Package, error)
 }
 
 type configSyncClient struct {
@@ -68,6 +72,16 @@ func (c *configSyncClient) ReportCosts(ctx context.Context, in *Costs, opts ...g
 	return out, nil
 }
 
+func (c *configSyncClient) GetPackage(ctx context.Context, in *PackageRequest, opts ...grpc.CallOption) (*Package, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Package)
+	err := c.cc.Invoke(ctx, ConfigSync_GetPackage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConfigSyncServer is the server API for ConfigSync service.
 // All implementations must embed UnimplementedConfigSyncServer
 // for forward compatibility.
@@ -80,6 +94,9 @@ type ConfigSyncServer interface {
 	// Apart from the stream, because the gateway must know that its counts are saved
 	// before it forgets them.
 	ReportCosts(context.Context, *Costs) (*CostsSaved, error)
+	// Archive of a plugin that a snapshot lists. Apart from the stream, so that a large
+	// one does not hold the configurations and the reports back.
+	GetPackage(context.Context, *PackageRequest) (*Package, error)
 	mustEmbedUnimplementedConfigSyncServer()
 }
 
@@ -95,6 +112,9 @@ func (UnimplementedConfigSyncServer) Connect(grpc.BidiStreamingServer[AgentMessa
 }
 func (UnimplementedConfigSyncServer) ReportCosts(context.Context, *Costs) (*CostsSaved, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportCosts not implemented")
+}
+func (UnimplementedConfigSyncServer) GetPackage(context.Context, *PackageRequest) (*Package, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPackage not implemented")
 }
 func (UnimplementedConfigSyncServer) mustEmbedUnimplementedConfigSyncServer() {}
 func (UnimplementedConfigSyncServer) testEmbeddedByValue()                    {}
@@ -142,6 +162,24 @@ func _ConfigSync_ReportCosts_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ConfigSync_GetPackage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PackageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigSyncServer).GetPackage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigSync_GetPackage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigSyncServer).GetPackage(ctx, req.(*PackageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ConfigSync_ServiceDesc is the grpc.ServiceDesc for ConfigSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -152,6 +190,10 @@ var ConfigSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportCosts",
 			Handler:    _ConfigSync_ReportCosts_Handler,
+		},
+		{
+			MethodName: "GetPackage",
+			Handler:    _ConfigSync_GetPackage_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
