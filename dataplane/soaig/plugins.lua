@@ -62,11 +62,12 @@ local function prepare(handler, binding)
   end
   local config = binding.config
   if handler.prepare then
-    local err
-    config, err = handler.prepare(config)
-    if not config then
-      return nil, err or "invalid configuration"
+    -- An error of a plugin refuses the configuration, as an invalid one does.
+    local completed, prepared, err = pcall(handler.prepare, config)
+    if not completed or not prepared then
+      return nil, completed and err or prepared or "invalid configuration"
     end
+    config = prepared
   end
   config._id = binding.id
   return config

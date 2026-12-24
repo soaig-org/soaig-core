@@ -53,6 +53,9 @@ describe("plugins.compile", function()
         if config.bad == "message" then
           return nil, "is bad"
         end
+        if config.bad == "crash" then
+          error("no such option", 0)
+        end
         return not config.bad and { ready = config.value } or nil
       end,
     }))
@@ -116,6 +119,7 @@ describe("plugins.compile", function()
       { { plugin = "t-none" }, "plugin 't-none' is not allowed on this node" },
       { { plugin = "t-two", default = { config = { bad = "message" } } }, "plugin 't-two': is bad" },
       { { plugin = "t-two", default = { config = { bad = true } } }, "plugin 't-two': invalid configuration" },
+      { { plugin = "t-two", default = { config = { bad = "crash" } } }, "plugin 't-two': no such option" },
       { { plugin = "t-two", consumers = { c = { config = { bad = true } } } }, "plugin 't-two': invalid configuration" },
     }
     for _, case in ipairs(cases) do
