@@ -3,12 +3,9 @@
 local soaig = require "soaig"
 
 -- After the bans, and before the authentication: a refusal must cost little.
-local _M = { name = "connection-limiting", version = "0.1.0", priority = 1940 }
+local _M = { name = "connection-limiting", version = "0.1.1", priority = 1940 }
 
 local REFUSED = "soaig_connections_refused_total"
--- A worker that crashes never gives back what it counted. With a counter for each hour,
--- this is forgotten after two hours at most, as are the streams that last longer.
-local PERIOD = 3600
 
 soaig.metrics.define(REFUSED, "counter", "Requests refused because their address has too many in progress.")
 
@@ -33,26 +30,18 @@ local function client_of(conf)
   return soaig.addresses.holder(address)
 end
 
-local function leave(counter)
-  soaig.counters.add(counter, -1, PERIOD * 2)
-end
-
 function _M.access(conf)
   local client = client_of(conf)
   if not client then
     return
   end
-  local key = "connections:" .. conf._id .. ":" .. client .. ":"
-  local period = math.floor(ngx.now() / PERIOD)
-  local counter = key .. period
-  local current, err = soaig.counters.add(counter, 1, PERIOD * 2)
-  if not current then
+  local counter, err = soaig.counters.enter("connections:" .. conf._id .. ":" .. client, conf.connections)
+  if counter == nil then
     -- Never block traffic because memory is full.
     soaig.log.error("connection-limiting: request not counted: ", err)
     return
   end
-  if current + soaig.counters.get(key .. (period - 1)) > conf.connections then
-    leave(counter)
+  if not counter then
     -- For the plugin ban.
     soaig.findings.note({ finding = "over_limit", refused = true })
     soaig.metrics.inc(REFUSED, soaig.metrics.labels({ { "workspace", soaig.route.get().workspace } }))
@@ -65,7 +54,7 @@ end
 function _M.log()
   local counter = soaig.state("connection-limiting").counter
   if counter then
-    leave(counter)
+    soaig.counters.leave(counter)
   end
 end
 

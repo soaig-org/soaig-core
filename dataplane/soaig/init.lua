@@ -42,7 +42,7 @@ local soaig = {
   cache = { get = cache.get, set = cache.set },
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
   -- Counters in memory, see soaig.counters.
-  counters = { get = counters.get, add = counters.add },
+  counters = { get = counters.get, add = counters.add, enter = counters.enter, leave = counters.leave },
   log = {},
   crypto = {},
   -- IPv4 and IPv6 addresses, see soaig.addresses.
@@ -579,6 +579,18 @@ end
 function soaig.credentials.find(kind, identifier)
   local credentials = context().snapshot.credentials[kind]
   return credentials and credentials[identifier]
+end
+
+--- Tells whether a credential opens this workspace now: its consumer is there, and it has
+-- not expired. The request stays without consumer.
+function soaig.credentials.is_valid(kind, identifier)
+  local credential = soaig.credentials.find(kind, identifier)
+  if not credential or (credential.expires_at and credential.expires_at <= ngx.time()) then
+    return false
+  end
+  local ctx = context()
+  local consumer = ctx.snapshot.consumers[credential.consumer]
+  return consumer ~= nil and consumer.workspace == ctx.route.workspace
 end
 
 --- Value of a secret of the workspace, see soaig.secrets. Read it for each
