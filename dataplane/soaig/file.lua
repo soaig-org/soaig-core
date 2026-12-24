@@ -7,6 +7,8 @@ ffi.cdef [[
 typedef struct { size_t count; char **paths; char reserved[128]; } soaig_glob_t;
 int glob(const char *pattern, int flags, void *on_error, soaig_glob_t *result);
 void globfree(soaig_glob_t *result);
+void *malloc(size_t size);
+void free(void *block);
 ]]
 
 --- Paths that match a shell pattern, in alphabetical order.
@@ -32,6 +34,38 @@ function _M.read(name)
   content, err = file:read("*a")
   file:close()
   return content, err
+end
+
+local CHUNK_BYTES = 64 * 1024
+
+--- Reads a large file outside of the memory of Lua. A text of this size would let
+-- each worker keep as much garbage before it cleans its memory. Returns the bytes,
+-- which are freed with this value, and their count, or nil and a message.
+function _M.load(name)
+  local file, err = io.open(name, "rb")
+  if not file then
+    return nil, err
+  end
+  local size
+  size, err = file:seek("end")
+  file:seek("set", 0)
+  local block, count = size and ffi.C.malloc(math.max(1, size)), 0
+  if block == nil then
+    file:close()
+    return nil, name .. ": " .. (err or "not enough memory")
+  end
+  local bytes = ffi.gc(ffi.cast("uint8_t *", block), ffi.C.free)
+  while count < size do
+    local chunk = file:read(math.min(CHUNK_BYTES, size - count))
+    if not chunk then
+      file:close()
+      return nil, name .. ": the file changed while it was read"
+    end
+    ffi.copy(bytes + count, chunk, #chunk)
+    count = count + #chunk
+  end
+  file:close()
+  return bytes, count
 end
 
 -- The formats that change with each version, such as the ones of databases, write

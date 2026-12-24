@@ -2,9 +2,10 @@
 -- addresses use: https://maxmind.github.io/MaxMind-DB/
 -- A binary tree leads from the bits of an address to a record.
 local bit = require "bit"
+local ffi = require "ffi"
 
 local band, rshift = bit.band, bit.rshift
-local byte, sub = string.byte, string.sub
+local byte = string.byte
 
 local _M = {}
 
@@ -15,13 +16,26 @@ local SEPARATOR = 16
 -- Deeper than any real record. It stops the pointers that turn in circles.
 local MAX_DEPTH = 32
 
---- Number written on `size` bytes. It fails after the end of the file.
-local function unsigned(content, first, size)
+--- Number written on `size` bytes. The caller knows that they are in the file.
+-- Positions count from 0.
+local function unsigned(bytes, first, size)
   local value = 0
   for i = first, first + size - 1 do
-    value = value * 256 + byte(content, i)
+    value = value * 256 + bytes[i]
   end
   return value
+end
+
+--- Fails when a value goes after the end of the file.
+local function check_end(section, position, size)
+  if position + size > section.size then
+    error("a record goes after the end of the file")
+  end
+end
+
+local function checked_unsigned(section, position, size)
+  check_end(section, position, size)
+  return unsigned(section.bytes, position, size)
 end
 
 local decode
@@ -30,11 +44,12 @@ local decode
 local readers = {}
 
 local function read_text(section, position, size)
-  return sub(section.content, position, position + size - 1), position + size
+  check_end(section, position, size)
+  return ffi.string(section.bytes + position, size), position + size
 end
 
 local function read_number(section, position, size)
-  return unsigned(section.content, position, size), position + size
+  return checked_unsigned(section, position, size), position + size
 end
 
 readers[2] = read_text
@@ -76,50 +91,50 @@ local POINTER_OFFSETS = { 0, 2048, 526336, 0 }
 local function read_pointer(section, position, control, depth)
   local size = rshift(band(control, 0x18), 3) + 1
   local high = size < 4 and band(control, 7) * 256 ^ size or 0
-  local target = high + unsigned(section.content, position, size) + POINTER_OFFSETS[size]
+  local target = high + checked_unsigned(section, position, size) + POINTER_OFFSETS[size]
   return (decode(section, section.start + target, depth + 1)), position + size
 end
 
---- Value at a position. `section` holds the content of the file, and the position
--- that the pointers count from.
+--- Value at a position. `section` holds the bytes of the file, their count, and
+-- the position that the pointers count from.
 function decode(section, position, depth)
   if depth > MAX_DEPTH then
     error("a record is too deep")
   end
-  local content = section.content
-  local control = unsigned(content, position, 1)
+  local control = checked_unsigned(section, position, 1)
   position = position + 1
   local kind = rshift(control, 5)
   if kind == 1 then
     return read_pointer(section, position, control, depth)
   end
   if kind == 0 then
-    kind = unsigned(content, position, 1) + 7
+    kind = checked_unsigned(section, position, 1) + 7
     position = position + 1
   end
   local size = band(control, 31)
   if size > 28 then
     local length = size - 28
-    size = unsigned(content, position, length) + SIZE_OFFSETS[length]
+    size = checked_unsigned(section, position, length) + SIZE_OFFSETS[length]
     position = position + length
   end
   local read = readers[kind] or error("unknown type " .. kind)
   return read(section, position, size, depth)
 end
 
--- Next node, for the bit 0 or 1 of the address, by size of a record in bits.
+-- Next node, for the bit 0 or 1 of the address, by size of a record in bits. The
+-- whole tree is in the file: `parse` checked it.
 local children = {
-  [24] = function(content, node, side)
-    return unsigned(content, node * 6 + side * 3 + 1, 3)
+  [24] = function(bytes, node, side)
+    return unsigned(bytes, node * 6 + side * 3, 3)
   end,
-  [28] = function(content, node, side)
-    local first = node * 7 + 1
-    local shared = byte(content, first + 3)
+  [28] = function(bytes, node, side)
+    local first = node * 7
+    local shared = bytes[first + 3]
     local high = side == 0 and rshift(shared, 4) or band(shared, 15)
-    return high * 2 ^ 24 + unsigned(content, first + side * 4, 3)
+    return high * 2 ^ 24 + unsigned(bytes, first + side * 4, 3)
   end,
-  [32] = function(content, node, side)
-    return unsigned(content, node * 8 + side * 4 + 1, 4)
+  [32] = function(bytes, node, side)
+    return unsigned(bytes, node * 8 + side * 4, 4)
   end,
 }
 
@@ -128,14 +143,14 @@ Database.__index = Database
 
 --- Follows the bits of an address from a node, until the tree ends.
 local function descend(self, node, address)
-  local content, count, child = self.content, self.node_count, self.child
+  local bytes, count, child = self.bytes, self.node_count, self.child
   for i = 1, #address do
     local octet = byte(address, i)
     for shift = 7, 0, -1 do
       if node >= count then
         return node
       end
-      node = child(content, node, band(rshift(octet, shift), 1))
+      node = child(bytes, node, band(rshift(octet, shift), 1))
     end
   end
   return node
@@ -157,26 +172,31 @@ function Database:read(record)
 end
 
 --- Position after the last marker.
-local function metadata_start(content)
-  local from, found = math.max(1, #content - METADATA_MAX_SIZE), nil
+local function metadata_start(bytes, size)
+  local tail_size = math.min(size, METADATA_MAX_SIZE)
+  local tail = ffi.string(bytes + size - tail_size, tail_size)
+  local from, found = 1, nil
   repeat
-    local _, last = content:find(METADATA_MARKER, from, true)
+    local _, last = tail:find(METADATA_MARKER, from, true)
     found, from = last or found, (last or 0) + 1
   until not last
-  return found and found + 1
+  return found and size - tail_size + found
 end
 
-local function parse(content)
-  local start = metadata_start(content) or error("not a MaxMind DB file")
-  local metadata = decode({ content = content, start = start }, start, 0)
+local function parse(buffer, size)
+  local bytes = ffi.cast("const uint8_t *", buffer)
+  local start = metadata_start(bytes, size) or error("not a MaxMind DB file")
+  local metadata = decode({ bytes = bytes, size = size, start = start }, start, 0)
   local child = children[metadata.record_size] or error("unknown size of records")
   local tree_size = metadata.node_count * metadata.record_size / 4
   if tree_size + SEPARATOR >= start then
     error("the file is not complete")
   end
   local self = setmetatable({
-    content = content,
-    start = tree_size + SEPARATOR + 1,
+    buffer = buffer, -- keeps the bytes in memory
+    bytes = bytes,
+    size = size,
+    start = tree_size + SEPARATOR,
     node_count = metadata.node_count,
     child = child,
     built_at = metadata.build_epoch,
@@ -187,10 +207,10 @@ local function parse(content)
   return self
 end
 
---- Opens a database from the content of its file. Returns nil and a message when
+--- Opens a database from the bytes of its file and their count. Returns nil and a message when
 -- it cannot be read. `built_at` is its date, in seconds since 1970.
-function _M.open(content)
-  local ok, result = pcall(parse, content)
+function _M.open(buffer, size)
+  local ok, result = pcall(parse, buffer, size)
   if not ok then
     return nil, (tostring(result):gsub("^[^ ]+:%d+: ", ""))
   end
