@@ -76,8 +76,9 @@ local function passes(check, target)
   local response, err = http.request(check.protocol .. "://" .. address .. ":" .. target.port .. check.path, {
     timeout = check.timeout * 1000,
     host = check.host,
-    -- A new connection each time: a server that accepts none is not healthy.
-    keepalive = false,
+    -- The status is enough, and a stream would keep the check running for ever. It also
+    -- makes a new connection each time: a server that accepts none is not healthy.
+    ignore_body = true,
   })
   if not response then
     return false, err
