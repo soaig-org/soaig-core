@@ -40,3 +40,17 @@ plugins: [{name: attack, plugin: under-attack, config: {refuse: true, ends_at: %
 	})
 	eventually(t, "200", func() string { return fmt.Sprint(outcome("unknown")) })
 }
+
+// An API open to the users of an identity provider: they have a token, and no consumer.
+func TestUnderAttackWithTokens(t *testing.T) {
+	issuer, bearer := tokenIssuer(t)
+	host := workspace(t, plain+fmt.Sprintf(`
+plugins:
+  - {name: jwt, plugin: jwt, config: {issuer: test, jwks_uri: "%s/keys", consumer_required: false}}
+  - {name: attack, plugin: under-attack, config: {refuse: true}}
+`, issuer))
+	token := bearer("somebody", time.Now().Add(time.Hour))
+	if response, body := send(t, host, "GET", "/", "", map[string]string{"Authorization": token}); response.StatusCode != http.StatusOK {
+		t.Errorf("got %d with a token: %s", response.StatusCode, body)
+	}
+}

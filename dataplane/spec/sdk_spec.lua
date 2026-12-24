@@ -364,6 +364,18 @@ describe("soaig SDK", function()
     assert.is_nil(soaig.consumer.get())
   end)
 
+  it("knows when a plugin accepted the credential of the client", function()
+    helpers.context({ consumers = { { id = "c1", name = "app", workspace = "default" } } })
+    assert.is_false(soaig.credentials.accepted())
+    soaig.consumer.authenticate("c1")
+    assert.is_true(soaig.credentials.accepted())
+    local request = helpers.context()
+    soaig.credentials.accept({ name = "jwt" })
+    assert.is_true(soaig.credentials.accepted())
+    assert.is_nil(soaig.consumer.get())
+    assert.is_nil(request.var.soaig_consumer_id)
+  end)
+
   it("describes a suspicious request to the portal", function()
     local request = helpers.context({ path = "/caf\233", consumer = { name = "app" }, var = { request_id = "42" } })
     local rules = { { id = 1, message = "SQL", fields = { "ARGS:a" } } }

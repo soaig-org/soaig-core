@@ -1274,24 +1274,18 @@ plugins: [{name: quota, plugin: rate-limiting, config: {by: route, shared: true,
 	}
 }
 
-func TestTokens(t *testing.T) {
+// tokenIssuer starts an identity provider. It returns its address, and what signs a token.
+func tokenIssuer(t *testing.T) (string, func(subject string, expires time.Time) string) {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 	encode := base64.RawURLEncoding.EncodeToString
-	issuer := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	address := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"keys":[{"kty":"RSA","kid":"k1","use":"sig","n":%q,"e":"AQAB"}]}`, encode(key.N.Bytes()))
 	})
-	host := workspace(t, `
-services: [{name: echo, host: echo, port: 8080}]
-routes: [{name: all, service: echo, hosts: [HOST]}]
-consumers: [{name: app, custom_id: user-1, groups: [partners]}]
-plugins:
-  - {name: jwt, plugin: jwt, config: {issuer: test, audiences: [api], jwks_uri: "`+issuer+`/keys", resource: "https://mcp.test/orders"}}
-  - {name: acl, plugin: acl, config: {allow: [partners]}}
-`)
-	bearer := func(subject string, expires time.Time) string {
+	return address, func(subject string, expires time.Time) string {
 		signed := encode([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." +
 			encode(fmt.Appendf(nil, `{"iss":"test","aud":"api","sub":%q,"exp":%d}`, subject, expires.Unix()))
 		digest := sha256.Sum256([]byte(signed))
@@ -1301,6 +1295,18 @@ plugins:
 		}
 		return "Bearer " + signed + "." + encode(signature)
 	}
+}
+
+func TestTokens(t *testing.T) {
+	issuer, bearer := tokenIssuer(t)
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes: [{name: all, service: echo, hosts: [HOST]}]
+consumers: [{name: app, custom_id: user-1, groups: [partners]}]
+plugins:
+  - {name: jwt, plugin: jwt, config: {issuer: test, audiences: [api], jwks_uri: "`+issuer+`/keys", resource: "https://mcp.test/orders"}}
+  - {name: acl, plugin: acl, config: {allow: [partners]}}
+`)
 	later := time.Now().Add(time.Hour)
 	for token, want := range map[string]int{
 		"":                             401,

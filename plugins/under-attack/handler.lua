@@ -65,9 +65,9 @@ function _M.prepare(config)
 end
 
 --- Whether the client is known: its address is in the list, the plugins before this one
--- found its consumer or, on a route open to all, it sends a key of the workspace all the same.
+-- accepted its credential or, on a route open to all, it sends a key of the workspace all the same.
 local function is_known(conf, address)
-  if soaig.consumer.get() or (address and soaig.addresses.within(conf.never, address)) then
+  if soaig.credentials.accepted() or (address and soaig.addresses.within(conf.never, address)) then
     return true
   end
   for _, name in ipairs(conf.header_names) do
