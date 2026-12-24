@@ -78,6 +78,22 @@ fn survives_every_filter() {
     }
 }
 
+/// The thread that stops a filter may still wait for the deadline of the one before.
+#[test]
+fn stops_a_filter_after_one_that_had_more_time() {
+    let processes = thread::available_parallelism().unwrap().get();
+    for _ in 0..processes * 4 {
+        assert_eq!(map(".", "1", 60_000), Some((200, "1".to_owned())));
+    }
+    let started = Instant::now();
+    thread::scope(|scope| {
+        for _ in 0..processes {
+            scope.spawn(|| assert!(map("def f: f; f", "1", 300).is_none()));
+        }
+    });
+    assert!(started.elapsed() < Duration::from_secs(20), "it took {:?}", started.elapsed());
+}
+
 fn preview(request: &str) -> (bool, String) {
     let mut child = Command::new(PROGRAM).arg("preview").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     child.stdin.take().unwrap().write_all(request.as_bytes()).unwrap();

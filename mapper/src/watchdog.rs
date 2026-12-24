@@ -3,7 +3,7 @@ use std::{
     process,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicU64, Ordering::SeqCst},
     },
     thread::{self, Thread},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -29,14 +29,15 @@ pub struct Watchdog {
 struct State {
     /// When the current filter has to be over, or 0.
     deadline: AtomicU64,
-    /// Waking the thread up costs more than most filters: it is only done when it waits.
-    waits: AtomicBool,
+    /// When the thread looks at the deadline again, or 0 while it is awake. Waking it up
+    /// costs more than most filters: it is only done when it would come too late.
+    wakes: AtomicU64,
 }
 
 impl Watchdog {
     /// `parent` is the process for which this one works.
     pub fn start(parent: u32) -> Self {
-        let state = Arc::new(State { deadline: AtomicU64::new(0), waits: AtomicBool::new(false) });
+        let state = Arc::new(State { deadline: AtomicU64::new(0), wakes: AtomicU64::new(0) });
         let watched = state.clone();
         let thread = thread::spawn(move || watched.watch(parent)).thread().clone();
         Self { state, thread }
@@ -45,7 +46,7 @@ impl Watchdog {
     /// Runs `work`, which has to end before the deadline.
     pub fn limit<T>(&self, deadline: u64, work: impl FnOnce() -> T) -> T {
         self.state.deadline.store(deadline, SeqCst);
-        if self.state.waits.load(SeqCst) {
+        if self.state.wakes.load(SeqCst) > deadline {
             self.thread.unpark();
         }
         let result = work();
@@ -58,22 +59,25 @@ impl State {
     fn watch(&self, parent: u32) {
         loop {
             match self.deadline.load(SeqCst) {
-                0 => self.wait(parent),
+                0 => {
+                    self.sleep(0, IDLE);
+                    // A process whose parent died has nobody to serve.
+                    if parent_id() != parent {
+                        process::exit(0);
+                    }
+                }
                 deadline if deadline <= now() => process::exit(TOO_LATE),
-                deadline => thread::sleep(Duration::from_millis(deadline.saturating_sub(now()))),
+                deadline => self.sleep(deadline, Duration::from_millis(deadline.saturating_sub(now()))),
             }
         }
     }
 
-    /// Waits for some work. A process whose parent died has nobody to serve.
-    fn wait(&self, parent: u32) {
-        self.waits.store(true, SeqCst);
-        if self.deadline.load(SeqCst) == 0 {
-            thread::park_timeout(IDLE);
+    /// Sleeps, unless the deadline is no longer the one that this thread has seen.
+    fn sleep(&self, seen: u64, time: Duration) {
+        self.wakes.store(if seen == 0 { u64::MAX } else { seen }, SeqCst);
+        if self.deadline.load(SeqCst) == seen {
+            thread::park_timeout(time);
         }
-        self.waits.store(false, SeqCst);
-        if parent_id() != parent {
-            process::exit(0);
-        }
+        self.wakes.store(0, SeqCst);
     }
 }
