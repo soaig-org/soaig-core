@@ -1,12 +1,17 @@
 --- Sends entries in batches, outside of requests.
--- Each worker has its own queue in memory. When the receiver is slow or down,
--- entries are dropped: observability never slows traffic down.
+-- Each worker has its own queue in memory. While the receiver is slow or down, entries
+-- wait there. When the queue is full, or after a few minutes, they are dropped:
+-- observability never slows traffic down.
 local metrics = require "soaig.metrics"
 
 local _M = {}
 _M.__index = _M
 
+-- For entries that the receiver refuses, or that cannot be sent.
 local ATTEMPTS = 3
+local MAX_DELAY_SECONDS = 2
+-- Not forever: the queue of a former configuration, with a wrong address, must end.
+local OUTAGE_SECONDS = 300
 local MAX_ENTRIES = 10000
 local MAX_BYTES = 32 * 1024 * 1024
 
@@ -18,7 +23,8 @@ metrics.define("soaig_queue_dropped_total", "counter", "Log entries and spans lo
 --   batch_bytes  largest batch, for entries that are strings of any length. The
 --                memory of the queue is then limited too. A longer entry goes alone
 --   interval     seconds to wait for more entries, when a batch is not full
---   send         function(entries), returns true, or nil and a message
+--   send         function(entries), returns true, or nil, a message, and whether the
+--                receiver refused these entries: it then gets them a few times only
 function _M.new(options)
   return setmetatable({
     name = options.name,
@@ -64,19 +70,31 @@ local function take(self)
   return batch
 end
 
-local function deliver(self, batch, attempts)
-  local reason
-  for attempt = 1, attempts do
-    if attempt > 1 then
-      ngx.sleep(2 ^ (attempt - 2))
-    end
-    local completed, sent, err = pcall(self.send, batch)
+--- Whether it is time to lose a batch that did not leave.
+local function gives_up(self, attempt, refused)
+  if refused then
+    self.down_since = nil
+    return attempt >= ATTEMPTS
+  end
+  self.down_since = self.down_since or ngx.now()
+  return ngx.now() - self.down_since >= OUTAGE_SECONDS
+end
+
+--- Sends a batch, as many times as needed. A worker that stops tries once.
+local function deliver(self, batch)
+  local attempt = 1
+  while true do
+    local completed, sent, err, refused = pcall(self.send, batch)
     if completed and sent then
+      self.down_since = nil
       return
     end
-    reason = completed and err or sent
+    if gives_up(self, attempt, refused or not completed) or ngx.worker.exiting() then
+      return drop(self, #batch, completed and err or sent)
+    end
+    ngx.sleep(math.min(attempt, MAX_DELAY_SECONDS))
+    attempt = attempt + 1
   end
-  drop(self, #batch, reason)
 end
 
 --- Whether a whole batch is ready.
@@ -87,11 +105,10 @@ end
 local schedule
 
 --- Sends every full batch, after a first one that may be smaller. The entries that came
--- meanwhile wait for more, unless the worker stops: they then leave at once, and get a
--- single attempt.
+-- meanwhile wait for more, unless the worker stops: they then leave at once.
 local function drain(self)
   while self.first <= self.last do
-    deliver(self, take(self), ngx.worker.exiting() and 1 or ATTEMPTS)
+    deliver(self, take(self))
     if not is_full(self) and not ngx.worker.exiting() then
       break
     end

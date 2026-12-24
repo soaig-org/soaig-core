@@ -53,4 +53,4 @@ The values of the headers and query parameters that usually hold secrets are hid
 
 ## Effect on the traffic
 
-Entries leave in batches, after the response: as soon as a batch is full, or after `flush_interval`. Streams still flow as they arrive. When Fluent Bit is slow or down, each worker keeps up to 10,000 entries or 32 MB for each configuration of the plugin, then drops the new ones and counts them in `soaig_queue_dropped_total`. While a request runs, it uses up to twice `max_body_bytes` of memory to keep the start of both bodies.
+Entries leave in batches, after the response: as soon as a batch is full, or after `flush_interval`. Streams still flow as they arrive. When Fluent Bit is slow or down, each worker keeps up to 10,000 entries or 32 MB for each configuration of the plugin, for five minutes, and sends them when it is back. What does not fit, or waits longer, is dropped and counted in `soaig_queue_dropped_total`. So is what Fluent Bit refuses three times, with a status such as 400. While a request runs, it uses up to twice `max_body_bytes` of memory to keep the start of both bodies.
