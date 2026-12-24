@@ -21,6 +21,8 @@ WORKDIR /src
 COPY mapper/Cargo.toml mapper/Cargo.lock ./
 COPY mapper/src src
 RUN cargo auditable build --release --locked
+COPY licenses licenses
+RUN licenses/collect.sh rust . > /licenses.txt
 
 # Rebuilds and restarts when a mounted Go file changes.
 FROM source AS dev
@@ -38,11 +40,16 @@ ARG TARGETOS TARGETARCH VERSION=0.5.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-control-plane
+RUN mkdir /licenses \
+ && cp LICENSE THIRD_PARTY.md /licenses/ \
+ && licenses/collect.sh go ./cmd/soaig-control-plane > /licenses/go.txt
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/soaig-control-plane /usr/local/bin/
 COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 COPY --from=portal /portal/dist /usr/share/soaig/portal
+COPY --from=build /licenses /usr/share/licenses/soaig
+COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt
 EXPOSE 8001 8005
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --start-interval=1s CMD ["/usr/local/bin/soaig-control-plane", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/soaig-control-plane"]

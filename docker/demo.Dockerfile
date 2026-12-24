@@ -13,6 +13,8 @@ COPY --from=gateway /usr/local/bin/soaig* /usr/local/bin/
 COPY --from=gateway /opt/soaig /opt/soaig
 COPY --from=control-plane /usr/local/bin/soaig-control-plane /usr/local/bin/
 COPY --from=control-plane /usr/share/soaig /usr/share/soaig
+COPY --from=gateway /usr/share/licenses/soaig /usr/share/licenses/soaig-gateway
+COPY --from=control-plane /usr/share/licenses/soaig /usr/share/licenses/soaig-control-plane
 COPY deploy/demo /opt/demo
 # initdb refuses a user without a name.
 RUN adduser -D -H -u 65532 -s /sbin/nologin soaig
