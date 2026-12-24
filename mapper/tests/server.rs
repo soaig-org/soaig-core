@@ -1,7 +1,7 @@
 //! The command as the gateway runs it: a socket, and processes that a filter can crash.
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixStream,
+    os::unix::{net::UnixStream, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::LazyLock,
@@ -124,6 +124,21 @@ fn previews_a_filter() {
 fn stops_a_preview() {
     assert_eq!(preview(r#"{"filter":"last(range(infinite))","input":"1"}"#), (false, String::new()));
     assert!(!preview("hello").0);
+}
+
+/// The image of a process that crashes holds the document of a client. Writing it also
+/// takes seconds, during which the process answers nobody.
+#[test]
+fn leaves_no_image_of_its_memory() {
+    let mut child = Command::new("sh")
+        .args(["-c", "ulimit -c $(ulimit -H -c); exec \"$0\" preview", PROGRAM])
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(br#"{"filter":"def f: 1 + f; f","input":"1"}"#).unwrap();
+    let status = child.wait().unwrap();
+    assert!(status.signal().is_some() && !status.core_dumped(), "{status}");
 }
 
 #[test]
