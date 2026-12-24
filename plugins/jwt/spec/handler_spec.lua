@@ -54,9 +54,16 @@ describe("jwt", function()
     return plugin.prepare(config)
   end
 
+  --- False leaves the identifier of the key out.
+  local function kid_of(options)
+    if options.kid ~= false then
+      return options.kid or "r1"
+    end
+  end
+
   local function token(options)
     options = options or {}
-    local header = { alg = options.alg or "RS256", kid = options.kid or "r1", crit = options.crit }
+    local header = { alg = options.alg or "RS256", kid = kid_of(options), crit = options.crit }
     local claims = { iss = "https://id.test", sub = "user-1", exp = now + 60, aud = "api" }
     for name, value in pairs(options.claims or {}) do
       claims[name] = value
@@ -76,8 +83,9 @@ describe("jwt", function()
     return signed .. "." .. encode(signature)
   end
 
-  local function call(conf, value)
+  local function call(conf, value, options)
     local request = helpers.context({
+      no_timer = options and options.no_timer,
       headers = { Authorization = value and "Bearer " .. value },
       consumers = { { id = "c1", name = "app", custom_id = "user-1", workspace = "default" } },
       now = function() return now end,
@@ -243,11 +251,81 @@ describe("jwt", function()
 
   it("keeps the known keys while the issuer is down", function()
     local conf = prepare()
-    assert.is_nil((call(conf, token())))
+    local value = token()
+    assert.is_nil((call(conf, value)))
     now = now + 600
     answer = "connection refused"
-    assert.is_nil((call(conf, token())))
+    value = token()
+    local status, request = call(conf, value)
+    assert.is_nil(status)
+    -- No request waits for the issuer.
+    assert.equal(1, requests)
+    request.timer.callback(true)
+    assert.equal(1, requests)
+    request.timer.callback(false)
     assert.equal(2, requests)
+    status, request = call(conf, value)
+    assert.is_nil(status)
+    assert.is_nil(request.timer.callback)
+    now = now + 5
+    status, request = call(conf, value)
+    assert.is_nil(status)
+    assert.is_not_nil(request.timer.callback)
+  end)
+
+  it("waits for the keys after a long time without a request", function()
+    local conf = prepare()
+    local value = token({ claims = { exp = now + 9999 } })
+    assert.is_nil((call(conf, value)))
+    now = now + 1200
+    answer = { status = 200, body = cjson.encode({ keys = { jwk(ec, { kid = "e1" }) } }) }
+    assert.equal(401, (call(conf, value)))
+    assert.equal(2, requests)
+  end)
+
+  it("goes on with the known keys when no timer is available", function()
+    local conf = prepare()
+    assert.is_nil((call(conf, token())))
+    now = now + 600
+    local status, request = call(conf, token(), { no_timer = true })
+    assert.is_nil(status)
+    assert.matches("cannot read", request.logs[1].message)
+  end)
+
+  it("tries every key when the token names none", function()
+    local second = pkey.new({ type = "RSA", bits = 2048 })
+    answer = { status = 200, body = cjson.encode({ keys = { jwk(rsa, { kid = "r1" }), jwk(second, { kid = "r2" }) } }) }
+    local conf = prepare()
+    assert.is_nil((call(conf, token({ kid = false, key = second }))))
+    assert.is_nil((call(conf, token({ kid = false }))))
+    assert.equal(401, (call(conf, token({ kid = false, key = pkey.new({ type = "RSA", bits = 2048 }) }))))
+    assert.equal(401, (call(conf, token({ kid = "r1", key = second }))))
+  end)
+
+  it("checks a signature once, and the claims each time", function()
+    local conf = prepare()
+    local value = token()
+    assert.is_nil((call(conf, value)))
+    local mt = getmetatable(rsa).__index
+    local verify = stub(mt, "verify", function() error("the signature is checked again") end)
+    local again = call(conf, value)
+    now = now + 70
+    local late, request = call(conf, value)
+    verify:revert()
+    assert.is_nil(again)
+    assert.equal(401, late)
+    assert.matches("expired", request.body())
+  end)
+
+  it("forgets the signatures of a key that its issuer took away", function()
+    local conf = prepare()
+    local value = token({ claims = { exp = now + 9999 } })
+    assert.is_nil((call(conf, value)))
+    now = now + 600
+    answer = { status = 200, body = cjson.encode({ keys = { jwk(ec, { kid = "e1" }) } }) }
+    local _, request = call(conf, value)
+    request.timer.callback(false)
+    assert.equal(401, (call(conf, value)))
   end)
 
   it("answers 503 when no key was ever read", function()
