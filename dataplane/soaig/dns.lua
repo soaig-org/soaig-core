@@ -1,10 +1,12 @@
 --- Name resolution for upstream hosts.
 -- Answers are cached per worker for their TTL. An expired answer is still
 -- served while a background timer refreshes it, so DNS latency or an outage of
--- the resolver does not reach requests on known hosts.
+-- the resolver does not reach requests on known hosts. The requests that need the
+-- same unknown name wait for one query.
 local file = require "soaig.file"
 local lrucache = require "resty.lrucache"
 local resolver = require "resty.dns.resolver"
+local shared = require "soaig.shared"
 
 local _M = {}
 
@@ -15,6 +17,8 @@ local FAILURE_TTL = 1
 
 local cache = assert(lrucache.new(4096))
 local refreshing = {}
+-- By host: what the queries that run now belong to, see soaig.shared.
+local queries = {}
 local settings
 
 local function lines(path)
@@ -156,20 +160,44 @@ local function store(host, entry)
   cache:set(host, entry, entry.ttl + STALE_SECONDS)
 end
 
+--- Queries DNS and remembers the answer. A failure leaves the known addresses in use.
+local function look_up(host)
+  local entry, err = query(host)
+  if entry then
+    store(host, entry)
+    return
+  end
+  local known = cache:get(host)
+  if known and known.addresses then
+    ngx.log(ngx.WARN, "DNS refresh of ", host, " failed: ", err)
+    known.expires = ngx.now() + FAILURE_TTL
+  else
+    cache:set(host, { failure = err }, FAILURE_TTL)
+  end
+end
+
+local function look_up_once(host)
+  local owner = queries[host] or {}
+  queries[host] = owner
+  shared.run(owner, look_up, host)
+  queries[host] = nil
+end
+
 local function refresh(premature, host)
   if not premature then
-    local entry, err = query(host)
-    if entry then
-      store(host, entry)
-    else
-      ngx.log(ngx.WARN, "DNS refresh of ", host, " failed: ", err)
-      local stale = cache:get(host)
-      if stale then
-        stale.expires = ngx.now() + FAILURE_TTL
-      end
-    end
+    look_up_once(host)
   end
   refreshing[host] = nil
+end
+
+local function refresh_later(host)
+  if refreshing[host] then
+    return
+  end
+  refreshing[host] = true
+  if not ngx.timer.at(0, refresh, host) then
+    refreshing[host] = nil
+  end
 end
 
 local function pick(entry)
@@ -189,15 +217,21 @@ function _M.cached(host)
   end
   local entry = cache:get(host)
   if entry and entry.addresses then
-    if entry.expires < ngx.now() and not refreshing[host] then
-      refreshing[host] = true
-      if not ngx.timer.at(0, refresh, host) then
-        refreshing[host] = nil
-      end
+    if entry.expires < ngx.now() then
+      refresh_later(host)
     end
     return pick(entry)
   end
   return nil, entry and entry.failure
+end
+
+--- The same. A host that is not in memory is looked up in the background, for later.
+function _M.known(host)
+  local address, failure = _M.cached(host)
+  if not address and not failure then
+    refresh_later(host)
+  end
+  return address
 end
 
 --- Returns an address of the host, querying DNS when it is not in memory.
@@ -206,13 +240,9 @@ function _M.resolve(host)
   if address or failure then
     return address, failure
   end
-  local entry, err = query(host)
-  if not entry then
-    cache:set(host, { failure = err }, FAILURE_TTL)
-    return nil, err
-  end
-  store(host, entry)
-  return pick(entry)
+  look_up_once(host)
+  address, failure = _M.cached(host)
+  return address, not address and (failure or "timeout") or nil
 end
 
 return _M

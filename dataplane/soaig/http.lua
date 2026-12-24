@@ -36,11 +36,14 @@ local function headers_for(scheme, port, name, extra)
   return headers
 end
 
---- Sends the request on an open connection and reads the whole answer.
-local function exchange(client, request)
+--- Sends the request on an open connection and reads the answer.
+local function exchange(client, request, ignore_body)
   local response, err = client:request(request)
   if not response then
     return nil, err
+  end
+  if ignore_body then
+    return { status = response.status, headers = response.headers }
   end
   local body
   body, err = response:read_body()
@@ -56,6 +59,8 @@ end
 --   timeout    milliseconds allowed for each step, 5000 by default
 --   host       name for the Host header and TLS, when it is not in the address
 --   keepalive  false to close the connection
+--   ignore_body  true to close the connection without reading the body, which may have
+--              no end
 --   socket     path of a Unix socket, for a server of this machine: the address then
 --              only gives the path and the Host header
 -- Returns { status, headers, body }, or nil and a message.
@@ -81,8 +86,8 @@ function _M.request(url, options)
     path = path,
     headers = headers_for(scheme, port, name, options.headers),
     body = options.body,
-  })
-  if response and options.keepalive ~= false then
+  }, options.ignore_body)
+  if response and options.keepalive ~= false and not options.ignore_body then
     client:set_keepalive(KEEPALIVE_MS)
   else
     client:close()

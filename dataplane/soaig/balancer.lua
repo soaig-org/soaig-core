@@ -38,6 +38,20 @@ local function limits(ctx)
   return ctx.service == ctx.route.service and ctx.route or ctx.service
 end
 
+--- Keeps this target for the request, or the first of the next ones whose address is in
+-- memory. A name that DNS does not know must not hold the requests, nor fail them, while
+-- other targets work. Returns nil when there is none.
+local function choose_known(ctx, target)
+  for _ = 1, #ctx.service.targets do
+    local address = dns.known(target.host)
+    if address then
+      ctx.target, ctx.address = target, address
+      return true
+    end
+    target = next_target(ctx.service)
+  end
+end
+
 --- Chooses the first target in the access phase, where DNS queries can yield.
 function _M.prepare(ctx)
   local service = ctx.service
@@ -45,17 +59,20 @@ function _M.prepare(ctx)
   if not target then
     return nil, "no target available"
   end
-  local address, err = dns.resolve(target.host)
-  if not address then
-    return nil, "cannot resolve " .. target.host .. ": " .. tostring(err)
+  if not choose_known(ctx, target) then
+    local address, err = dns.resolve(target.host)
+    if address then
+      ctx.target, ctx.address = target, address
+    elseif not choose_known(ctx, target) then
+      return nil, "cannot resolve " .. target.host .. ": " .. tostring(err)
+    end
   end
-  ctx.target, ctx.address = target, address
 
   -- Retries happen in a phase that cannot query DNS: warm the other targets.
   if limits(ctx).retries > 0 and #service.distinct_targets > 1 then
     for _, other in ipairs(service.distinct_targets) do
-      if other ~= target then
-        dns.resolve(other.host)
+      if other ~= ctx.target then
+        dns.known(other.host)
       end
     end
   end

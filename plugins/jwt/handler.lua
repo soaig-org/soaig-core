@@ -3,10 +3,11 @@
 -- could be used to forge a token.
 local cjson = require "cjson.safe"
 local decode_base64url = require("ngx.base64").decode_base64url
+local lrucache = require "resty.lrucache"
 local pkey = require "resty.openssl.pkey"
 local soaig = require "soaig"
 
-local _M = { name = "jwt", version = "0.3.1", priority = 1010 }
+local _M = { name = "jwt", version = "0.3.2", priority = 1010 }
 
 local KEYS_TTL = 600
 -- An unknown key identifier may be a new key, or an attempt to flood the issuer.
@@ -84,6 +85,24 @@ local function refresh(set, uri)
   soaig.shared.run(set, fetch, set, uri)
 end
 
+--- The same, while the requests go on with the known keys: an issuer that does not answer
+-- must not hold them. Not after a long time without a request: the issuer may have taken
+-- a key away.
+local function refresh_later(set, uri)
+  if ngx.now() >= set.expires + KEYS_TTL then
+    return refresh(set, uri)
+  end
+  set.expires = ngx.now() + FAILURE_TTL + TIMEOUT_MS / 1000
+  local ok, err = ngx.timer.at(0, function(premature)
+    if not premature then
+      refresh(set, uri)
+    end
+  end)
+  if not ok then
+    soaig.log.error("jwt: cannot read ", uri, ": ", err)
+  end
+end
+
 local function key_set(uri)
   local set = key_sets[uri]
   if not set then
@@ -91,33 +110,37 @@ local function key_set(uri)
     key_sets[uri] = set
   end
   if ngx.now() >= set.expires then
-    refresh(set, uri)
+    local renew = set.keys and refresh_later or refresh
+    renew(set, uri)
   end
   return set
 end
 
+--- The keys that may have signed a token: several when nothing names the right one.
 local function find(keys, header, algorithm)
+  local found = {}
   for _, key in ipairs(keys or {}) do
     if key.type == algorithm.type
       and (header.kid == nil or key.id == nil or key.id == header.kid)
       and (key.algorithm == nil or key.algorithm == header.alg) then
-      return key
+      found[#found + 1] = key
     end
   end
+  return found
 end
 
---- Returns the key of a token, or nil and whether the issuer is unreachable.
-local function key_of(conf, header, algorithm)
+--- Returns the possible keys of a token, and whether the issuer is unreachable.
+local function keys_of(conf, header, algorithm)
   if conf.key then
-    return conf.key.type == algorithm.type and conf.key or nil
+    return find({ conf.key }, header, algorithm)
   end
   local set = key_set(conf.jwks_uri)
-  local key = find(set.keys, header, algorithm)
-  if not key and ngx.now() - set.fetched >= MIN_REFRESH_SECONDS then
+  local keys = find(set.keys, header, algorithm)
+  if #keys == 0 and ngx.now() - set.fetched >= MIN_REFRESH_SECONDS then
     refresh(set, conf.jwks_uri)
-    key = find(set.keys, header, algorithm)
+    keys = find(set.keys, header, algorithm)
   end
-  return key, set.keys == nil
+  return keys, set.keys == nil
 end
 
 -- tokens --------------------------------------------------------------------
@@ -169,11 +192,32 @@ local function parse(token)
   end
 end
 
+-- By token, the key that signed it. A client sends the same token many times, and a
+-- signature costs more than the rest of the work on a request. The claims are checked
+-- each time. A key set that is read again has new keys: nothing outlives it.
+local signers = assert(lrucache.new(1000))
+
 local function is_signed_by(key, algorithm, parsed)
   if algorithm.size and #parsed.signature ~= algorithm.size then
     return false
   end
   return key.key:verify(parsed.signature, parsed.signed, algorithm.digest, algorithm.padding, algorithm.options)
+end
+
+local function is_signed(token, keys, algorithm, parsed)
+  local signer = signers:get(token)
+  for _, key in ipairs(keys) do
+    if key == signer then
+      return true
+    end
+  end
+  for _, key in ipairs(keys) do
+    if is_signed_by(key, algorithm, parsed) then
+      signers:set(token, key)
+      return true
+    end
+  end
+  return false
 end
 
 --- Returns the claims of a token, or nil, a message and a status.
@@ -188,11 +232,11 @@ local function verify(conf, token)
   if not algorithm or header.crit ~= nil then
     return nil, "The signature algorithm is not accepted."
   end
-  local key, unreachable = key_of(conf, header, algorithm)
+  local keys, unreachable = keys_of(conf, header, algorithm)
   if unreachable then
     return nil, "The keys of the issuer cannot be read.", 503
   end
-  if not key or not is_signed_by(key, algorithm, parsed) then
+  if not is_signed(token, keys, algorithm, parsed) then
     return nil, "The signature is not valid."
   end
   local refusal = check_claims(conf, parsed.claims)

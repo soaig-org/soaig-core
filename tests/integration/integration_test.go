@@ -451,6 +451,16 @@ func TestStream(t *testing.T) {
 	}
 }
 
+// Session cookies fill several kilobytes, more than nginx accepts by default.
+func TestLargeHeadersOfAnAnswer(t *testing.T) {
+	host := workspace(t, plain)
+	value := strings.Repeat("a", 6000)
+	response, _ := send(t, host, "GET", "/number?X-Session="+value, "", nil)
+	if response.StatusCode != 200 || response.Header.Get("X-Session") != value {
+		t.Errorf("got %d and a header of %d bytes", response.StatusCode, len(response.Header.Get("X-Session")))
+	}
+}
+
 // Only WebSocket is relayed.
 func TestUpgradeToAnotherProtocol(t *testing.T) {
 	host := workspace(t, plain)

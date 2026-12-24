@@ -1,7 +1,7 @@
 local real_dns = require "soaig.dns"
 
 describe("counters", function()
-  local counters, redis, server, calls, failure, during, request
+  local counters, redis, server, calls, failure, refused, during, request
 
   setup(function()
     package.loaded["resty.redis"] = { new = function()
@@ -14,6 +14,10 @@ describe("counters", function()
         end,
         init_pipeline = function() queued = {} end,
         incrby = function(_, key, amount)
+          if key == refused then
+            queued[#queued + 1] = { false, "WRONGTYPE" }
+            return
+          end
           server[key] = (server[key] or 0) + amount
           queued[#queued + 1] = failure == "command" and { false, "READONLY" } or server[key]
         end,
@@ -39,7 +43,7 @@ describe("counters", function()
 
   before_each(function()
     helpers.reset()
-    server, calls, failure, during = {}, { ttl = {} }, nil, nil
+    server, calls, failure, refused, during = {}, { ttl = {} }, nil, nil, nil
     request = helpers.request()
     stub(real_dns, "resolve", function(host)
       if host == "unknown" then
@@ -168,6 +172,20 @@ describe("counters", function()
     assert.same({ nil, "READONLY" }, { counters.sync() })
     redis.init("redis://unknown")
     assert.same({ nil, "no address found" }, { counters.sync() })
+  end)
+
+  it("only tries again the changes that the server refused", function()
+    refused = "soaig:b"
+    counters.add("a", 1, 60, true)
+    counters.add("b", 1, 60, true)
+    for _ = 1, 3 do
+      assert.same({ nil, "WRONGTYPE" }, { counters.sync() })
+    end
+    assert.equal(1, server["soaig:a"])
+    assert.equal(1, counters.get("a"))
+    refused = nil
+    assert.equal(1, counters.sync())
+    assert.equal(1, server["soaig:b"])
   end)
 
   it("exchanges everything on a timer", function()
