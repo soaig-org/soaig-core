@@ -5,7 +5,7 @@ local soaig = require "soaig"
 
 local ceil = math.ceil
 
-local _M = { name = "token-budget", version = "0.2.0", priority = 760 }
+local _M = { name = "token-budget", version = "0.2.1", priority = 760 }
 
 local BYTES_PER_TOKEN = 4
 -- Long texts without any space are images or files in base64. Providers count

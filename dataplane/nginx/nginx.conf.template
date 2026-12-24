@@ -25,7 +25,8 @@ http {
     include /usr/local/openresty/nginx/conf/mime.types;
     default_type application/octet-stream;
 
-    lua_package_path "/opt/soaig/dataplane/?.lua;/opt/soaig/dataplane/?/init.lua;/opt/soaig/?.lua;/etc/soaig/?.lua;/usr/local/openresty/lualib/?.lua;;";
+    # An installed plugin, in /etc/soaig, replaces the one of the image.
+    lua_package_path "/opt/soaig/dataplane/?.lua;/opt/soaig/dataplane/?/init.lua;/etc/soaig/?.lua;/opt/soaig/?.lua;/usr/local/openresty/lualib/?.lua;;";
     lua_shared_dict soaig_activity 2m;
     lua_shared_dict soaig_bans 4m;
     lua_shared_dict soaig_budgets 2m;

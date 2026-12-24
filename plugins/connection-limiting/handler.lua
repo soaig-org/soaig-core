@@ -3,7 +3,7 @@
 local soaig = require "soaig"
 
 -- After the bans, and before the authentication: a refusal must cost little.
-local _M = { name = "connection-limiting", version = "0.1.0", priority = 1940 }
+local _M = { name = "connection-limiting", version = "0.1.1", priority = 1940 }
 
 local REFUSED = "soaig_connections_refused_total"
 -- A worker that crashes never gives back what it counted. With a counter for each hour,

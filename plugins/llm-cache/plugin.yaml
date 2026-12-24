@@ -1,5 +1,5 @@
 name: llm-cache
-version: 0.1.0
+version: 0.1.1
 author: Soaig
 summary: Gives again the answer of a model to a request that is exactly the same, without paying for it twice.
 category: AI
@@ -7,4 +7,4 @@ priority: 765
 phases: [access, header_filter, log]
 scopes: [service, route, consumer]
 protocols: [http]
-soaig: ">=0.5.0 <1.0.0"
+soaig: ">=0.6.0 <1.0.0"

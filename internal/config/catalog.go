@@ -59,7 +59,8 @@ type PluginInfo struct {
 }
 
 // NewCatalog reads entity schemas from schemas/<kind>.json and plugins from
-// <name>/plugin.yaml and <name>/schema.json, in each of the plugin folders.
+// <name>/plugin.yaml and <name>/schema.json, in each of the plugin folders. A plugin in
+// a folder replaces the one with the same name in the folders before it.
 func NewCatalog(entities fs.FS, plugins ...fs.FS) (*Catalog, error) {
 	c := &Catalog{entities: map[Kind]schema{}, plugins: map[string]plugin{}}
 	for _, kind := range Kinds {
@@ -88,11 +89,7 @@ func (c *Catalog) addPlugins(folder fs.FS) error {
 		if err != nil {
 			return err
 		}
-		name := p.manifest.Name
-		if _, exists := c.plugins[name]; exists {
-			return fmt.Errorf("%s: plugin %q is already provided", file, name)
-		}
-		c.plugins[name] = p
+		c.plugins[p.manifest.Name] = p
 	}
 	return nil
 }

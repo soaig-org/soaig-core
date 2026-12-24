@@ -6,7 +6,7 @@ local soaig = require "soaig"
 
 -- After the plugins that may refuse the request or change its headers. Also after
 -- llm-proxy, for the providers of models that want OAuth.
-local _M = { name = "upstream-auth", version = "0.1.0", priority = 740 }
+local _M = { name = "upstream-auth", version = "0.1.1", priority = 740 }
 
 -- Grants by application and secret: they outlive a change of the configuration.
 local grants = assert(lrucache.new(1000))

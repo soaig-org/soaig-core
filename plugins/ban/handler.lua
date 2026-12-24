@@ -4,7 +4,7 @@ local abuseipdb = require "plugins.ban.abuseipdb"
 local soaig = require "soaig"
 
 -- Before the authentication: a banned client costs nothing more.
-local _M = { name = "ban", version = "0.1.0", priority = 1950 }
+local _M = { name = "ban", version = "0.1.1", priority = 1950 }
 
 local BANS = "soaig_bans_total"
 local REFUSED = "soaig_banned_requests_total"

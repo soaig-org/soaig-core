@@ -1,5 +1,5 @@
 name: upstream-auth
-version: 0.1.0
+version: 0.1.1
 author: Soaig
 summary: Calls a service with an account that stays in the gateway, by API token, password or OAuth 2.0.
 category: authentication
@@ -7,4 +7,4 @@ priority: 740
 phases: [access, header_filter, log]
 scopes: [service, route, consumer]
 protocols: [http, grpc]
-soaig: ">=0.5.0 <1.0.0"
+soaig: ">=0.6.0 <1.0.0"

@@ -1,9 +1,9 @@
 name: mcp
-version: 0.1.1
+version: 0.1.2
 author: Soaig
 summary: Offers the operations of an API as tools for AI agents, over MCP.
 category: AI
 priority: 850
 phases: [access, header_filter, body_filter, log]
 scopes: [service, route]
-soaig: ">=0.3.0 <1.0.0"
+soaig: ">=0.6.0 <1.0.0"

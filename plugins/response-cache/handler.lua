@@ -5,7 +5,7 @@ local store = require "plugins.response-cache.store"
 
 -- After everything that may refuse, count or change the request. Before upstream-auth,
 -- which replaces the credentials that tell the clients apart.
-local _M = { name = "response-cache", version = "0.1.0", priority = 745 }
+local _M = { name = "response-cache", version = "0.1.1", priority = 745 }
 
 local REQUESTS = "soaig_cache_requests_total"
 soaig.metrics.define(REQUESTS, "counter", "Requests that the cache could answer, by result.")
