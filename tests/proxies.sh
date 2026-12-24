@@ -63,7 +63,7 @@ locates() {
 
 {
   cat examples/orders.yaml
-  echo '  - { name: countries, plugin: geoip, route: orders, config: { deny: [US], header: X-Country-Code } }'
+  echo '  - { name: countries, plugin: geoip, route: orders, config: { deny: [US], header_name: X-Country-Code } }'
 } | soaigctl apply - > /dev/null
 # The network of Free, of Google, and a private one.
 locates 212.27.48.10 '"x-country-code":"FR"'
