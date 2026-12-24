@@ -8,13 +8,13 @@ RUN go mod download
 COPY . .
 
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS portal
+FROM --platform=$BUILDPLATFORM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS portal
 WORKDIR /portal
 ADD https://github.com/soaig-org/soaig-portal.git#edd3faebccad965d9a5fa57689090e38bf53ba06 .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 # Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
-FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS mapper
+FROM rust:1.99-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS mapper
 RUN apk add --no-cache build-base \
  && cargo install --locked --version 0.7.8 cargo-auditable
 WORKDIR /src
