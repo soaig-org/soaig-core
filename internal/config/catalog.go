@@ -95,11 +95,18 @@ func (c *Catalog) With(installed map[string]PluginFiles) (*Catalog, error) {
 	for name, files := range installed {
 		p, err := parsePlugin(name, files)
 		if err != nil {
-			return nil, err
+			return nil, unusable(err)
 		}
 		extended.plugins[name] = p
 	}
-	return extended, extended.prepareProvided()
+	if err := extended.prepareProvided(); err != nil {
+		return nil, unusable(err)
+	}
+	return extended, nil
+}
+
+func unusable(err error) error {
+	return &ValidationError{Problems: []Problem{{Message: err.Error()}}}
 }
 
 func (c *Catalog) addPlugins(folder fs.FS) error {

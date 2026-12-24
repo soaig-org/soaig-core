@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,7 +105,7 @@ func TestFind(t *testing.T) {
 		{"hello", "9.0.0", "0.5.0", "no version 9.0.0"},
 		{"hello", "0.4.0", "0.5.0", "withdrawn: It leaks."},
 		{"hello", "0.3.0", "0.5.0", "it works with >=0.9.0"},
-		{"hello", "0.2.0", "0.5.0", "no package for this platform"},
+		{"hello", "0.2.0", "0.5.0", "no package for linux/arm64"},
 	} {
 		_, err := catalog.Find(c.name, c.version, c.soaig, "linux/arm64")
 		wantError(t, err, c.problem)
@@ -153,6 +154,9 @@ func TestFindAll(t *testing.T) {
 	if _, err := catalog.FindAll("other", "", "0.5.0"); !errors.Is(err, marketplace.ErrUnknownPlugin) {
 		t.Errorf("got %v", err)
 	}
+	catalog.Plugins[0].Versions[0].Packages = catalog.Plugins[0].Versions[0].Packages[:1]
+	_, err = catalog.FindAll("hello", "0.1.0", "0.5.0")
+	wantError(t, err, "no package for linux/arm64")
 }
 
 func TestTrustedKeys(t *testing.T) {
@@ -184,6 +188,13 @@ func TestTrustedKeys(t *testing.T) {
 	wantError(t, signed.Verify(content, keys[:1]), "signature")
 }
 
+// complete adds the files that a plugin needs, unless they are given.
+func complete(files map[string]string) map[string]string {
+	all := map[string]string{"plugin.yaml": manifest, "schema.json": "{}", "handler.lua": "return {}"}
+	maps.Copy(all, files)
+	return all
+}
+
 func TestFiles(t *testing.T) {
 	keys, private := newKey(t)
 	pack := func(files map[string]string) ([]byte, *marketplace.Release) {
@@ -205,7 +216,7 @@ func TestFiles(t *testing.T) {
 	_, err = release.Files([]byte("x"), keys, "0.5.0")
 	wantError(t, err, "SHA-256")
 
-	content, release = pack(map[string]string{"plugin.yaml": "- a list"})
+	content, release = pack(complete(map[string]string{"plugin.yaml": "- a list"}))
 	_, err = release.Files(content, keys, "0.5.0")
 	wantError(t, err, "plugin.yaml")
 
@@ -217,7 +228,7 @@ func TestFiles(t *testing.T) {
 
 func TestInstall(t *testing.T) {
 	public, private := newKey(t)
-	source := folder(t, map[string]string{"plugin.yaml": manifest, "engine": "program", "rules/a.conf": "a", "spec/x.lua": "test"})
+	source := folder(t, complete(map[string]string{"engine": "program", "rules/a.conf": "a", "spec/x.lua": "test"}))
 	if err := os.Chmod(filepath.Join(source, "engine"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -267,14 +278,13 @@ func TestInstallAnotherPlugin(t *testing.T) {
 		problem  string
 		packedAs string
 	}{
-		"version":     {marketplace.Release{Name: "hello", Version: "0.2.0"}, map[string]string{"plugin.yaml": manifest}, "holds hello 0.1.0", "hello"},
-		"folder":      {marketplace.Release{Name: "hello", Version: "0.1.0"}, map[string]string{"plugin.yaml": manifest}, "out of the folder", "other"},
-		"no manifest": {marketplace.Release{Name: "hello", Version: "0.1.0"}, map[string]string{"handler.lua": ""}, "plugin.yaml", "hello"},
-		"manifest":    {marketplace.Release{Name: "hello", Version: "0.1.0"}, map[string]string{"plugin.yaml": "["}, "plugin.yaml", "hello"},
-		"path":        {marketplace.Release{Name: "../hello", Version: "0.1.0"}, map[string]string{"plugin.yaml": manifest}, "not a valid name", "hello"},
+		"version":  {marketplace.Release{Name: "hello", Version: "0.2.0"}, map[string]string{"plugin.yaml": manifest}, "holds hello 0.1.0", "hello"},
+		"folder":   {marketplace.Release{Name: "hello", Version: "0.1.0"}, map[string]string{"plugin.yaml": manifest}, "out of the folder", "other"},
+		"manifest": {marketplace.Release{Name: "hello", Version: "0.1.0"}, map[string]string{"plugin.yaml": "["}, "plugin.yaml", "hello"},
+		"path":     {marketplace.Release{Name: "../hello", Version: "0.1.0"}, map[string]string{"plugin.yaml": manifest}, "not a valid name", "hello"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			content, err := marketplace.Pack(folder(t, c.files), c.packedAs)
+			content, err := marketplace.Pack(folder(t, complete(c.files)), c.packedAs)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,16 +326,28 @@ func TestHostilePackages(t *testing.T) {
 		"parent":         {archive(t, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/../../a"}), "out of the folder"},
 		"absolute":       {archive(t, &tar.Header{Typeflag: tar.TypeReg, Name: "/hello/a"}), "out of the folder"},
 		"link":           {archive(t, &tar.Header{Typeflag: tar.TypeSymlink, Name: "hello/a", Linkname: "/etc"}), "something else"},
-		"twice":          {archive(t, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}), "exists"},
-		"file as folder": {archive(t, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a/b"}), "hello/a"},
+		"twice":          {archive(t, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}), "same place"},
+		"file as folder": {archive(t, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a/b"}), "same place"},
+		"folder as file": {archive(t, &tar.Header{Typeflag: tar.TypeDir, Name: "hello/a/"}, &tar.Header{Typeflag: tar.TypeReg, Name: "hello/a"}), "same place"},
+		"no manifest":    {archive(t, regular("schema.json"), regular("handler.lua")), "no plugin.yaml"},
+		"no schema":      {archive(t, regular("plugin.yaml"), regular("handler.lua")), "no schema.json"},
+		"no handler":     {archive(t, regular("plugin.yaml"), regular("schema.json")), "no handler.lua"},
+		"handler folder": {archive(t, regular("plugin.yaml"), regular("schema.json"), &tar.Header{Typeflag: tar.TypeDir, Name: "hello/handler.lua/"}), "no handler.lua"},
 		"too many":       {archive(t, many...), "more than 10000 files"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			release := hello()
 			release.Sign(c.content, private)
 			wantError(t, release.Install(c.content, public, "0.5.0", t.TempDir()), c.problem)
+			// The control plane refuses what the agent would refuse.
+			_, err := release.Files(c.content, public, "0.5.0")
+			wantError(t, err, c.problem)
 		})
 	}
+}
+
+func regular(file string) *tar.Header {
+	return &tar.Header{Typeflag: tar.TypeReg, Name: "hello/" + file}
 }
 
 func TestPackRefusesLinks(t *testing.T) {

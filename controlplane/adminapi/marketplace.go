@@ -109,7 +109,7 @@ func (s *server) offer(versions []marketplace.Version) []offeredVersion {
 	offered := make([]offeredVersion, 0, len(versions))
 	for _, v := range versions {
 		entry := offeredVersion{Version: v.Version, Soaig: v.Soaig}
-		if err := v.Usable(s.Version); err != nil {
+		if err := v.Usable(s.Version, marketplace.Platforms...); err != nil {
 			entry.Problem = err.Error()
 		}
 		offered = append(offered, entry)

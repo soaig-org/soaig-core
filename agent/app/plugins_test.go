@@ -30,8 +30,10 @@ func (f fixture) offer(t *testing.T, version string, key ed25519.PrivateKey) str
 	t.Helper()
 	dir := t.TempDir()
 	manifest := fmt.Sprintf("name: hello\nversion: %s\nsoaig: \">=%s\"\n", version, strings.TrimSuffix(internal.Version, "-dev"))
-	if err := os.WriteFile(filepath.Join(dir, "plugin.yaml"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
+	for file, content := range map[string]string{"plugin.yaml": manifest, "schema.json": "{}", "handler.lua": "return {}"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	content, err := marketplace.Pack(dir, "hello")
 	if err != nil {

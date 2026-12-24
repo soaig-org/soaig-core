@@ -84,9 +84,59 @@ func unpack(content []byte, name, dir string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return walk(content, func(header *tar.Header, archive io.Reader) error {
-		return extract(root, archive, header, name)
+	return walkPlugin(content, name, func(file string, header *tar.Header, archive io.Reader) error {
+		if header.Typeflag == tar.TypeDir {
+			return root.MkdirAll(file, 0o755)
+		}
+		return write(root, archive, file, permissions(header.FileInfo().Mode()))
 	})
+}
+
+// requiredFiles are the ones without which a gateway cannot run a plugin.
+var requiredFiles = []string{"plugin.yaml", "schema.json", "handler.lua"}
+
+// walkPlugin calls visit for each file and folder of the package of a plugin, and refuses
+// what cannot be installed. The control plane and the agent both use it: what the first
+// one accepts, the second one can unpack.
+func walkPlugin(content []byte, name string, visit func(file string, header *tar.Header, archive io.Reader) error) error {
+	seen := places{}
+	err := walk(content, func(header *tar.Header, archive io.Reader) error {
+		file := path.Clean(header.Name)
+		if !filepath.IsLocal(file) || file != name && !strings.HasPrefix(file, name+"/") {
+			return fmt.Errorf("the package has a file out of the folder %s: %q", name, header.Name)
+		}
+		if header.Typeflag != tar.TypeDir && header.Typeflag != tar.TypeReg {
+			return fmt.Errorf("the package has something else than files and folders: %q", header.Name)
+		}
+		if !seen.add(file, header.Typeflag == tar.TypeDir) {
+			return fmt.Errorf("the package has two files in the same place: %q", header.Name)
+		}
+		return visit(file, header, archive)
+	})
+	if err != nil {
+		return err
+	}
+	for _, required := range requiredFiles {
+		if isFolder, found := seen[path.Join(name, required)]; !found || isFolder {
+			return fmt.Errorf("the package has no %s", required)
+		}
+	}
+	return nil
+}
+
+// places are the paths of an archive, and whether each one is a folder.
+type places map[string]bool
+
+// add returns false when the path, or a folder above it, is already a file.
+func (p places) add(file string, isFolder bool) bool {
+	if wasFolder, found := p[file]; found {
+		return isFolder && wasFolder
+	}
+	if parent := path.Dir(file); parent != "." && !p.add(parent, true) {
+		return false
+	}
+	p[file] = isFolder
+	return true
 }
 
 // walk calls visit for each entry of an archive, within the limits.
@@ -110,21 +160,6 @@ func walk(content []byte, visit func(*tar.Header, io.Reader) error) error {
 		}
 	}
 	return fmt.Errorf("the package has more than %d files", maxFiles)
-}
-
-func extract(root *os.Root, archive io.Reader, header *tar.Header, name string) error {
-	file := path.Clean(header.Name)
-	if !filepath.IsLocal(file) || file != name && !strings.HasPrefix(file, name+"/") {
-		return fmt.Errorf("the package has a file out of the folder %s: %q", name, header.Name)
-	}
-	switch header.Typeflag {
-	case tar.TypeDir:
-		return root.MkdirAll(file, 0o755)
-	case tar.TypeReg:
-		return write(root, archive, file, permissions(header.FileInfo().Mode()))
-	default:
-		return fmt.Errorf("the package has something else than files and folders: %q", header.Name)
-	}
 }
 
 func write(root *os.Root, content io.Reader, file string, mode fs.FileMode) error {

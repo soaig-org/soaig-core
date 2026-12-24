@@ -146,11 +146,24 @@ func TestInstallPlugins(t *testing.T) {
 	c.do("DELETE", "/v1/installed-plugins/mock", "", http.StatusNoContent)
 }
 
+func TestPluginWithBrokenSchema(t *testing.T) {
+	m := newMarket(t)
+	m.add("hello", "0.1.0", someone, "[")
+	c, s := newClient(t)
+	c.handler = handlerWith(t, s, m.options)
+	answer := c.do("PUT", "/v1/installed-plugins/hello", `{}`, http.StatusUnprocessableEntity)
+	if problems := answer["error"].(map[string]any)["problems"].([]any); !strings.Contains(problems[0].(map[string]any)["message"].(string), "schema.json") {
+		t.Errorf("got %v", problems)
+	}
+}
+
 func TestRefusedInstallations(t *testing.T) {
 	m := newMarket(t)
 	m.add("hello", "0.1.0", someone, optional)
 	m.add("lost", "0.1.0", someone, optional)
 	m.add("changed", "0.1.0", someone, optional)
+	m.add("partial", "0.1.0", someone, optional)
+	m.catalog.Plugins[3].Versions[0].Packages[0].Platform = "linux/amd64"
 	m.catalog.Plugins[0].Versions = append(m.catalog.Plugins[0].Versions, marketplace.Version{Version: "0.0.1", Withdrawn: "It leaks."})
 	m.save()
 	if err := os.Remove(filepath.Join(m.dir, "lost-0.1.0.tar.gz")); err != nil {
@@ -167,6 +180,7 @@ func TestRefusedInstallations(t *testing.T) {
 		{"hello", `{"version":"0.0.1"}`, http.StatusUnprocessableEntity},
 		{"hello", `{"other":1}`, http.StatusUnprocessableEntity},
 		{"changed", `{}`, http.StatusUnprocessableEntity},
+		{"partial", `{"version":"0.1.0"}`, http.StatusUnprocessableEntity},
 		{"lost", `{}`, http.StatusBadGateway},
 	} {
 		answer := c.do("PUT", "/v1/installed-plugins/"+test.name, test.body, test.status)

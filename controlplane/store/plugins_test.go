@@ -73,8 +73,9 @@ func TestFailedInstallationLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := latest(t, s)
-	if err := install(t, s, "2.0.0", "["); err == nil {
-		t.Error("a broken schema is accepted")
+	var invalid *config.ValidationError
+	if err := install(t, s, "2.0.0", "["); !errors.As(err, &invalid) {
+		t.Errorf("a broken schema gives %v", err)
 	}
 	c, err := s.Catalog(t.Context())
 	if err != nil {

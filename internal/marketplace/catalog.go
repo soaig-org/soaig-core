@@ -16,6 +16,10 @@ const Format = "soaig-marketplace/v1"
 // AnyPlatform is the platform of a plugin without compiled code.
 const AnyPlatform = "any"
 
+// Platforms are those of the image of the gateway. The control plane does not know which
+// ones its gateways have: a plugin that it installs works on each of them.
+var Platforms = []string{"linux/amd64", "linux/arm64"}
+
 // Catalog lists the plugins of a marketplace.
 type Catalog struct {
 	Format  string   `json:"format"`
@@ -90,19 +94,21 @@ func ParseCatalog(content []byte) (*Catalog, error) {
 // Find returns the package to install. Without a version, it is the newest one that
 // works with this version of Soaig.
 func (c *Catalog) Find(name, version, soaig, platform string) (*Release, error) {
-	found, err := c.search(name, version, soaig, func(p Package) bool { return p.Platform == platform || p.Platform == AnyPlatform })
+	found, err := c.search(name, version, soaig, platform)
 	if err != nil {
 		return nil, err
 	}
-	return found[0], nil
+	i := slices.IndexFunc(found, func(r *Release) bool { return r.Package.runsOn(platform) })
+	return found[i], nil
 }
 
-// FindAll does the same for every platform: a control plane may have gateways of each.
+// FindAll returns the packages of every platform: a control plane may have gateways of
+// each.
 func (c *Catalog) FindAll(name, version, soaig string) ([]*Release, error) {
-	return c.search(name, version, soaig, func(Package) bool { return true })
+	return c.search(name, version, soaig, Platforms...)
 }
 
-func (c *Catalog) search(name, version, soaig string, wanted func(Package) bool) ([]*Release, error) {
+func (c *Catalog) search(name, version, soaig string, platforms ...string) ([]*Release, error) {
 	i := slices.IndexFunc(c.Plugins, func(p Plugin) bool { return p.Name == name })
 	if i < 0 {
 		return nil, fmt.Errorf("%w %q", ErrUnknownPlugin, name)
@@ -116,13 +122,9 @@ func (c *Catalog) search(name, version, soaig string, wanted func(Package) bool)
 		if version != "" && v.Version != version {
 			continue
 		}
-		err := v.Usable(soaig)
+		err := v.Usable(soaig, platforms...)
 		if err == nil {
-			found := plugin.releases(v, wanted)
-			if len(found) > 0 {
-				return found, nil
-			}
-			err = errors.New("it has no package for this platform")
+			return plugin.releases(v), nil
 		}
 		if version != "" {
 			return nil, fmt.Errorf("%s %s: %w", name, v.Version, err)
@@ -131,20 +133,31 @@ func (c *Catalog) search(name, version, soaig string, wanted func(Package) bool)
 	return nil, reason
 }
 
-func (p Plugin) releases(v Version, wanted func(Package) bool) []*Release {
-	var found []*Release
-	for _, candidate := range v.Packages {
-		if wanted(candidate) {
-			found = append(found, &Release{Name: p.Name, Version: v.Version, Repository: p.Repository, Package: candidate})
-		}
+func (p Plugin) releases(v Version) []*Release {
+	found := make([]*Release, len(v.Packages))
+	for i, candidate := range v.Packages {
+		found[i] = &Release{Name: p.Name, Version: v.Version, Repository: p.Repository, Package: candidate}
 	}
 	return found
 }
 
-// Usable returns an error when nobody should install this version with this Soaig.
-func (v Version) Usable(soaig string) error {
+func (p Package) runsOn(platform string) bool {
+	return p.Platform == platform || p.Platform == AnyPlatform
+}
+
+// Usable returns an error when nobody should install this version with this Soaig, on
+// these platforms.
+func (v Version) Usable(soaig string, platforms ...string) error {
 	if v.Withdrawn != "" {
 		return fmt.Errorf("it is withdrawn: %s", v.Withdrawn)
 	}
-	return Supports(v.Soaig, soaig)
+	if err := Supports(v.Soaig, soaig); err != nil {
+		return err
+	}
+	for _, platform := range platforms {
+		if !slices.ContainsFunc(v.Packages, func(p Package) bool { return p.runsOn(platform) }) {
+			return fmt.Errorf("it has no package for %s", platform)
+		}
+	}
+	return nil
 }
