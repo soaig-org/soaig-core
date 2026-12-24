@@ -13,6 +13,7 @@ A plugin runs in the gateway and sees all the traffic. Installing one means runn
 - Each archive has an Ed25519 signature, which covers the name, the version and the platform too. The snapshots already use this algorithm: it needs no dependency.
 - The range of versions in `plugin.yaml` is enforced at the installation. A development version counts as the one that it prepares.
 - An archive holds files and folders only, under the name of its plugin. Its size and its number of files are limited, once the signature is good.
+- An installed plugin replaces the one with the same name in the image, so that a plugin can move to the marketplace before it leaves the image. The packages of these plugins need the first version that knows this rule, 0.6.0.
 - A gateway never downloads a plugin when it starts: GitHub would become necessary to serve requests.
 - Without access to the Internet, a folder with the catalog and the archives takes the place of the address. The checks are the same.
 

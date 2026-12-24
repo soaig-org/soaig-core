@@ -142,7 +142,7 @@ if [ -n "${SOAIG_TRUSTED_PROXIES:-}" ]; then
 fi
 
 if [ -n "${SOAIG_CONFIG:-}" ]; then
-  # Your own plugins are in /etc/soaig/plugins/<name>.
+  # Your own plugins, and those of the marketplace, are in /etc/soaig/plugins/<name>.
   [ ! -d /etc/soaig/plugins ] || export SOAIG_PLUGINS_DIR=/etc/soaig/plugins
   soaigctl compile --output "$SOAIG_SNAPSHOT" "$SOAIG_CONFIG"
 elif [ -n "${SOAIG_CONTROL_PLANE:-}" ]; then
