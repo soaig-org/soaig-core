@@ -25,11 +25,20 @@ type Snapshot struct {
 	Consumers     map[string]SnapshotConsumer            `json:"consumers"`
 	Credentials   map[string]map[string]SnapshotIdentity `json:"credentials"`
 	GlobalPlugins []SnapshotPlugin                       `json:"global_plugins"`
+	// InstalledPlugins are the ones that the gateways receive from the control plane.
+	InstalledPlugins map[string]SnapshotPackage `json:"installed_plugins,omitempty"`
 	// LiftedBans are the clients that the gateways must not refuse any more.
 	LiftedBans []SnapshotLiftedBan `json:"lifted_bans,omitempty"`
 	// Clusters tells the control plane what each cluster may receive. Restrict
 	// removes it.
 	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
+}
+
+// SnapshotPackage is a plugin that is not in the image of the gateway.
+type SnapshotPackage struct {
+	Version string `json:"version"`
+	// SHA256 is the hash of its archive for each platform, see internal/marketplace.
+	SHA256 map[string]string `json:"sha256"`
 }
 
 // SnapshotLiftedBan ends the bans of a client that began at this time or before.
@@ -53,15 +62,16 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 	workspaces := s.Clusters[cluster].Workspaces
 	foreign := func(workspace string) bool { return !slices.Contains(workspaces, workspace) }
 	restricted := &Snapshot{
-		Format:        s.Format,
-		Version:       s.Version,
-		Services:      slices.DeleteFunc(slices.Clone(s.Services), func(v SnapshotService) bool { return foreign(v.Workspace) }),
-		Upstreams:     map[string]UpstreamSpec{},
-		Routes:        slices.DeleteFunc(slices.Clone(s.Routes), func(v SnapshotRoute) bool { return foreign(v.Workspace) }),
-		Consumers:     maps.Clone(s.Consumers),
-		Credentials:   map[string]map[string]SnapshotIdentity{},
-		GlobalPlugins: s.GlobalPlugins,
-		LiftedBans:    slices.DeleteFunc(slices.Clone(s.LiftedBans), func(v SnapshotLiftedBan) bool { return foreign(v.Workspace) }),
+		Format:           s.Format,
+		Version:          s.Version,
+		Services:         slices.DeleteFunc(slices.Clone(s.Services), func(v SnapshotService) bool { return foreign(v.Workspace) }),
+		Upstreams:        map[string]UpstreamSpec{},
+		Routes:           slices.DeleteFunc(slices.Clone(s.Routes), func(v SnapshotRoute) bool { return foreign(v.Workspace) }),
+		Consumers:        maps.Clone(s.Consumers),
+		Credentials:      map[string]map[string]SnapshotIdentity{},
+		GlobalPlugins:    s.GlobalPlugins,
+		InstalledPlugins: s.InstalledPlugins,
+		LiftedBans:       slices.DeleteFunc(slices.Clone(s.LiftedBans), func(v SnapshotLiftedBan) bool { return foreign(v.Workspace) }),
 	}
 	for _, service := range restricted.Services {
 		if upstream, used := s.Upstreams[service.Upstream]; used {

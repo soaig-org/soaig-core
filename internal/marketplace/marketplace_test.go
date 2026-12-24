@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
 const manifest = "name: hello\nversion: 0.1.0\nsoaig: \">=0.5.0 <1.0.0\"\n"
@@ -41,13 +43,13 @@ func folder(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-func newKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
+func newKey(t *testing.T) (marketplace.Keys, ed25519.PrivateKey) {
 	t.Helper()
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return public, private
+	return marketplace.Keys{public}, private
 }
 
 func hello() *marketplace.Release {
@@ -102,7 +104,7 @@ func TestFind(t *testing.T) {
 		{"hello", "9.0.0", "0.5.0", "no version 9.0.0"},
 		{"hello", "0.4.0", "0.5.0", "withdrawn: It leaks."},
 		{"hello", "0.3.0", "0.5.0", "it works with >=0.9.0"},
-		{"hello", "0.2.0", "0.5.0", "no package for linux/arm64"},
+		{"hello", "0.2.0", "0.5.0", "no package for this platform"},
 	} {
 		_, err := catalog.Find(c.name, c.version, c.soaig, "linux/arm64")
 		wantError(t, err, c.problem)
@@ -135,6 +137,82 @@ func TestVerify(t *testing.T) {
 	}
 	other, _ := newKey(t)
 	wantError(t, signed.Verify(content, other), "signature")
+}
+
+func TestFindAll(t *testing.T) {
+	catalog := marketplace.Catalog{Plugins: []marketplace.Plugin{{
+		Name: "hello", Repository: "https://github.com/someone/hello",
+		Versions: []marketplace.Version{{Version: "0.1.0", Soaig: ">=0.5.0", Packages: []marketplace.Package{
+			{Platform: "linux/amd64"}, {Platform: "linux/arm64"},
+		}}},
+	}}}
+	found, err := catalog.FindAll("hello", "", "0.5.0")
+	if err != nil || len(found) != 2 || found[1].Package.Platform != "linux/arm64" || !found[0].ThirdParty() {
+		t.Errorf("got %+v, %v", found, err)
+	}
+	if _, err := catalog.FindAll("other", "", "0.5.0"); !errors.Is(err, marketplace.ErrUnknownPlugin) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestTrustedKeys(t *testing.T) {
+	keys, err := marketplace.KeysFromEnv(func(string) string { return "" })
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("the official key cannot be read: %v", err)
+	}
+	dir := t.TempDir()
+	if err := pki.Generate(dir, []string{"localhost"}, []string{"node"}); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "node", pki.VerifyingFile)
+	if keys, err = marketplace.KeysFromEnv(func(string) string { return other + ", " + other }); err != nil || len(keys) != 3 {
+		t.Errorf("got %d keys, %v", len(keys), err)
+	}
+	_, err = marketplace.TrustedKeys("none")
+	wantError(t, err, "none")
+
+	content := []byte("archive")
+	signed := hello()
+	private, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed.Sign(content, private)
+	if err := signed.Verify(content, keys); err != nil {
+		t.Error(err)
+	}
+	wantError(t, signed.Verify(content, keys[:1]), "signature")
+}
+
+func TestFiles(t *testing.T) {
+	keys, private := newKey(t)
+	pack := func(files map[string]string) ([]byte, *marketplace.Release) {
+		content, err := marketplace.Pack(folder(t, files), "hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := hello()
+		release.Sign(content, private)
+		return content, release
+	}
+	content, release := pack(map[string]string{"plugin.yaml": manifest, "schema.json": "{}", "handler.lua": "return {}"})
+	files, err := release.Files(content, keys, "0.5.0")
+	if err != nil || string(files.Manifest) != manifest || string(files.Schema) != "{}" {
+		t.Errorf("got %+v, %v", files, err)
+	}
+	_, err = release.Files(content, keys, "2.0.0")
+	wantError(t, err, "not 2.0.0")
+	_, err = release.Files([]byte("x"), keys, "0.5.0")
+	wantError(t, err, "SHA-256")
+
+	content, release = pack(map[string]string{"plugin.yaml": "- a list"})
+	_, err = release.Files(content, keys, "0.5.0")
+	wantError(t, err, "plugin.yaml")
+
+	broken := hello()
+	broken.Sign([]byte("not an archive"), private)
+	_, err = broken.Files([]byte("not an archive"), keys, "0.5.0")
+	wantError(t, err, "cannot be read")
 }
 
 func TestInstall(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -82,6 +83,25 @@ func NewCatalog(entities fs.FS, plugins ...fs.FS) (*Catalog, error) {
 	return c, nil
 }
 
+// PluginFiles are the files of a plugin that the control plane needs.
+type PluginFiles struct {
+	Manifest, Schema []byte
+}
+
+// With returns a catalog that also has these plugins, by name. They replace the ones that
+// have the same name.
+func (c *Catalog) With(installed map[string]PluginFiles) (*Catalog, error) {
+	extended := &Catalog{entities: c.entities, plugins: maps.Clone(c.plugins)}
+	for name, files := range installed {
+		p, err := parsePlugin(name, files)
+		if err != nil {
+			return nil, err
+		}
+		extended.plugins[name] = p
+	}
+	return extended, extended.prepareProvided()
+}
+
 func (c *Catalog) addPlugins(folder fs.FS) error {
 	manifests, _ := fs.Glob(folder, "*/plugin.yaml") // only a bad pattern fails
 	for _, file := range manifests {
@@ -96,19 +116,28 @@ func (c *Catalog) addPlugins(folder fs.FS) error {
 
 // loadPlugin reads a manifest and the schema next to it.
 func loadPlugin(folder fs.FS, file string) (plugin, error) {
-	content, err := fs.ReadFile(folder, file)
+	dir := path.Dir(file)
+	manifest, err := fs.ReadFile(folder, file)
 	if err != nil {
 		return plugin{}, err
 	}
-	var p plugin
-	if err := yaml.Unmarshal(content, &p.manifest); err != nil {
-		return plugin{}, fmt.Errorf("%s: %w", file, err)
+	content, err := fs.ReadFile(folder, dir+"/schema.json")
+	if err != nil {
+		return plugin{}, err
 	}
-	dir := path.Dir(file)
+	return parsePlugin(dir, PluginFiles{Manifest: manifest, Schema: content})
+}
+
+func parsePlugin(dir string, files PluginFiles) (plugin, error) {
+	p := plugin{raw: files.Schema}
+	if err := yaml.Unmarshal(files.Manifest, &p.manifest); err != nil {
+		return plugin{}, fmt.Errorf("%s/plugin.yaml: %w", dir, err)
+	}
 	if p.manifest.Name != dir {
-		return plugin{}, fmt.Errorf("%s: name %q does not match its folder", file, p.manifest.Name)
+		return plugin{}, fmt.Errorf("%s/plugin.yaml: name %q does not match its folder", dir, p.manifest.Name)
 	}
-	if p.schema, p.raw, err = loadSchema(folder, dir+"/schema.json"); err != nil {
+	var err error
+	if p.schema, err = parseSchema(dir+"/schema.json", files.Schema); err != nil {
 		return plugin{}, err
 	}
 	p.scoped, err = p.schema.byScope(dir+"/schema.json", p.manifest.Scopes)

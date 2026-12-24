@@ -163,6 +163,10 @@ func (c *compiler) addKey(s *Snapshot, e Entity) {
 
 func (c *compiler) addBinding(e Entity) {
 	spec := decode[PluginSpec](c, e)
+	if _, known := c.catalog.plugins[spec.Plugin]; !known { // it was uninstalled in the meantime
+		c.fail(e, "plugin", "unknown plugin %q", spec.Plugin)
+		return
+	}
 	spec.Service = c.lookup(e, KindService, spec.Service)
 	spec.Route = c.lookup(e, KindRoute, spec.Route)
 	spec.Consumer = c.lookup(e, KindConsumer, spec.Consumer)

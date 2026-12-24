@@ -79,15 +79,22 @@ func permissions(mode fs.FileMode) fs.FileMode {
 // unpack writes the files of an archive in a folder that exists. All of them must be in
 // a folder with the name of the plugin.
 func unpack(content []byte, name, dir string) error {
-	compressed, err := gzip.NewReader(bytes.NewReader(content))
-	if err != nil {
-		return fmt.Errorf("the package cannot be read: %w", err)
-	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	return walk(content, func(header *tar.Header, archive io.Reader) error {
+		return extract(root, archive, header, name)
+	})
+}
+
+// walk calls visit for each entry of an archive, within the limits.
+func walk(content []byte, visit func(*tar.Header, io.Reader) error) error {
+	compressed, err := gzip.NewReader(bytes.NewReader(content))
+	if err != nil {
+		return fmt.Errorf("the package cannot be read: %w", err)
+	}
 	limited := &io.LimitedReader{R: compressed, N: maxSize}
 	archive := tar.NewReader(limited)
 	for range maxFiles {
@@ -98,7 +105,7 @@ func unpack(content []byte, name, dir string) error {
 		if err != nil {
 			return fmt.Errorf("the package cannot be read, or is larger than %d MiB: %w", maxSize>>20, err)
 		}
-		if err := extract(root, archive, header, name); err != nil {
+		if err := visit(header, archive); err != nil {
 			return err
 		}
 	}
