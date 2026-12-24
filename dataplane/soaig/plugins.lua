@@ -1,5 +1,8 @@
 --- Plugin registry and execution plans.
+local file = require "soaig.file"
 local sort = table.sort
+
+local IMAGE_FOLDER = "/opt/soaig/plugins"
 
 local _M = {}
 
@@ -26,6 +29,26 @@ local function validate(name, handler)
   return nil, "no phase implemented"
 end
 
+local function is_older(version, other)
+  local pattern = "^(%d+)%.(%d+)%.(%d+)"
+  local left, right = { version:match(pattern) }, { other:match(pattern) }
+  for i = 1, math.min(#left, #right) do
+    if left[i] ~= right[i] then
+      return tonumber(left[i]) < tonumber(right[i])
+    end
+  end
+  return false
+end
+
+--- Tells about a plugin that was installed, then left behind by an update of the image:
+-- it replaces the newer one, with the fixes that it lacks. Returns the version of the
+-- image when that is the case.
+function _M.outdated(handler, folder)
+  local manifest = file.read((folder or IMAGE_FOLDER) .. "/" .. handler.name .. "/plugin.yaml")
+  local bundled = manifest and ("\n" .. manifest):match("\nversion:%s*[\"']?([%w%.%-]+)")
+  return bundled and is_older(handler.version, bundled) and bundled or nil
+end
+
 --- Loads the allowed plugins. Raises an error when one cannot be loaded: a
 -- gateway must not start with a missing security plugin.
 function _M.load(names)
@@ -38,6 +61,11 @@ function _M.load(names)
     local valid, err = validate(name, handler)
     if not valid then
       error("plugin '" .. name .. "' is invalid: " .. err, 0)
+    end
+    local newer = _M.outdated(handler)
+    if newer then
+      ngx.log(ngx.WARN, "the installed plugin ", name, " ", handler.version, " replaces the version ", newer,
+        " of this image: update it")
     end
     loaded[name] = handler
   end

@@ -41,6 +41,43 @@ describe("plugins.load", function()
   end)
 end)
 
+describe("plugins.outdated", function()
+  local folder
+
+  before_each(function()
+    folder = os.tmpname()
+    os.remove(folder)
+    os.execute("mkdir -p " .. folder .. "/t-one")
+  end)
+
+  after_each(function()
+    os.execute("rm -r " .. folder)
+  end)
+
+  local function bundle(manifest)
+    local output = assert(io.open(folder .. "/t-one/plugin.yaml", "w"))
+    output:write(manifest)
+    output:close()
+  end
+
+  it("compares an installed plugin with the one of the image", function()
+    for version, expected in pairs({
+      ["1.0.0"] = false, ["0.9.9"] = false, ["1.0.1"] = "1.0.1", ["1.10.0"] = "1.10.0", ["2.0.0"] = "2.0.0",
+    }) do
+      bundle("name: t-one\nversion: " .. version .. "\n")
+      assert.equal(expected or nil, plugins.outdated(handler("t-one", 1), folder))
+    end
+  end)
+
+  it("says nothing of a plugin that the image does not have, or without a clear version", function()
+    assert.is_nil(plugins.outdated(handler("t-one", 1), folder))
+    bundle("name: t-one\n")
+    assert.is_nil(plugins.outdated(handler("t-one", 1), folder))
+    bundle("version: next\n")
+    assert.is_nil(plugins.outdated(handler("t-one", 1), folder))
+  end)
+end)
+
 describe("plugins.compile", function()
   local prepared_count
 
