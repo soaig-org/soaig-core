@@ -10,6 +10,10 @@ local _M = {}
 local SYNC_SECONDS = 0.25
 local BATCH = 1000
 
+-- A worker that crashes never gives back what it counted. With a counter for each hour,
+-- this is forgotten after two hours at most, as are the requests that last longer.
+local IN_PROGRESS_PERIOD = 3600
+
 local WAITING = "!waiting"
 local PENDING = "!pending:"
 local LISTED = "!listed:"
@@ -46,6 +50,27 @@ function _M.add(key, amount, ttl, shared)
     postpone(dict, key, amount, ttl)
   end
   return value, err
+end
+
+--- Counts a request in progress, on this gateway only. Returns the counter to give to
+-- `leave` once the request is over, false when `limit` requests are already there, or nil
+-- and a message.
+function _M.enter(key, limit)
+  local period = math.floor(ngx.now() / IN_PROGRESS_PERIOD)
+  local counter = key .. ":" .. period
+  local current, err = _M.add(counter, 1, IN_PROGRESS_PERIOD * 2)
+  if not current then
+    return nil, err
+  end
+  if current + _M.get(key .. ":" .. (period - 1)) > limit then
+    _M.leave(counter)
+    return false
+  end
+  return counter
+end
+
+function _M.leave(counter)
+  _M.add(counter, -1, IN_PROGRESS_PERIOD * 2)
 end
 
 --- Adds the local changes to Redis. Returns its answer for each change, a total or

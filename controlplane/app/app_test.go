@@ -285,7 +285,13 @@ func TestPodsNeedNoCertificate(t *testing.T) {
 		"a token nobody knows":        {anonymous, "stranger", codes.Unauthenticated},
 		"no certificate and no token": {anonymous, "", codes.Unauthenticated},
 	} {
-		if err := firstSnapshot(t, sync, test.tls, test.token); status.Code(err) != test.want {
+		err := firstSnapshot(t, sync, test.tls, test.token)
+		for deadline := time.Now().Add(10 * time.Second); status.Code(err) == codes.Unavailable && time.Now().Before(deadline); {
+			// The control plane has just started: like an agent, try again until it knows the clusters.
+			time.Sleep(50 * time.Millisecond)
+			err = firstSnapshot(t, sync, test.tls, test.token)
+		}
+		if status.Code(err) != test.want {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}

@@ -349,6 +349,21 @@ describe("soaig SDK", function()
     assert.is_nil(soaig.credentials.find("none", "a"))
   end)
 
+  it("only accepts the credentials that open this workspace now", function()
+    helpers.context({
+      consumers = { { id = "c1", workspace = "default" }, { id = "c2", workspace = "other" } },
+      credentials = { ["key-auth"] = {
+        valid = { consumer = "c1", expires_at = ngx.time() + 60 }, expired = { consumer = "c1", expires_at = ngx.time() },
+        elsewhere = { consumer = "c2" }, orphan = { consumer = "c3" },
+      } },
+    })
+    assert.is_true(soaig.credentials.is_valid("key-auth", "valid"))
+    for _, name in ipairs({ "expired", "elsewhere", "orphan", "unknown" }) do
+      assert.is_false(soaig.credentials.is_valid("key-auth", name), name)
+    end
+    assert.is_nil(soaig.consumer.get())
+  end)
+
   it("describes a suspicious request to the portal", function()
     local request = helpers.context({ path = "/caf\233", consumer = { name = "app" }, var = { request_id = "42" } })
     local rules = { { id = 1, message = "SQL", fields = { "ARGS:a" } } }
