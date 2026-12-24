@@ -178,6 +178,11 @@ http {
 
         # Streams (SSE, LLM answers) are relayed as they arrive.
         proxy_buffering off;
+        # The headers of an answer must fit in it, large cookies included. It is also what
+        # nginx relays at once: with the default of 4k, large answers are much slower.
+        proxy_buffer_size 16k;
+        proxy_busy_buffers_size 16k;
+        grpc_buffer_size 16k;
         # The balancer sets how many times. Without "non_idempotent", nginx never
         # repeats a POST or a PATCH that it has already sent.
         proxy_next_upstream error timeout http_502 http_503 http_504;
