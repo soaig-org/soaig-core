@@ -59,6 +59,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | anstyle-parse | MIT OR Apache-2.0 |
 | anstyle-query | MIT OR Apache-2.0 |
 | base64 | MIT OR Apache-2.0 |
+| bitflags | MIT OR Apache-2.0 |
 | block-buffer | MIT OR Apache-2.0 |
 | cfg-if | MIT OR Apache-2.0 |
 | chrono | MIT OR Apache-2.0 |
@@ -87,6 +88,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | lazy_static | MIT OR Apache-2.0 |
 | libc | MIT OR Apache-2.0 |
 | libmimalloc-sys | MIT |
+| linux-raw-sys | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | log | MIT OR Apache-2.0 |
 | matchers | MIT |
 | md-5 | MIT OR Apache-2.0 |
@@ -107,6 +109,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | regex | MIT OR Apache-2.0 |
 | regex-automata | MIT OR Apache-2.0 |
 | regex-syntax | MIT OR Apache-2.0 |
+| rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | serde | MIT OR Apache-2.0 |
 | serde_core | MIT OR Apache-2.0 |
 | serde_derive | MIT OR Apache-2.0 |
