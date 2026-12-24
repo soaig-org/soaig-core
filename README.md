@@ -18,7 +18,7 @@ The core of [Soaig](https://soaig.org), “So AI Gateway”: the native, minimal
 [Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
 
 > [!WARNING]
-> Soaig is there to try, not ready for production yet.
+> Soaig is not ready for production before version 1.0. The versions until then are there to try it.
 
 ## Try it
 

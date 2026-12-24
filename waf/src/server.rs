@@ -1,12 +1,19 @@
 use std::{
+    collections::HashMap,
     fs,
     io::{self, Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
+    os::{
+        fd::OwnedFd,
+        unix::net::{UnixListener, UnixStream},
+    },
+    panic::{AssertUnwindSafe, catch_unwind},
     path::Path,
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+use rustix::event::epoll::{self, CreateFlags, Event, EventData, EventFlags};
 
 use crate::{Engine, Request, Settings, Verdict};
 
@@ -16,6 +23,9 @@ const SETTINGS_HEADER: &str = "Soaig-Settings";
 /// Holds the path that the gateway made from the one of the client.
 const PATH_HEADER: &str = "Soaig-Path";
 
+/// Holds the time when the gateway sent the request, in seconds.
+const SENT_HEADER: &str = "Soaig-Sent";
+
 /// The plugin sends at most 1 MiB of body, and nginx accepts less headers than that.
 const MAX_MESSAGE: usize = 2 << 20;
 const MAX_HEAD: usize = 512 << 10;
@@ -24,8 +34,11 @@ const MAX_HEADERS: usize = 32;
 /// A log line has to stay readable, and the first rules are enough to understand.
 const MAX_RULES: usize = 10;
 
-/// Answers the plugin on a Unix socket. nginx keeps its connections open, and an
-/// inspection only computes: a thread for each connection avoids any exchange between them.
+/// The plugin writes a message at once: only a gateway that stopped takes longer.
+const MAX_PAUSE: Duration = Duration::from_secs(1);
+
+/// Answers the plugin on a Unix socket. An inspection only computes: a thread for each
+/// processor is enough, and a connection that waits only costs its socket.
 pub fn serve(socket: &Path, rules: &Path) -> io::Result<()> {
     // The gateway may have killed the previous process, which then left its socket.
     match fs::remove_file(socket) {
@@ -33,34 +46,94 @@ pub fn serve(socket: &Path, rules: &Path) -> io::Result<()> {
         _ => {}
     }
     let listener = UnixListener::bind(socket)?;
-    let shared =
-        Arc::new(Shared { engine: Engine::new(rules), slots: Slots::new(thread::available_parallelism()?.get()) });
-    eprintln!(r#"{{"level":"INFO","msg":"ready","component":"waf","engine":"zentinel-modsec"}}"#);
-    for stream in listener.incoming() {
+    let shared = Arc::new(Shared { engine: Engine::new(rules), connections: Connections::new()? });
+    for _ in 0..thread::available_parallelism()?.get() {
         let shared = shared.clone();
+        thread::Builder::new().spawn(move || shared.inspect())?;
+    }
+    eprintln!(r#"{{"level":"INFO","msg":"ready","component":"waf","engine":"zentinel-modsec"}}"#);
+    for (id, stream) in (0..).zip(listener.incoming()) {
         let stream = stream?;
-        // Without a thread, the connection is closed and the plugin applies on_failure.
-        let _ = thread::Builder::new().spawn(move || shared.converse(stream));
+        stream.set_read_timeout(Some(MAX_PAUSE))?;
+        shared.connections.add(id, stream)?;
     }
     Ok(())
 }
 
+/// The connections that wait for a message. Each one belongs to a single thread while it
+/// is out of here.
+struct Connections {
+    epoll: OwnedFd,
+    waiting: Mutex<HashMap<u64, UnixStream>>,
+}
+
+impl Connections {
+    fn new() -> io::Result<Self> {
+        Ok(Self { epoll: epoll::create(CreateFlags::CLOEXEC)?, waiting: Mutex::default() })
+    }
+
+    /// Every thread waits here by itself: to hand a message over to another one would wake
+    /// two of them for each request.
+    fn next(&self) -> io::Result<(u64, UnixStream)> {
+        loop {
+            let mut events = [Event { flags: EventFlags::empty(), data: EventData::new_u64(0) }];
+            match epoll::wait(&self.epoll, &mut events, None) {
+                Err(rustix::io::Errno::INTR) => continue,
+                result => result?,
+            };
+            let id = events[0].data.u64();
+            if let Some(stream) = self.waiting.lock().unwrap().remove(&id) {
+                return Ok((id, stream));
+            }
+        }
+    }
+
+    fn add(&self, id: u64, stream: UnixStream) -> io::Result<()> {
+        // The other threads look for the stream as soon as epoll knows it.
+        let mut waiting = self.waiting.lock().unwrap();
+        epoll::add(&self.epoll, &stream, EventData::new_u64(id), EventFlags::IN | EventFlags::ONESHOT)?;
+        waiting.insert(id, stream);
+        Ok(())
+    }
+
+    fn give_back(&self, id: u64, stream: UnixStream) -> io::Result<()> {
+        let mut waiting = self.waiting.lock().unwrap();
+        epoll::modify(&self.epoll, &stream, EventData::new_u64(id), EventFlags::IN | EventFlags::ONESHOT)?;
+        waiting.insert(id, stream);
+        Ok(())
+    }
+}
+
 struct Shared {
     engine: Engine,
-    slots: Slots,
+    connections: Connections,
 }
 
 impl Shared {
-    /// Answers the requests of a connection until it ends. An error of the socket only
-    /// concerns the one who opened it.
-    fn converse(&self, mut stream: UnixStream) {
-        let mut buffer = Vec::with_capacity(8 << 10);
-        while let Ok(Some(call)) = read_call(&mut stream, &mut buffer) {
+    fn inspect(&self) {
+        let mut buffer = Vec::new();
+        while let Ok((id, mut stream)) = self.connections.next() {
+            // An error only concerns the connection that made it, which closes.
+            let goes_on = catch_unwind(AssertUnwindSafe(|| self.converse(&mut stream, &mut buffer)));
+            if goes_on.unwrap_or(false) {
+                let _ = self.connections.give_back(id, stream);
+            }
+        }
+    }
+
+    /// Answers the message that arrived, and tells whether others can follow.
+    fn converse(&self, stream: &mut UnixStream, buffer: &mut Vec<u8>) -> bool {
+        buffer.clear();
+        loop {
+            let Ok(Some(call)) = read_call(stream, buffer) else { return false };
             let last = call.is_err();
             let (status, body) =
                 call.and_then(|call| self.answer(&call)).map_or_else(|failure| failure, |body| (200, body));
-            if write_answer(&mut stream, status, &body).is_err() || last {
-                return;
+            if write_answer(stream, status, &body).is_err() || last {
+                return false;
+            }
+            if buffer.is_empty() {
+                return true;
             }
         }
     }
@@ -68,14 +141,13 @@ impl Shared {
     fn answer(&self, call: &Call) -> Result<String, Failure> {
         let settings: Settings =
             serde_json::from_slice(&call.settings).map_err(|error| (400, format!("read the settings: {error}")))?;
-        let mut request = Request::parse(&call.message).map_err(|error| (400, error.to_owned()))?;
-        request.path.clone_from(&call.path);
         // An inspection that starts later could end after the gateway gave up, and only
         // delay the ones that follow.
-        let _slot = self
-            .slots
-            .enter(Duration::from_millis(settings.timeout) / 2)
-            .ok_or((503, "too many requests to inspect".to_owned()))?;
+        if call.waited() > Duration::from_millis(settings.timeout) / 2 {
+            return Err((503, "too many requests to inspect".to_owned()));
+        }
+        let mut request = Request::parse(&call.message).map_err(|error| (400, error.to_owned()))?;
+        request.path.clone_from(&call.path);
         let mut verdict = self.engine.inspect(&request, &settings).map_err(|error| {
             eprintln!(
                 "{}",
@@ -98,7 +170,16 @@ type Failure = (u16, String);
 struct Call {
     settings: Vec<u8>,
     path: Vec<u8>,
+    sent: Option<Duration>,
     message: Vec<u8>,
+}
+
+impl Call {
+    /// How long the message was in the socket, while every thread was busy.
+    fn waited(&self) -> Duration {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        self.sent.map_or(Duration::ZERO, |sent| now.saturating_sub(sent))
+    }
 }
 
 /// Reads a request of HTTP/1.1 with a Content-Length, the only ones that the plugin sends.
@@ -127,7 +208,7 @@ fn read_call(stream: &mut UnixStream, buffer: &mut Vec<u8>) -> io::Result<Option
     }
     let message = buffer[head.size..end].to_vec();
     buffer.drain(..end);
-    Ok(Some(Ok(Call { settings: head.settings, path: head.path, message })))
+    Ok(Some(Ok(Call { settings: head.settings, path: head.path, sent: head.sent, message })))
 }
 
 fn fill(stream: &mut UnixStream, buffer: &mut Vec<u8>) -> io::Result<usize> {
@@ -142,6 +223,7 @@ struct Head {
     length: usize,
     settings: Vec<u8>,
     path: Vec<u8>,
+    sent: Option<Duration>,
 }
 
 fn read_head(buffer: &[u8]) -> Result<Option<Head>, String> {
@@ -159,6 +241,8 @@ fn read_head(buffer: &[u8]) -> Result<Option<Head>, String> {
         length: length.ok_or("the request has no Content-Length")?,
         settings: value(SETTINGS_HEADER).unwrap_or_default().to_vec(),
         path: value(PATH_HEADER).unwrap_or_default().to_vec(),
+        sent: value(SENT_HEADER)
+            .and_then(|text| Duration::try_from_secs_f64(str::from_utf8(text).ok()?.parse().ok()?).ok()),
     }))
 }
 
@@ -166,33 +250,4 @@ fn write_answer(stream: &mut UnixStream, status: u16, body: &str) -> io::Result<
     let kind = if status == 200 { "application/json" } else { "text/plain" };
     let answer = format!("HTTP/1.1 {status} -\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
     stream.write_all(answer.as_bytes())
-}
-
-/// Limits the inspections that run together: more of them than processors would all be
-/// slower.
-struct Slots {
-    free: Mutex<usize>,
-    released: Condvar,
-}
-
-struct Slot<'a>(&'a Slots);
-
-impl Slots {
-    fn new(count: usize) -> Self {
-        Self { free: Mutex::new(count), released: Condvar::new() }
-    }
-
-    fn enter(&self, patience: Duration) -> Option<Slot<'_>> {
-        let free = self.free.lock().unwrap();
-        let (mut free, _) = self.released.wait_timeout_while(free, patience, |free| *free == 0).unwrap();
-        *free = free.checked_sub(1)?;
-        Some(Slot(self))
-    }
-}
-
-impl Drop for Slot<'_> {
-    fn drop(&mut self) {
-        *self.0.free.lock().unwrap() += 1;
-        self.0.released.notify_one();
-    }
 }

@@ -4,7 +4,7 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "waf", version = "0.2.0", priority = 870 }
+local _M = { name = "waf", version = "0.2.1", priority = 870 }
 
 local SOCKET = "/tmp/soaig/waf.sock"
 local REQUESTS = "soaig_waf_requests_total"
@@ -57,7 +57,11 @@ end
 local function inspect(conf, labels, body)
   local started = ngx.now()
   -- The rules of the administrator read the path that chose the route.
-  local headers = { ["Soaig-Settings"] = conf.settings, ["Soaig-Path"] = soaig.request.path() }
+  local headers = {
+    ["Soaig-Settings"] = conf.settings, ["Soaig-Path"] = soaig.request.path(),
+    -- The engine refuses the requests that waited too long for it.
+    ["Soaig-Sent"] = string.format("%.3f", started),
+  }
   local response, err = soaig.http.request("http://waf/", {
     socket = SOCKET, method = "POST", headers = headers, body = message(body), timeout = conf.timeout,
   })

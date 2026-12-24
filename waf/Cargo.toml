@@ -13,6 +13,7 @@ httparse = "1.10"
 mimalloc = { version = "0.1", default-features = false }
 quick-xml = "0.41"
 regex = "1.13"
+rustix = { version = "1.1.7", features = ["event"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Its behavior changes with each version: update it with the comparison with Coraza.
