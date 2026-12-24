@@ -1718,6 +1718,44 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/cost-budgets:
+    get:
+      tags:
+      - Operations
+      operationId: listCostBudgets
+      summary: Tell what is spent of the budgets of this month
+      description: Lists the budgets that the plugin `pricing` sets, for the workspaces that the caller may read, with the
+        cost of the calls that each one covers. The gateways report every 10 seconds.
+      parameters:
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The budgets, by workspace, then by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - month
+                - resets_at
+                - items
+                properties:
+                  month:
+                    type: string
+                    description: Current month, in UTC.
+                  resets_at:
+                    description: Start of the next month, when nothing is spent any more.
+                    $ref: '#/components/schemas/Time'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CostBudget'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -3979,6 +4017,52 @@ components:
         cost:
           type: number
           description: Calls multiplied by the price, not rounded.
+    CostBudget:
+      type: object
+      required:
+      - workspace
+      - name
+      - plugin_id
+      - currency
+      - budget
+      - spent
+      - alert_at
+      - over_budget
+      properties:
+        workspace:
+          type: string
+        name:
+          type: string
+          description: Name of the plugin that sets the budget.
+        plugin_id:
+          type: string
+          description: Identifier of this plugin.
+        service:
+          type: string
+          description: Service whose calls count. Missing for the ones of every service.
+        route:
+          type: string
+          description: Route whose calls count. Missing for the ones of every route.
+        consumer:
+          type: string
+          description: Consumer whose calls count. Missing for the ones of everybody.
+        currency:
+          type: string
+          description: Only the calls with a price in this currency count.
+        budget:
+          type: number
+        spent:
+          type: number
+          description: Cost of the calls since the start of the month, not rounded. It can go past the budget.
+        alert_at:
+          type: number
+          description: Part of the budget that gives a first warning.
+        over_budget:
+          type: string
+          description: What happens once the budget is spent. With `block`, the gateways refuse the calls.
+          enum:
+          - alert
+          - block
     FindingName:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.

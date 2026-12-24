@@ -128,6 +128,10 @@ func (a *agent) answer(ctx context.Context, c *connection, snapshot *syncpb.Snap
 		ack.Error = err.Error()
 	} else {
 		a.logger.Info("snapshot applied", "version", snapshot.GetVersion())
+		select {
+		case a.applied <- struct{}{}:
+		default: // already told
+		}
 	}
 	return again, c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Ack{Ack: ack}})
 }

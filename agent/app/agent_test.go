@@ -36,6 +36,7 @@ type gateway struct {
 	version  uint64
 	broken   func(http.ResponseWriter) // answers instead of the gateway
 	costs    http.HandlerFunc
+	budgets  http.HandlerFunc
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +52,10 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.costs(w, r)
+		return
+	}
+	if r.URL.Path == "/cost-budgets" {
+		g.budgets(w, r)
 		return
 	}
 	if r.URL.Path == "/reload" {

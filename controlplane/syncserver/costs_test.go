@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -79,6 +80,30 @@ func TestCostsThatCannotBeSaved(t *testing.T) {
 	f.store.lostCosts = errors.New("connection reset")
 	f.store.mu.Unlock()
 	if err := f.reportCosts(t, "node-1", valid); status.Code(err) != codes.Unavailable {
+		t.Errorf("lost database: got %v", err)
+	}
+}
+
+func TestCostsAnswerWhatIsSpent(t *testing.T) {
+	f := startClusters(t)
+	f.store.mu.Lock()
+	f.store.spent = "12.50"
+	f.store.mu.Unlock()
+	client, report := f.client(t, "node-1"), &syncpb.Costs{Run: "r1", Items: []byte("[]")}
+	saved, err := client.ReportCosts(t.Context(), report)
+	if err != nil || saved.GetBudgets() != nil {
+		t.Errorf("not asked: got %s, %v", saved.GetBudgets(), err)
+	}
+	report.Budgets = true
+	saved, err = client.ReportCosts(t.Context(), report)
+	want := `{"month":"` + time.Now().UTC().Format("2006-01") + `","spent":{"b1":12.50}}`
+	if err != nil || string(saved.GetBudgets()) != want {
+		t.Errorf("got %s, %v", saved.GetBudgets(), err)
+	}
+	f.store.mu.Lock()
+	f.store.lostBudgets = errors.New("connection reset")
+	f.store.mu.Unlock()
+	if _, err := client.ReportCosts(t.Context(), report); status.Code(err) != codes.Unavailable {
 		t.Errorf("lost database: got %v", err)
 	}
 }

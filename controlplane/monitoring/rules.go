@@ -42,6 +42,7 @@ type Observation struct {
 	Attacks        []Attacks
 	Bans           map[string]int // by workspace
 	Budgets        []Budget
+	CostBudgets    []CostBudget
 	Administrators []string // added lately
 	WrongPasswords int
 	// RefusedGateways are the names of those that could not connect.
@@ -79,11 +80,21 @@ type Budget struct {
 	Used, Limit         float64
 }
 
+// CostBudget is what the calls of a workspace cost this month.
+type CostBudget struct {
+	Workspace, Name, Currency string
+	Spent, Budget             float64
+	// AlertAt is the part of the budget that gives a first warning.
+	AlertAt float64
+	// Blocks is true when the gateways refuse the calls once it is spent.
+	Blocks bool
+}
+
 // Detect applies every rule.
 func Detect(o Observation) []store.FoundProblem {
 	var problems []store.FoundProblem
 	for _, rule := range []func(Observation) []store.FoundProblem{
-		clusters, gateways, services, attacks, bans, budgets, platform,
+		clusters, gateways, services, attacks, bans, budgets, costBudgets, platform,
 	} {
 		problems = append(problems, rule(o)...)
 	}
@@ -233,6 +244,27 @@ func budgets(o Observation) []store.FoundProblem {
 			problems = append(problems, found(store.ProblemKey{Kind: BudgetNearlyUsed, Workspace: key.workspace, Object: key.name},
 				fmt.Sprintf("The consumer %s used %.0f%% of a token budget.", key.name, min(share, 1)*100)))
 		}
+	}
+	return problems
+}
+
+// costBudgets keeps the first warning once the budget is spent: an email that says that it
+// has ended would mislead.
+func costBudgets(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for _, b := range o.CostBudgets {
+		add := func(is bool, kind, format string, args ...any) {
+			if is {
+				key := store.ProblemKey{Kind: kind, Workspace: b.Workspace, Object: b.Name}
+				problems = append(problems, found(key, fmt.Sprintf(format, args...)))
+			}
+		}
+		effect := "The calls still pass."
+		if b.Blocks {
+			effect = "The gateways refuse the calls until the end of the month."
+		}
+		add(b.Spent >= b.Budget*b.AlertAt, CostBudgetNearlySpent, "The calls spent %.0f%% or more of the budget %s for this month.", b.AlertAt*100, b.Name)
+		add(b.Spent >= b.Budget, CostBudgetSpent, "The budget %s of %.2f %s is spent for this month. %s", b.Name, b.Budget, b.Currency, effect)
 	}
 	return problems
 }

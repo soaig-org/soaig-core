@@ -111,3 +111,37 @@ func TestCostsFollowTheRights(t *testing.T) {
 		t.Errorf("reader: got %v", got)
 	}
 }
+
+func TestCostBudgets(t *testing.T) {
+	c := costsClient(t, fakeStore{costBudgets: []store.CostBudget{
+		{ID: "1", Workspace: "bank", Name: "loans", Service: "loans", Currency: "EUR", Budget: "10", Spent: "2.5", AlertAt: 0.8, OverBudget: "alert"},
+		{ID: "2", Workspace: "shop", Name: "all", Currency: "EUR", Budget: "1", Spent: "0", AlertAt: 0.8, OverBudget: "block"},
+	}})
+	for query, want := range map[string]string{"": "loans 2.5/10 all 0/1 ", "?workspace=shop": "all 0/1 ", "?workspace=none": ""} {
+		document, got := c.do("GET", "/v1/cost-budgets"+query, "", http.StatusOK), ""
+		for _, item := range document["items"].([]any) {
+			b := item.(map[string]any)
+			got += fmt.Sprintf("%v %v/%v ", b["name"], b["spent"], b["budget"])
+		}
+		month := now.UTC()
+		reset := time.Date(month.Year(), month.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+		if got != want || document["month"] != month.Format("2006-01") || document["resets_at"] != reset {
+			t.Errorf("%s: got %q in %v", query, got, document)
+		}
+	}
+	costsClient(t, fakeStore{costBudgetsError: errBroken}).do("GET", "/v1/cost-budgets", "", http.StatusInternalServerError)
+}
+
+func TestCostBudgetsFollowTheRights(t *testing.T) {
+	c, _ := newClient(t)
+	c.do("POST", "/v1/workspaces", `{"name":"shop"}`, http.StatusCreated)
+	reader := c.signIn("reader", `"roles":{"shop":"viewer"}`)
+	for _, workspace := range []string{"default", "shop"} {
+		c.do("POST", "/v1/workspaces/"+workspace+"/plugins", `{"name":"price","plugin":"pricing","config":{"price":1,"budget":9}}`, http.StatusCreated)
+	}
+	for caller, want := range map[*client]int{&c: 2, &reader: 1} {
+		if items := caller.do("GET", "/v1/cost-budgets", "", http.StatusOK)["items"].([]any); len(items) != want {
+			t.Errorf("got %v, want %d", items, want)
+		}
+	}
+}

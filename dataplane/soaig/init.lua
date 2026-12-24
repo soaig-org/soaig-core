@@ -6,6 +6,7 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
@@ -668,6 +669,20 @@ end
 function soaig.costs.record(price, currency)
   local ctx = context()
   costs.record(ctx.route, ctx.consumer, price, currency)
+  cost_budgets.settle(ctx)
+end
+
+--- Holds the price of the request in the budgets that cover it, in the access phase. In
+-- the log phase, call soaig.costs.record if it counts, or else soaig.costs.release.
+-- Returns nil and the seconds before the next month when a budget is spent: the plugin
+-- then refuses the request.
+function soaig.costs.hold(price, currency)
+  return cost_budgets.hold(context(), price, currency)
+end
+
+--- Gives back what soaig.costs.hold took.
+function soaig.costs.release()
+  cost_budgets.release(context())
 end
 
 --- Shows a budget of the current consumer in the Admin API, each time that it is used.

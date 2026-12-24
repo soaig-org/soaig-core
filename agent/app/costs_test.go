@@ -20,6 +20,9 @@ func (c *controlPlane) ReportCosts(_ context.Context, costs *syncpb.Costs) (*syn
 		return nil, errors.New("the database is lost")
 	}
 	c.costs <- costs
+	if costs.GetBudgets() {
+		return &syncpb.CostsSaved{Budgets: []byte(`{"spent":{"b1":3}}`)}, nil
+	}
 	return &syncpb.CostsSaved{}, nil
 }
 
@@ -111,4 +114,40 @@ func TestUnreadableCosts(t *testing.T) {
 	if got := f.nextCosts(t); got != " c.1 []" {
 		t.Errorf("got %s", got)
 	}
+}
+
+// The gateway learns what the others spent, at once when it has a new configuration.
+func TestBudgetsAreGivenToTheGateway(t *testing.T) {
+	f := setup(t)
+	received, answers := make(chan string, 10), []int{http.StatusBadRequest, http.StatusNoContent}
+	f.gateway.mu.Lock()
+	f.gateway.costs = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"run":"r1","sequence":0,"items":[],"budgets":true}`)
+	}
+	f.gateway.budgets = func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.WriteHeader(answers[0])
+		answers = answers[len(answers)-1:]
+		received <- r.Method + string(body)
+	}
+	f.gateway.mu.Unlock()
+	f.config.ReportPeriod = time.Minute
+	f.startGateway(t)
+	f.startAgent(t)
+	next := func() {
+		t.Helper()
+		select {
+		case got := <-received:
+			if got != `POST{"spent":{"b1":3}}` {
+				t.Errorf("got %s", got)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("nothing is received")
+		}
+	}
+	next()
+	c := f.accept(t)
+	c.hello(t)
+	c.push(t, `{"version":9}`, f.key)
+	next()
 }

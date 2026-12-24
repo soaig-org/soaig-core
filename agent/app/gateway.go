@@ -31,9 +31,9 @@ func newGateway(socket string) *gateway {
 	return &gateway{client: &http.Client{Timeout: reloadTimeout, Transport: &http.Transport{DialContext: dial}}}
 }
 
-func (g *gateway) send(ctx context.Context, method, path string) (*http.Response, error) {
+func (g *gateway) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
 	// The host is not used: every connection goes to the socket.
-	request, err := http.NewRequestWithContext(ctx, method, "http://gateway"+path, nil)
+	request, err := http.NewRequestWithContext(ctx, method, "http://gateway"+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (g *gateway) send(ctx context.Context, method, path string) (*http.Response
 // status reads the state of the gateway. The version is 0 when it does not
 // answer or has no configuration, so that the control plane sends one.
 func (g *gateway) status(ctx context.Context) (body []byte, version uint64) {
-	response, err := g.send(ctx, http.MethodGet, "/status")
+	response, err := g.send(ctx, http.MethodGet, "/status", nil)
 	if err != nil {
 		return nil, 0
 	}
@@ -74,7 +74,7 @@ func (g *gateway) reload(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, reloadTimeout)
 	defer cancel()
 	for {
-		response, err := g.send(ctx, http.MethodPost, "/reload")
+		response, err := g.send(ctx, http.MethodPost, "/reload", nil)
 		if err == nil {
 			body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBytes))
 			_ = response.Body.Close()

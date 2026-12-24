@@ -88,6 +88,18 @@ describe("status", function()
     request = helpers.request({ var = { arg_version = request.header["X-Version"] } })
     status.costs()
     assert.equal(204, request.exited)
+    config.current = function() return { cost_budgets = { { id = "b1" } } } end
+    status.costs()
+    assert.is_true(cjson.decode(request.body()).budgets)
+  end)
+
+  it("reads what is spent of the budgets", function()
+    local request = helpers.request({ body = '{"month":"2026-12","spent":{"b1":3}}' })
+    status.cost_budgets()
+    assert.equal(204, request.exited)
+    request = helpers.request({ body = "[" })
+    status.cost_budgets()
+    assert.equal(400, request.exited)
   end)
 
   it("exposes metrics", function()

@@ -110,6 +110,22 @@ func TestBansAndBudgets(t *testing.T) {
 	}}, "budget_nearly_used:w::ada")
 }
 
+func TestCostBudgets(t *testing.T) {
+	budget := func(name string, spent float64, blocks bool) monitoring.CostBudget {
+		return monitoring.CostBudget{Workspace: "w", Name: name, Currency: "EUR", Spent: spent, Budget: 10, AlertAt: 0.8, Blocks: blocks}
+	}
+	o := monitoring.Observation{CostBudgets: []monitoring.CostBudget{
+		budget("calm", 7.9, true), budget("near", 8, true), budget("over", 10, false), budget("shut", 12, true),
+	}}
+	check(t, "budgets", o, "cost_budget_nearly_spent:w::near", "cost_budget_nearly_spent:w::over", "cost_budget_nearly_spent:w::shut",
+		"cost_budget_spent:w::over", "cost_budget_spent:w::shut")
+	for _, p := range monitoring.Detect(o) {
+		if p.Kind == monitoring.CostBudgetSpent && strings.Contains(p.Message, "refuse") != (p.Object == "shut") {
+			t.Errorf("%s: %s", p.Object, p.Message)
+		}
+	}
+}
+
 func TestControlPlane(t *testing.T) {
 	check(t, "a forgotten password", monitoring.Observation{WrongPasswords: 9})
 	check(t, "all", monitoring.Observation{WrongPasswords: 10, RefusedGateways: []string{"old"}, Administrators: []string{"user ada"}},

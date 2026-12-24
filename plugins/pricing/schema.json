@@ -17,6 +17,24 @@
       "type": "string",
       "pattern": "^[A-Z]{3}$",
       "default": "EUR"
+    },
+    "budget": {
+      "description": "Most that the calls may cost in a month, in the same currency. Every call to the same service or route counts, even when another setting gives it another price.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000000000
+    },
+    "over_budget": {
+      "description": "What happens once the budget is spent. `alert` only warns, and `block` also refuses the calls until the end of the month.",
+      "enum": ["alert", "block"],
+      "default": "alert"
+    },
+    "alert_at": {
+      "description": "Part of the budget that gives a first warning, such as 0.8.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "default": 0.8
     }
   }
 }

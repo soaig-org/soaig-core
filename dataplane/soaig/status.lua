@@ -4,6 +4,7 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local findings = require "soaig.findings"
 local health = require "soaig.health"
@@ -116,12 +117,19 @@ end
 
 --- The calls that have a price, for the agent. `version` is what it already sent.
 function _M.costs()
-  local report, version = costs.report(ngx.var.arg_version)
+  local snapshot = config.current()
+  local report, version = costs.report(ngx.var.arg_version, snapshot and snapshot.cost_budgets)
   if not report then
     return ngx.exit(204)
   end
   ngx.header["X-Version"] = version
   ngx.print(report)
+end
+
+--- What every gateway spent of the budgets, as the control plane answered to the agent.
+function _M.cost_budgets()
+  ngx.req.read_body()
+  return ngx.exit(cost_budgets.receive(ngx.req.get_body_data()) and 204 or 400)
 end
 
 --- One gauge for each figure of the workers.
