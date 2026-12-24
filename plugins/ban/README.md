@@ -87,7 +87,7 @@ config:
 ```
 
 - The ban is confirmed when the score of the address reaches `score`. With `score: 0`, the address is banned without asking.
-- With `report`, the address is reported once it made enough `attacks`, even if its score did not confirm the ban. The report is public. It holds the address, the number of attacks, and the kinds and numbers of the OWASP rules. It holds nothing of the request nor of your service: no path, no value, no header, no name of your own rules.
+- With `report`, which is off by default, the address is reported once it made enough `attacks`, even if its score did not confirm the ban. The report is public. It holds the address, the number of attacks, and the kinds and numbers of the OWASP rules. It holds nothing of the request nor of your service: no path, no value, no header, no name of your own rules.
 - When AbuseIPDB does not answer, or when the quota of your account is used up, nobody is banned. The attacks are still refused by `waf`, and the reason is in the logs of the gateway.
 - No request waits for AbuseIPDB. Each address is checked and reported once an hour at most by gateway.
 - Private addresses are never sent.

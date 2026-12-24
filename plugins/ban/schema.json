@@ -78,7 +78,7 @@
         "report": {
           "description": "Report the address to AbuseIPDB, where everybody can read it, with the number of attacks and their kinds. An address that only passes its limits is never reported. Nothing of the request nor of your service is sent.",
           "type": "boolean",
-          "default": true
+          "default": false
         }
       }
     }
