@@ -121,7 +121,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 | Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
 | Counters or answers in common between gateways | `shared` |
 
-Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted.
+Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
 
 **Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 
