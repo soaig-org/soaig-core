@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts soaig-waf on a socket. A package has the program and its rules, and the image of
+# the gateway keeps them in its own folders.
+here=$(dirname "$0")
+rules=$here/rules
+[ -d "$rules" ] || rules=/opt/soaig/waf-rules
+export PATH="$here/bin:$PATH"
+exec soaig-waf "$1" "$rules"

@@ -39,6 +39,19 @@ RUN cargo auditable build --release --locked
 COPY licenses licenses
 RUN licenses/collect.sh rust . > /licenses.txt
 
+# Folders of the plugins that have a program, for the packages of the marketplace. The
+# image does not hold them: docker build --target package-waf --output FOLDER .
+FROM scratch AS package-waf
+COPY plugins/waf /
+COPY --from=waf /src/target/release/soaig-waf /bin/
+COPY --from=waf /licenses.txt /
+COPY --from=build /waf-rules /rules
+
+FROM scratch AS package-data-mapper
+COPY plugins/data-mapper /
+COPY --from=mapper /src/target/release/soaig-mapper /bin/
+COPY --from=mapper /licenses.txt /
+
 # HTTP client of the gateway, v0.18.0.
 FROM scratch AS http-client
 ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa099cd6de38fbef /
@@ -68,6 +81,7 @@ COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt
 COPY --from=build /waf-rules /opt/soaig/waf-rules
 COPY --from=countries /country.mmdb /opt/soaig/geoip/country.mmdb
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
+COPY deploy/gateway-engines.sh /usr/local/bin/soaig-engines
 COPY dataplane /opt/soaig/dataplane
 COPY plugins /opt/soaig/plugins
 USER 65532:65532

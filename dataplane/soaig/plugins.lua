@@ -1,4 +1,5 @@
 --- Plugin registry and execution plans.
+local engines = require "soaig.engines"
 local file = require "soaig.file"
 local sort = table.sort
 
@@ -11,6 +12,9 @@ _M.PHASES = { "rewrite", "access", "header_filter", "body_filter", "log" }
 
 -- Handlers that the current configuration may use, by name.
 local registry = {}
+
+-- Where each handler was found. A version that nobody uses any more leaves with its handler.
+local folders = setmetatable({}, { __mode = "k" })
 
 -- The ones that nginx loaded when it started, and what the control plane may add.
 local own = {}
@@ -65,6 +69,7 @@ local function load_handler(name)
   if not valid then
     return nil, "plugin '" .. name .. "' is invalid: " .. err
   end
+  folders[handler] = (package.searchpath("plugins." .. name .. ".handler", package.path) or ""):match("^(.*)/")
   local newer = _M.outdated(handler)
   if newer then
     ngx.log(ngx.WARN, "the installed plugin ", name, " ", handler.version, " replaces the version ", newer,
@@ -132,6 +137,7 @@ end
 -- `packages` holds their versions by name. Returns a function that undoes it, or nil and a
 -- message.
 function _M.install(packages, folder)
+  engines.reset()
   local wanted, handlers, replaced = {}, {}, {}
   -- A plugin may call require later: it must find the modules of its own version.
   local function restore_modules()
@@ -161,6 +167,11 @@ function _M.install(packages, folder)
     registry, installed = before, installed_before
     restore_modules()
   end
+end
+
+--- Folder of the files of a plugin.
+function _M.folder(handler)
+  return folders[handler]
 end
 
 function _M.get(name)

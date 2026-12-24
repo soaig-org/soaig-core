@@ -5,6 +5,7 @@
 -- validates the new file, puts it in the place of the previous one, then bumps a
 -- generation in shared memory and every worker swaps its own copy. A request keeps the snapshot it started with.
 local cjson = require "cjson.safe"
+local engines = require "soaig.engines"
 local file = require "soaig.file"
 local health = require "soaig.health"
 local plugins = require "soaig.plugins"
@@ -119,6 +120,7 @@ function _M.init()
     ngx.log(ngx.WARN, "starting without configuration: ", err)
     return
   end
+  engines.apply()
   ngx.shared.soaig_control:set(APPLIED_VERSION, built.version)
 end
 
@@ -173,6 +175,7 @@ function _M.reload()
     dict:set(LAST_ERROR, err)
     return nil, err, again
   end
+  engines.apply()
   local generation = dict:incr(GENERATION, 1, 0)
   local deadline = ngx.now() + APPLY_TIMEOUT_SECONDS
   while not all_applied(generation) do

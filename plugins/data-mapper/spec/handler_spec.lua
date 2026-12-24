@@ -38,9 +38,9 @@ describe("data-mapper", function()
   local RENAME = { filter = "{b: .a}" }
 
   it("starts the engine when a configuration uses it", function()
-    local started = stub(soaig, "start_engine")
-    assert.same({ timeout = 1 }, plugin.prepare({ timeout = 1 }))
-    assert.stub(started).was_called_with("mapper")
+    local started = stub(soaig, "start_engine", "/tmp/mapper.sock")
+    assert.same({ timeout = 1, socket = "/tmp/mapper.sock" }, plugin.prepare({ timeout = 1 }))
+    assert.stub(started).was_called_with(plugin)
     started:revert()
   end)
 
