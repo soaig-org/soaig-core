@@ -1,10 +1,11 @@
 local metrics = require "soaig.metrics"
-local queue = require "soaig.queue"
 
 describe("queue", function()
-  local request, timers, sent, results, slept, now, exiting
+  local queue, request, timers, sent, results, slept, now, exiting
 
   before_each(function()
+    -- The entries that a test leaves behind count for the whole worker.
+    queue = helpers.fresh("soaig.queue")
     timers, sent, results, slept, now, exiting = {}, {}, {}, {}, 1000, false
     request = helpers.request({ sleep = function(seconds) slept[#slept + 1], now = seconds, now + seconds end, now = function() return now end })
     request.worker = setmetatable({ exiting = function() return exiting end }, { __index = ngx.worker })
@@ -174,6 +175,41 @@ describe("queue", function()
     now = now + 1
     q:push(0)
     assert.equal(2, #request.logs)
+  end)
+
+  it("keeps one limit for the queues of all the configurations", function()
+    for _ = 1, 3 do
+      local q = new()
+      for i = 1, 8000 do
+        q:push(i)
+      end
+    end
+    assert.equal(1, #request.logs)
+    metrics.flush()
+    assert.equal(4000, ngx.shared.soaig_metrics:get('soaig_queue_dropped_total{plugin="test"}'))
+
+    -- A queue that empties makes room for the others. The second timer has a full batch.
+    table.remove(timers, 1)
+    run()
+    new():push("a")
+    assert.equal(1, #request.logs)
+  end)
+
+  it("keeps one limit for the bytes of all the configurations", function()
+    local megabyte, last = ("x"):rep(1024 * 1024)
+    for _ = 1, 3 do
+      last = queue.new({ name = "test", size = 10, batch_bytes = 1, interval = 1, send = function() return true end })
+      for _ = 1, 32 do
+        last:push(megabyte)
+      end
+    end
+    assert.equal(1, #request.logs)
+    metrics.flush()
+    assert.equal(32, ngx.shared.soaig_metrics:get('soaig_queue_dropped_total{plugin="test"}'))
+    table.remove(timers, 1)
+    run()
+    last:push(megabyte)
+    assert.equal(1, #request.logs)
   end)
 
   it("limits the bytes sent together and kept in memory", function()

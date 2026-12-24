@@ -14,8 +14,18 @@ local MAX_DELAY_SECONDS = 2
 local OUTAGE_SECONDS = 300
 local MAX_ENTRIES = 10000
 local MAX_BYTES = 32 * 1024 * 1024
+-- All the queues of the worker together have room for this many full ones. Each new
+-- configuration makes new queues: during an outage, those of the former ones add up.
+local FULL_QUEUES = 2
 
 metrics.define("soaig_queue_dropped_total", "counter", "Log entries and spans lost, by plugin.")
+
+-- What every queue of this worker holds, with the batches on their way.
+local held = { entries = 0, bytes = 0 }
+
+local function hold(entries, bytes)
+  held.entries, held.bytes = held.entries + entries, held.bytes + bytes
+end
 
 --- Options:
 --   name         plugin that owns the queue
@@ -54,20 +64,22 @@ local function weight(self, entry)
   return self.batch_bytes and #entry or 0
 end
 
+--- The next batch, and its bytes.
 local function take(self)
   local batch, bytes = {}, 0
   while #batch < self.size and self.first <= self.last do
     local entry = self.entries[self.first]
-    bytes = bytes + weight(self, entry)
-    if #batch > 0 and bytes > (self.batch_bytes or 0) then
+    local size = weight(self, entry)
+    if #batch > 0 and bytes + size > (self.batch_bytes or 0) then
       break
     end
+    bytes = bytes + size
     batch[#batch + 1] = entry
     self.entries[self.first] = nil
     self.first = self.first + 1
-    self.bytes = self.bytes - weight(self, entry)
   end
-  return batch
+  self.bytes = self.bytes - bytes
+  return batch, bytes
 end
 
 --- Whether it is time to lose a batch that did not leave.
@@ -108,7 +120,9 @@ local schedule
 -- meanwhile wait for more, unless the worker stops: they then leave at once.
 local function drain(self)
   while self.first <= self.last do
-    deliver(self, take(self))
+    local batch, bytes = take(self)
+    deliver(self, batch)
+    hold(-#batch, -bytes)
     if not is_full(self) and not ngx.worker.exiting() then
       break
     end
@@ -153,15 +167,21 @@ function schedule(self)
   end
 end
 
+local function has_room(self, bytes)
+  return self.last - self.first + 1 < MAX_ENTRIES and self.bytes + bytes <= MAX_BYTES
+    and held.entries < FULL_QUEUES * MAX_ENTRIES and held.bytes + bytes <= FULL_QUEUES * MAX_BYTES
+end
+
 --- Adds an entry. Never waits.
 function _M:push(entry)
-  local bytes = self.bytes + weight(self, entry)
-  if self.last - self.first + 1 >= MAX_ENTRIES or bytes > MAX_BYTES then
+  local bytes = weight(self, entry)
+  if not has_room(self, bytes) then
     return drop(self, 1, "the queue is full")
   end
   self.last = self.last + 1
   self.entries[self.last] = entry
-  self.bytes = bytes
+  self.bytes = self.bytes + bytes
+  hold(1, bytes)
   schedule(self)
 end
 
