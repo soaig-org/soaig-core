@@ -1,7 +1,7 @@
 local dns = require "soaig.dns"
 
 describe("balancer", function()
-  local balancer, calls, peer_error, keepalive_error, real_resolve, real_cached, addresses
+  local balancer, calls, peer_error, keepalive_error, real_resolve, real_cached, real_known, addresses, unknown
 
   local function target(host)
     return { host = host, port = 80, weight = 1 }
@@ -25,14 +25,16 @@ describe("balancer", function()
       set_current_peer = function(...) calls.peer = { ... } return not peer_error, peer_error end,
       enable_keepalive = function(...) calls.keepalive = { ... } return not keepalive_error, keepalive_error end,
     }
-    real_resolve, real_cached = dns.resolve, dns.cached
+    real_resolve, real_cached, real_known = dns.resolve, dns.cached, dns.known
+    unknown = {}
     dns.resolve = function(host) return addresses[host], not addresses[host] and "unknown" or nil end
     dns.cached = dns.resolve
+    dns.known = function(host) return not unknown[host] and addresses[host] or nil end
     balancer = helpers.fresh("soaig.balancer")
   end)
 
   after_each(function()
-    dns.resolve, dns.cached = real_resolve, real_cached
+    dns.resolve, dns.cached, dns.known = real_resolve, real_cached, real_known
     package.loaded["ngx.balancer"] = nil
     package.loaded["soaig.balancer"] = nil
     helpers.reset()
@@ -123,6 +125,35 @@ describe("balancer", function()
     balancer.run()
     balancer.run()
     assert.equal("1.1.1.1", calls.peer[1])
+  end)
+
+  it("leaves out the targets whose name is not known", function()
+    local s = service({ target("z"), target("b") })
+    for _ = 1, 4 do
+      local ctx = context(s, 0)
+      assert.is_true(balancer.prepare(ctx))
+      assert.equal("2.2.2.2", ctx.address)
+      assert.equal("b", ctx.target.host)
+    end
+  end)
+
+  it("waits for DNS when no address is in memory", function()
+    unknown = { a = true, b = true }
+    local ctx = context(service({ target("a"), target("b") }))
+    assert.is_true(balancer.prepare(ctx))
+    assert.equal(addresses[ctx.target.host], ctx.address)
+    -- The other name was looked up meanwhile.
+    local s = service({ target("z"), target("b") })
+    for _ = 1, 2 do
+      unknown = { b = true }
+      dns.resolve = function(host)
+        unknown = {}
+        return addresses[host], "unknown"
+      end
+      ctx = context(s)
+      assert.is_true(balancer.prepare(ctx))
+      assert.equal("2.2.2.2", ctx.address)
+    end
   end)
 
   it("explains why no target can be used", function()
