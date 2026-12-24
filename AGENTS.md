@@ -17,7 +17,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
-| `tests/`, `bench/` | Integration, resilience and endurance tests, benchmark |
+| `tests/`, `bench/` | Integration, resilience, endurance and chaos tests, benchmark |
 | `licenses/` | `list.sh` writes `THIRD_PARTY.md`, `collect.sh` puts the texts in the images |
 | `docker/`, `deploy/` | Images, development stack, public demonstration (`deploy/demo/`) |
 
@@ -27,6 +27,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 ./start.sh                # run everything in Docker
 ./start.sh test           # every test
 ./start.sh test lua       # or go, waf, mapper, stack
+./start.sh test chaos     # everything breaks at random, before a release
 go test ./...             # Go without Docker, database tests are skipped
 golangci-lint run --build-tags=integration
 ```

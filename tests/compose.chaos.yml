@@ -1,0 +1,64 @@
+# Two gateways for the chaos tests. They reach everything through the container
+# "chaos", which has the names of the others on their network and breaks what passes:
+#   docker compose --env-file deploy/dev/.env -f deploy/docker-compose.dev.yml -f tests/compose.chaos.yml ...
+services:
+  gateway: &gateway
+    ports: !reset []
+    networks: !override [edge]
+    environment:
+      SOAIG_ACCESS_LOG: "off"
+    # Nearly twice the most that a healthy gateway takes in these tests.
+    mem_limit: 768m
+    volumes:
+      - ../dataplane:/opt/soaig/dataplane:ro
+      - ../plugins:/opt/soaig/plugins:ro
+      - ./dev/tls/gateway-1:/etc/soaig/tls:ro
+      - state-1:/var/lib/soaig
+
+  gateway-2:
+    extends: { file: docker-compose.dev.yml, service: gateway }
+    <<: *gateway
+    volumes:
+      - ../dataplane:/opt/soaig/dataplane:ro
+      - ../plugins:/opt/soaig/plugins:ro
+      - ./dev/tls/gateway-2:/etc/soaig/tls:ro
+      - state-2:/var/lib/soaig
+
+  control-plane:
+    networks:
+      default: { aliases: [real-control-plane] }
+
+  valkey:
+    networks:
+      default: { aliases: [real-valkey] }
+
+  chaos:
+    profiles: [test]
+    image: soaig-test-go:dev
+    entrypoint: [go, test, -count=1, -v, -timeout=0, -tags=integration, ./tests/chaos]
+    networks:
+      default:
+      edge: { aliases: [control-plane, valkey, services] }
+    environment:
+      SOAIG_ADMIN_TOKEN: "${SOAIG_ADMIN_TOKEN:?run ./start.sh}"
+      SOAIG_CHAOS_ROUNDS: "${SOAIG_CHAOS_ROUNDS:-1}"
+      SOAIG_CHAOS_SEED: "${SOAIG_CHAOS_SEED:-}"
+      SOAIG_CHAOS_ONLY: "${SOAIG_CHAOS_ONLY:-}"
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - ..:/src:ro
+      - go-cache:/root/.cache/go-build
+      # To stop, freeze and crash the other containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Also keeps these disks when their gateway is stopped.
+      - state-1:/state/gateway
+      - state-2:/state/gateway-2
+
+networks:
+  edge:
+
+volumes:
+  # Small disks, which can be filled.
+  state-1: &disk
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=8m,uid=${SOAIG_UID:-65532},gid=${SOAIG_GID:-65532}" }
+  state-2: *disk
