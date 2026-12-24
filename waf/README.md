@@ -4,7 +4,7 @@ The engine of the plugin [`waf`](../plugins/waf): it runs the rules of OWASP and
 
 | File | Role |
 | --- | --- |
-| `src/server.rs` | Reads the socket, and limits how many inspections run together |
+| `src/server.rs` | Reads the socket, and shares the connections between one thread for each processor |
 | `src/engine.rs` | Compiles the rules, inspects a request, writes the verdict |
 | `src/rules.rs`, `src/pattern.rs`, `src/field.rs` | Rules of the administrator, their expressions and their fields |
 | `src/limits.rs` | What is too long to be read, or is not a document |
@@ -15,7 +15,7 @@ The engine of the plugin [`waf`](../plugins/waf): it runs the rules of OWASP and
 
 ## Work on it
 
-`./start.sh test waf` runs everything in Docker. Without it, with Go and Rust:
+`./start.sh test waf` runs everything in Docker. Without it, on Linux with Go and Rust:
 
 ```bash
 waf/rules.sh waf/crs
