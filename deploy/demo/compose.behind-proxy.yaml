@@ -1,0 +1,5 @@
+# Added to compose.yaml on a server whose own proxy already holds the ports 80 and 443,
+# and the certificate. That proxy sends the visitors to DEMO_LISTEN, in HTTP.
+services:
+  proxy:
+    ports: !override ["${DEMO_LISTEN:-127.0.0.1:8080}:80"]
