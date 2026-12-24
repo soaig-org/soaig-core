@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#57e8c65c5ad3b95a3d8da16ac9c06abedf658262 .
+ADD https://github.com/soaig-org/soaig-portal.git#4070c6b69074de4d9f17bcd3c90b9960f2f234cb .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 # Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
@@ -21,6 +21,8 @@ WORKDIR /src
 COPY mapper/Cargo.toml mapper/Cargo.lock ./
 COPY mapper/src src
 RUN cargo auditable build --release --locked
+COPY licenses licenses
+RUN licenses/collect.sh rust . > /licenses.txt
 
 # Rebuilds and restarts when a mounted Go file changes.
 FROM source AS dev
@@ -34,15 +36,20 @@ VOLUME /var/cache/go-build
 ENTRYPOINT ["soaig-watch", "/src", "sh", "-c", "go build -o /tmp/soaig-control-plane ./cmd/soaig-control-plane && exec /tmp/soaig-control-plane"]
 
 FROM source AS build
-ARG TARGETOS TARGETARCH VERSION=0.5.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.5.1-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-control-plane
+RUN mkdir /licenses \
+ && cp LICENSE THIRD_PARTY.md /licenses/ \
+ && licenses/collect.sh go ./cmd/soaig-control-plane > /licenses/go.txt
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/soaig-control-plane /usr/local/bin/
 COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 COPY --from=portal /portal/dist /usr/share/soaig/portal
+COPY --from=build /licenses /usr/share/licenses/soaig
+COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt
 EXPOSE 8001 8005
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --start-interval=1s CMD ["/usr/local/bin/soaig-control-plane", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/soaig-control-plane"]

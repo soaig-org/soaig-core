@@ -7,11 +7,14 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-ARG TARGETOS TARGETARCH VERSION=0.5.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.5.1-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
 RUN waf/rules.sh /waf-rules
+RUN mkdir /licenses \
+ && cp LICENSE THIRD_PARTY.md /licenses/ \
+ && licenses/collect.sh go ./cmd/soaig-agent ./cmd/soaigctl > /licenses/go.txt
 
 # cargo-auditable writes the list of the crates in the programs, which the scans of the
 # image read.
@@ -25,12 +28,16 @@ FROM rust AS waf
 COPY waf/Cargo.toml waf/Cargo.lock waf/rules.conf ./
 COPY waf/src src
 RUN cargo auditable build --release --locked
+COPY licenses licenses
+RUN licenses/collect.sh rust . > /licenses.txt
 
 # Engine of the plugin data-mapper. The same lines are in control-plane.Dockerfile.
 FROM rust AS mapper
 COPY mapper/Cargo.toml mapper/Cargo.lock ./
 COPY mapper/src src
 RUN cargo auditable build --release --locked
+COPY licenses licenses
+RUN licenses/collect.sh rust . > /licenses.txt
 
 # HTTP client of the gateway, v0.18.0.
 FROM scratch AS http-client
@@ -51,9 +58,13 @@ RUN addgroup -g 65532 soaig \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
 COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
+COPY --from=http-client /LICENSE /usr/share/licenses/soaig/lua-resty-http.txt
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=waf /src/target/release/soaig-waf /usr/local/bin/
 COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
+COPY --from=build /licenses /usr/share/licenses/soaig
+COPY --from=waf /licenses.txt /usr/share/licenses/soaig/waf.txt
+COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt
 COPY --from=build /waf-rules /opt/soaig/waf-rules
 COPY --from=countries /country.mmdb /opt/soaig/geoip/country.mmdb
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway

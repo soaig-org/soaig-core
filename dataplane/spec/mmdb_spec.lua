@@ -3,7 +3,7 @@ local writer = dofile("dataplane/spec/mmdb_file.lua")
 
 describe("mmdb", function()
   local function read(content, address)
-    local database = assert(mmdb.open(content))
+    local database = assert(mmdb.open(content, #content))
     local record = database:find(address)
     return record and database:read(record)
   end
@@ -65,11 +65,13 @@ describe("mmdb", function()
     end
     assert.matches("too deep", failure(writer.encode(writer.pointer(0, 1))))
     assert.matches("unknown type 12", failure("\0\5"))
+    assert.matches("after the end", failure(writer.raw("\95\255\255\255").raw))
+    assert.matches("after the end", failure(writer.encode(writer.pointer(2 ^ 32 - 1, 4))))
   end)
 
   it("refuses what is not a database", function()
     local function refusal(content)
-      local database, err = mmdb.open(content)
+      local database, err = mmdb.open(content, #content)
       assert.is_nil(database)
       return err
     end
@@ -78,6 +80,6 @@ describe("mmdb", function()
     assert.equal("not a MaxMind DB file", refusal(content:sub(1, 20)))
     assert.equal("the file is not complete", refusal(content:sub(20)))
     assert.equal("unknown size of records", refusal(writer.build({ { "0", 0 } }, "", { announced_size = 20 })))
-    assert.matches("nil", refusal(content:sub(1, -3)))
+    assert.matches("after the end of the file", refusal(content:sub(1, -3)))
   end)
 end)

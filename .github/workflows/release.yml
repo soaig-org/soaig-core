@@ -91,6 +91,7 @@ jobs:
               -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=${GITHUB_REF_NAME#v}" \
               -o "dist/$name" ./cmd/soaigctl
           done
+          licenses/collect.sh go ./cmd/soaigctl > dist/soaigctl-licenses.txt
           cd dist && sha256sum soaigctl-* > SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

@@ -43,9 +43,11 @@ jobs:
           version: v2.16.0
           args: --build-tags=integration
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh deploy/demo/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh
+        run: shellcheck -x start.sh deploy/*.sh deploy/demo/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh licenses/*.sh
       - name: go.mod is tidy
         run: go mod tidy -diff
+      - name: Licenses of the dependencies
+        run: licenses/list.sh --check
 
   go:
     runs-on: ubuntu-24.04
