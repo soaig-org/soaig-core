@@ -62,6 +62,11 @@ ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa09
 FROM scratch AS countries
 ADD --chmod=644 https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb /country.mmdb
 
+# Folder of the plugin geoip with its database, for the marketplace.
+FROM scratch AS package-geoip
+COPY plugins/geoip /
+COPY --from=countries /country.mmdb /
+
 # The variant without the modules for images, XSLT and GeoIP, the debug build and the
 # documentation, which Soaig does not use: less than half of the size.
 FROM openresty/openresty:1.31.9.1-2-alpine-slim@sha256:3497e3b9b47769ca458ec4269e9f701a6385f0171e9645214b83ad6a6ad4280c AS gateway

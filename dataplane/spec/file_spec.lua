@@ -8,6 +8,13 @@ describe("file", function()
     os.remove(name)
   end)
 
+  it("tells whether a file is there", function()
+    local name = helpers.write("one")
+    assert.is_true(file.exists(name))
+    os.remove(name)
+    assert.is_false(file.exists(name))
+  end)
+
   it("says why a file cannot be read", function()
     local content, err = file.read("/none")
     assert.is_nil(content)

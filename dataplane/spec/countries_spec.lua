@@ -79,10 +79,51 @@ describe("countries", function()
     assert.has_error(function() countries.init(path) end)
   end)
 
-  it("knows no country without a database", function()
-    countries.init(nil)
-    countries.init_worker(nil)
-    assert.is_nil(request.timer.callback)
+  it("knows no country before its database is loaded", function()
     assert.is_nil(countries.of("\10\0\0\1"))
+  end)
+
+  describe("with a package of the plugin", function()
+    local plugins = require "soaig.plugins"
+    local real_get, real_folder, folder
+
+    before_each(function()
+      real_get, real_folder = plugins.get, plugins.folder
+      folder = path .. ".d"
+      os.execute("mkdir -p " .. folder)
+      plugins.get = function(name) return name == "geoip" and folder and { name = name } or nil end
+      plugins.folder = function() return folder end
+    end)
+    after_each(function()
+      plugins.get, plugins.folder = real_get, real_folder
+      os.execute("rm -rf " .. path .. ".d")
+    end)
+
+    it("prefers the database of the operator, then the one of the package", function()
+      local image = "/opt/soaig/geoip/country.mmdb"
+      assert.equal(image, countries.path(nil))
+      put_country("FR")
+      assert(os.rename(path, folder .. "/country.mmdb"))
+      assert.equal(folder .. "/country.mmdb", countries.path(nil))
+      assert.equal(folder .. "/country.mmdb", countries.path(""))
+      assert.equal("/mine.mmdb", countries.path("/mine.mmdb"))
+      folder = nil
+      assert.equal(image, countries.path(nil))
+    end)
+
+    it("follows the installed version", function()
+      put_country("FR")
+      assert(os.rename(path, folder .. "/country.mmdb"))
+      countries.init(nil)
+      countries.init_worker(nil)
+      assert.equal("FR", countries.of("\10\0\0\1"))
+
+      folder = folder .. "/next"
+      os.execute("mkdir " .. folder)
+      put_country("BE", { build_epoch = 1766448000 })
+      assert(os.rename(path, folder .. "/country.mmdb"))
+      request.timer.callback(false)
+      assert.equal("BE", countries.of("\10\0\0\1"))
+    end)
   end)
 end)

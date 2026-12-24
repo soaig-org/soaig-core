@@ -30,7 +30,9 @@ The gateway must know the real address of the client. Put the addresses of the l
 
 The image of the gateway comes with [user-country](https://github.com/sapics/ip-location-db), as it was on the day when the image was built. It is in the public domain (PDDL). The gateway calls nobody to find a country.
 
-Addresses move from one country to another. To stay up to date between two versions of Soaig, give the gateway a newer file:
+Addresses move from one country to another. The package of this plugin in the marketplace holds a database too: once installed, the gateway uses it within a minute instead of the one of its image.
+
+To choose the file yourself, give it to the gateway. It then ignores the two others:
 
 ```bash
 curl -fsSL -o country.mmdb.new https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb
