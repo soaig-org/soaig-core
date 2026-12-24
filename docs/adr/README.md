@@ -54,3 +54,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0048](0048-managers-of-workspaces.md) | Show who manages a workspace to everyone who reads it |
 | [0049](0049-one-list-of-providers.md) | Keep one list of providers in `llm-proxy`, and give up `fallbacks` in version 1.0 |
 | [0050](0050-cost-budgets.md) | Stop the calls over a budget with the totals of the control plane |
+| [0047](0047-programs-of-plugins.md) | Let a plugin bring the program that it runs |

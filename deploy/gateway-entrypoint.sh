@@ -157,29 +157,12 @@ else
   echo "soaig-gateway: no SOAIG_CONFIG nor SOAIG_CONTROL_PLANE, using $SOAIG_SNAPSHOT as is" >&2
 fi
 
-# Runs a process beside nginx: engine NAME COMMAND... A plugin writes in NAME.start when
-# a configuration uses it: until then, the process takes no memory. It only computes:
-# under load, the gateway comes first.
-engine() {
-  start="$run/$1.start"
-  shift
-  rm -f "$start"
-  mkfifo "$start"
-  # Opened before the gateway starts, so that what it writes waits for its reader.
-  exec 3<> "$start"
-  (
-    read -r _ <&3
-    rm -f "$start"
-    exec 3>&-
-    while true; do
-      nice -n 5 "$@" || true
-      sleep 1
-    done
-  ) &
-  exec 3>&-
-}
-engine waf soaig-waf "$run/waf.sock" "$root/waf-rules"
-engine mapper soaig-mapper serve "$run/mapper.sock"
+# Opened before the gateway starts, so that what it writes waits for its reader.
+rm -f "$run/engines"
+mkfifo "$run/engines"
+exec 3<> "$run/engines"
+soaig-engines "$run" <&3 3>&- &
+exec 3>&-
 
 if [ -n "${SOAIG_WATCH:-}" ]; then
   # shellcheck disable=SC2016

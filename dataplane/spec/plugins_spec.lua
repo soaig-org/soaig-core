@@ -125,6 +125,8 @@ describe("plugins.install", function()
     assert.is_function(plugins.install({ ["t-one"] = { version = "3.0.0" } }, folder))
     assert.equal("3.0.0", plugins.get("t-one").access())
     assert.equal("2.0.0", second.access())
+    assert.equal(folder .. "/plugins/t-one-2.0.0/plugins/t-one", plugins.folder(second))
+    assert.equal(folder .. "/plugins/t-one-3.0.0/plugins/t-one", plugins.folder(plugins.get("t-one")))
     assert.equal(search, package.path)
 
     assert.is_function(plugins.install(nil, folder))

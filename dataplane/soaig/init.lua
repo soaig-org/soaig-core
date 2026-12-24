@@ -10,6 +10,7 @@ local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
+local engines = require "soaig.engines"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
@@ -17,6 +18,7 @@ local held = require "soaig.held"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
+local plugins = require "soaig.plugins"
 local queue = require "soaig.queue"
 local random_bytes = require("resty.random").bytes
 local secrets = require "soaig.secrets"
@@ -27,7 +29,7 @@ local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.6.0",
+  version = "0.7.0",
   request = {},
   response = {},
   route = {},
@@ -83,16 +85,11 @@ function soaig.state(plugin)
   return state
 end
 
---- Starts a process of the gateway that plugins share, such as "waf", when it does not
--- run yet: it takes no memory until a configuration needs it. For `prepare`. The
--- entrypoint of the gateway waits on a pipe, which is gone once the process has started.
-function soaig.start_engine(name)
-  -- Opened for reading too, so that it never waits for a reader.
-  local pipe = io.open("/tmp/soaig/" .. name .. ".start", "r+")
-  if pipe then
-    pipe:write("\n")
-    pipe:close()
-  end
+--- For the `prepare` of a plugin that has a program, `engine` in its folder: asks the gateway
+-- to run it while a configuration uses the plugin, with a Unix socket as its argument.
+-- Takes the handler, and returns the socket.
+function soaig.start_engine(handler)
+  return engines.want(handler.name, handler.version, plugins.folder(handler))
 end
 
 -- request -------------------------------------------------------------------

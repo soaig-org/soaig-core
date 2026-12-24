@@ -1,9 +1,9 @@
 name: waf
-version: 0.2.1
+version: 0.2.2
 author: Soaig
 summary: Detects and blocks attacks in the requests, with the rules of OWASP.
 category: security
 priority: 870
 phases: [access]
 scopes: [global, service, route, consumer]
-soaig: ">=0.5.0 <1.0.0"
+soaig: ">=0.7.0 <1.0.0"

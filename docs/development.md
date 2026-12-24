@@ -31,6 +31,8 @@ The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process besi
 
 The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the same program, through [`internal/jq`](../internal/jq).
 
+Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
+
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 An administrator installs a plugin of the [marketplace](https://github.com/soaig-org/soaig-marketplace) with [`adminapi/marketplace.go`](../controlplane/adminapi/marketplace.go). [`store/plugins.go`](../controlplane/store/plugins.go) keeps its package, [`agent/app/plugins.go`](../agent/app/plugins.go) puts it on the disk of each gateway, and [`plugins.lua`](../dataplane/soaig/plugins.lua) loads it. [`internal/marketplace`](../internal/marketplace) checks the signature on both sides.
@@ -122,6 +124,8 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 | Counters or answers in common between gateways | `shared` |
 
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
+
+**Give a program to a plugin.** Add an executable file `engine` to its folder, which answers on the Unix socket that it receives. Call `soaig.start_engine(_M)` in `prepare`: it returns this socket. [ADR 0047](adr/0047-programs-of-plugins.md) says how packages hold it.
 
 **Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 

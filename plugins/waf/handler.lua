@@ -4,9 +4,8 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "waf", version = "0.2.1", priority = 870 }
+local _M = { name = "waf", version = "0.2.2", priority = 870 }
 
-local SOCKET = "/tmp/soaig/waf.sock"
 local REQUESTS = "soaig_waf_requests_total"
 local DURATION = "soaig_waf_duration_seconds"
 
@@ -19,7 +18,7 @@ local function list(values)
 end
 
 function _M.prepare(config)
-  soaig.start_engine("waf")
+  config.socket = soaig.start_engine(_M)
   config.settings = cjson.encode({
     paranoia_level = config.paranoia_level,
     threshold = config.threshold,
@@ -63,7 +62,7 @@ local function inspect(conf, labels, body)
     ["Soaig-Sent"] = string.format("%.3f", started),
   }
   local response, err = soaig.http.request("http://waf/", {
-    socket = SOCKET, method = "POST", headers = headers, body = message(body), timeout = conf.timeout,
+    socket = conf.socket, method = "POST", headers = headers, body = message(body), timeout = conf.timeout,
   })
   soaig.metrics.observe(DURATION, labels, ngx.now() - started)
   if not response then

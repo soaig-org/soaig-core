@@ -2,15 +2,14 @@
 -- other processes of the gateway: one that loops or crashes only loses its own request.
 local soaig = require "soaig"
 
-local _M = { name = "data-mapper", version = "0.1.0", priority = 744 }
+local _M = { name = "data-mapper", version = "0.1.1", priority = 744 }
 
-local SOCKET = "/tmp/soaig/mapper.sock"
 local DURATION = "soaig_data_mapper_duration_seconds"
 
 soaig.metrics.define(DURATION, "histogram", "Time spent waiting for a filter of data-mapper.")
 
 function _M.prepare(config)
-  soaig.start_engine("mapper")
+  config.socket = soaig.start_engine(_M)
   return config
 end
 
@@ -24,7 +23,7 @@ local function map(conf, direction, document)
   local filter, route = conf[direction].filter, soaig.route.get()
   local started = ngx.now()
   local response, err = soaig.http.request("http://mapper/", {
-    socket = SOCKET, method = "POST", timeout = conf.timeout, keepalive = false,
+    socket = conf.socket, method = "POST", timeout = conf.timeout, keepalive = false,
     headers = { ["Soaig-Filter-Size"] = #filter, ["Soaig-Deadline"] = math.ceil(started * 1000) + conf.timeout },
     body = filter .. document,
   })
