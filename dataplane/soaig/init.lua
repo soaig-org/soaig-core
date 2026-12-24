@@ -25,7 +25,7 @@ local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.4.0",
+  version = "0.5.0",
   request = {},
   response = {},
   route = {},
