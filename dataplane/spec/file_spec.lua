@@ -1,3 +1,4 @@
+local ffi = require "ffi"
 local file = require "soaig.file"
 
 describe("file", function()
@@ -14,6 +15,41 @@ describe("file", function()
     content, err = file.read("/tmp")
     assert.is_nil(content)
     assert.matches("Is a directory", err)
+  end)
+
+  it("loads a large file outside of the memory of Lua", function()
+    local content = ("0123456789"):rep(400000)
+    local name = helpers.write(content)
+    collectgarbage()
+    collectgarbage("stop")
+    local before = collectgarbage("count")
+    local bytes, size = file.load(name)
+    local kilobytes = collectgarbage("count") - before
+    collectgarbage("restart")
+    assert.is_true(kilobytes < 100)
+    assert.equal(#content, size)
+    assert.is_true(content == ffi.string(bytes, size))
+    os.remove(name)
+  end)
+
+  it("says why a large file cannot be loaded", function()
+    local bytes, err = file.load("/none")
+    assert.is_nil(bytes)
+    assert.matches("No such file", err)
+    bytes, err = file.load("/tmp")
+    assert.is_nil(bytes)
+    assert.matches("^/tmp: ", err)
+    local name = helpers.write("")
+    assert.equal(0, select(2, file.load(name)))
+    os.remove(name)
+  end)
+
+  it("refuses a large file that is shorter than announced", function()
+    -- The kernel announces 4096 bytes for this file, and gives a few.
+    local name = "/sys/devices/system/cpu/online"
+    local bytes, err = file.load(name)
+    assert.is_nil(bytes)
+    assert.equal(name .. ": the file changed while it was read", err)
   end)
 
   it("notices a change of the size or of the end of a large file", function()

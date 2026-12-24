@@ -3,7 +3,7 @@ use std::{
     os::unix::net::UnixStream,
     path::PathBuf,
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const SETTINGS: &str = r#"{"paranoia_level":4,"threshold":5,"timeout":10000}"#;
@@ -25,8 +25,9 @@ fn start(name: &str) -> UnixStream {
 }
 
 fn call(stream: &mut UnixStream, settings: &str, message: &str) -> (u16, String) {
+    let sent = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
     let head = format!(
-        "POST / HTTP/1.1\r\nHost: waf\r\nSoaig-Settings: {settings}\r\nSoaig-Path: /routed\r\nContent-Length: {}\r\n\r\n",
+        "POST / HTTP/1.1\r\nHost: waf\r\nSoaig-Settings: {settings}\r\nSoaig-Path: /routed\r\nSoaig-Sent: {sent:.3}\r\nContent-Length: {}\r\n\r\n",
         message.len()
     );
     // In several parts, as a socket may give them.
@@ -122,4 +123,28 @@ fn survives_what_it_cannot_read() {
         assert!(String::from_utf8_lossy(&bytes).starts_with(answer), "{:.40}", text);
     }
     assert_eq!(call(&mut stream, SETTINGS, ATTACK).0, 200);
+}
+
+/// The threads of a test have its name, unless they choose another.
+fn threads() -> usize {
+    let name = std::fs::read("/proc/thread-self/comm").unwrap();
+    let tasks = std::fs::read_dir("/proc/self/task").unwrap();
+    tasks
+        .filter(|task| std::fs::read(task.as_ref().unwrap().path().join("comm")).is_ok_and(|other| other == name))
+        .count()
+}
+
+#[test]
+fn shares_its_threads_between_the_connections() {
+    let mut first = start("threads");
+    let path = first.peer_addr().unwrap().as_pathname().unwrap().to_owned();
+    call(&mut first, SETTINGS, ATTACK);
+    let before = threads();
+    let mut others: Vec<_> = (0..200).map(|_| UnixStream::connect(&path).unwrap()).collect();
+    for _ in 0..2 {
+        for stream in &mut others {
+            assert_eq!(call(stream, SETTINGS, ATTACK).0, 200);
+        }
+    }
+    assert_eq!(threads(), before);
 }
