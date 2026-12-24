@@ -31,7 +31,7 @@ The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process besi
 
 The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the same program, through [`internal/jq`](../internal/jq).
 
-The plugin `ban` counts these attacks by address, and the requests that `rate-limiting` and `connection-limiting` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
+The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 An administrator installs a plugin of the [marketplace](https://github.com/soaig-org/soaig-marketplace) with [`adminapi/marketplace.go`](../controlplane/adminapi/marketplace.go). [`store/plugins.go`](../controlplane/store/plugins.go) keeps its package, [`agent/app/plugins.go`](../agent/app/plugins.go) puts it on the disk of each gateway, and [`plugins.lua`](../dataplane/soaig/plugins.lua) loads it. [`internal/marketplace`](../internal/marketplace) checks the signature on both sides.
 

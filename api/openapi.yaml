@@ -3982,7 +3982,8 @@ components:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.
         `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer. `banned`: the address is
-        refused for a while, whatever the request is.'
+        refused for a while, whatever the request is. `under_attack`: the client has no valid key while the plugin
+        under-attack is active.'
       example: attack
     FindingCount:
       type: object

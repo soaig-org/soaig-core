@@ -448,6 +448,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"ban","config":{"abuseipdb":{"score":90}}}`, "config.abuseipdb"},
 		{"plugin", `{"name":"p","plugin":"ban","config":{"refusals":1}}`, "config.refusals"},
 		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
+		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
@@ -662,7 +663,7 @@ func (o option) undescribed(path string) []string {
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 28 || infos[0].Name != "acl" {
+	if len(infos) != 29 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

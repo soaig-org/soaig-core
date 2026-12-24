@@ -1,0 +1,10 @@
+name: under-attack
+version: 0.1.0
+author: Soaig
+summary: Slows down or refuses the clients without a key, for the time of an attack.
+category: security
+priority: 945
+phases: [access, log]
+scopes: [global, service, route]
+protocols: [http, grpc]
+soaig: ">=0.6.0 <1.0.0"

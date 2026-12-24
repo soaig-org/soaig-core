@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/under-attack.json",
+  "title": "under-attack",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "ends_at": {
+      "description": "When the plugin stops by itself, such as `2030-01-31T18:00:00Z`. The gateways stop at this time even when the control plane is down. Without it, the plugin acts until you turn it off.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "refuse": {
+      "description": "Refuse every request without a key, rather than slow them down. The limits below are then not used.",
+      "type": "boolean",
+      "default": false
+    },
+    "requests": {
+      "description": "Requests that one address without a key may send in 10 seconds, on each gateway.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 10
+    },
+    "connections": {
+      "description": "Requests that one address without a key may have in progress at the same time, on each gateway.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 5
+    },
+    "total": {
+      "description": "Requests without a key that each gateway lets through in one second, from all the addresses together. It protects your API from an attack that comes from many addresses.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000,
+      "default": 100
+    },
+    "header_names": {
+      "description": "Headers that may carry the key, on the routes that do not ask for one.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9-]+$" },
+      "maxItems": 10,
+      "uniqueItems": true,
+      "default": ["X-API-Key"]
+    },
+    "never": {
+      "description": "Addresses that pass as if they had a key, such as 192.0.2.7 or 198.51.100.0/24: your offices, your partners, your monitoring.",
+      "type": "array",
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": { "type": "string", "format": "cidr" },
+      "default": []
+    },
+    "private_addresses": {
+      "description": "Also limit each private address, such as 10.0.0.7. One of them may be your load balancer, which speaks for everybody: set SOAIG_TRUSTED_PROXIES first. Without this option, they only share the `total`.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

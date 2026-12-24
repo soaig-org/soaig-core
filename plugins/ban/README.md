@@ -30,7 +30,7 @@ The first ban lasts `duration`, the next ones twice as long each time, up to `ma
 
 ## Ban the addresses that pass their limits
 
-A client that sends too many requests gets a 429 for each of them, from [`rate-limiting`](../rate-limiting) or [`connection-limiting`](../connection-limiting). With `refusals`, this plugin bans it when it goes on:
+A client that sends too many requests gets a 429 for each of them, from [`rate-limiting`](../rate-limiting), [`connection-limiting`](../connection-limiting) or [`under-attack`](../under-attack). With `refusals`, this plugin bans it when it goes on:
 
 ```yaml
 plugins:
