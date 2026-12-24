@@ -26,7 +26,7 @@ The home page gives visitors a button that opens the portal, and three things to
 
 ## Put it online
 
-The demonstration needs Docker 28 and the version 0.5.0 of Soaig, or later ones. The image is assembled on your server from the published ones, nothing is compiled. [Caddy](https://caddyserver.com) stands in front of it.
+The demonstration needs Docker 28 and the version 0.6.0 of Soaig, or later ones. The image is assembled on your server from the published ones, nothing is compiled. [Caddy](https://caddyserver.com) stands in front of it.
 
 Send the name to your server in the DNS, and keep the demonstration away from the rest of your network: only the ports below lead to it.
 
