@@ -39,6 +39,13 @@ describe("file", function()
     os.remove(name)
   end)
 
+  it("frees a large file only once", function()
+    local name = helpers.write("content")
+    file.free((file.load(name)))
+    collectgarbage()
+    os.remove(name)
+  end)
+
   it("says why a large file cannot be loaded", function()
     local bytes, err = file.load("/none")
     assert.is_nil(bytes)

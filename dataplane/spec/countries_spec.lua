@@ -74,6 +74,29 @@ describe("countries", function()
     assert.equal("BE", countries.of("\10\0\0\1"))
   end)
 
+  it("frees at once a database that it does not use any more", function()
+    local file = require "soaig.file"
+    local free, freed = file.free, 0
+    file.free = function(bytes)
+      freed = freed + 1
+      free(bytes)
+    end
+    finally(function() file.free = free end)
+
+    put_country("FR")
+    countries.init(path)
+    countries.init_worker(path)
+    assert.equal(0, freed)
+    put_country("BE", { build_epoch = 1766448000 })
+    request.timer.callback(false)
+    assert.equal(1, freed)
+    write("half a file")
+    request.timer.callback(false)
+    assert.equal(2, freed)
+    collectgarbage()
+    assert.equal("BE", countries.of("\10\0\0\1"))
+  end)
+
   it("does not start without its database", function()
     os.remove(path)
     assert.has_error(function() countries.init(path) end)
