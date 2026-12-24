@@ -12,7 +12,7 @@ import (
 
 func TestAlertsOfAWorkspace(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "shop", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "shop", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Alerts(ctx, "shop"); !errors.Is(err, store.ErrNotFound) {

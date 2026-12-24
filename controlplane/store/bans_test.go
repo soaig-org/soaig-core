@@ -14,7 +14,7 @@ import (
 func TestLiftedBansReachTheGateways(t *testing.T) {
 	url := testdb.New(t)
 	s, ctx := open(t, url), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "shop", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "shop", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := latest(t, s)

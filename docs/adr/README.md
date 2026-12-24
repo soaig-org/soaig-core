@@ -50,3 +50,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0044](0044-status-pages.md) | Publish a status page by workspace, on the port of the Admin API |
 | [0045](0045-under-attack.md) | Slow down the clients without a key during an attack, with a plugin that stops by itself |
 | [0046](0046-installed-plugins.md) | Install plugins with the control plane, and load them without a restart |
+| [0048](0048-managers-of-workspaces.md) | Show who manages a workspace to everyone who reads it |

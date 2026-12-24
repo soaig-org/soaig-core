@@ -88,6 +88,8 @@ paths:
                   $ref: '#/components/schemas/WorkspaceHosts'
                 plugins:
                   $ref: '#/components/schemas/WorkspacePlugins'
+                manager:
+                  $ref: '#/components/schemas/WorkspaceManager'
       responses:
         '201':
           description: The new workspace.
@@ -130,8 +132,8 @@ paths:
       tags:
       - Workspaces
       operationId: putWorkspace
-      summary: Limit the hosts and the plugins of a workspace
-      description: Only an administrator may do this. A limit that is missing from the document does not change.
+      summary: Limit the hosts and the plugins of a workspace, or choose its manager
+      description: Only an administrator may do this. What is missing from the document does not change.
         Refused when a route already breaks the new hosts, in this workspace or in another one, or when the
         workspace already uses a plugin that the new list leaves out, with the list of these objects. The routes
         without host follow at once.
@@ -147,6 +149,8 @@ paths:
                 - hosts
               - required:
                 - plugins
+              - required:
+                - manager
               properties:
                 name:
                   type: string
@@ -155,6 +159,8 @@ paths:
                   $ref: '#/components/schemas/WorkspaceHosts'
                 plugins:
                   $ref: '#/components/schemas/WorkspacePlugins'
+                manager:
+                  $ref: '#/components/schemas/WorkspaceManager'
       responses:
         '200':
           description: The workspace.
@@ -3420,12 +3426,19 @@ components:
       uniqueItems: true
       items:
         $ref: schemas/plugin.json#/properties/plugin
+    WorkspaceManager:
+      description: Name of the user to contact about the workspace. It gives no right. Null means nobody, as after
+        the user is deleted.
+      type:
+      - string
+      - 'null'
     Workspace:
       type: object
       required:
       - name
       - hosts
       - plugins
+      - manager
       - created_at
       properties:
         name:
@@ -3434,6 +3447,19 @@ components:
           $ref: '#/components/schemas/WorkspaceHosts'
         plugins:
           $ref: '#/components/schemas/WorkspacePlugins'
+        manager:
+          $ref: '#/components/schemas/WorkspaceManager'
+        manager_profile:
+          type: object
+          description: How to contact the manager, for everyone who may read the workspace. Absent without a manager.
+          properties:
+            first_name:
+              type: string
+              description: Absent when unknown, as the last name and the address.
+            last_name:
+              type: string
+            email:
+              type: string
         created_at:
           $ref: '#/components/schemas/Time'
     Declaration:

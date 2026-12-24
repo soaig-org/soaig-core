@@ -80,3 +80,32 @@ func TestInvalidWorkspaceLimits(t *testing.T) {
 	s.Close()
 	c.do("PUT", "/v1/workspaces/default", `{"hosts":null}`, http.StatusInternalServerError)
 }
+
+func TestWorkspaceManager(t *testing.T) {
+	admin, _ := newClient(t)
+	const path = "/v1/workspaces/shop"
+	admin.do("POST", "/v1/workspaces", `{"name":"shop","hosts":["shop.example.com"]}`, http.StatusCreated)
+	admin.signIn("ada", `"first_name":"Ada","email":"ada@example.com"`)
+	if saved := admin.do("PUT", path, `{"manager":"ada"}`, http.StatusOK); saved["manager"] != "ada" || saved["hosts"] == nil {
+		t.Errorf("%v", saved)
+	}
+
+	// Who reads the workspace can write to the manager, without reading the accounts.
+	viewer := admin.signIn("bob", `"roles":{"shop":"viewer"}`)
+	profile, _ := viewer.do("GET", path, "", http.StatusOK)["manager_profile"].(map[string]any)
+	if profile["email"] != "ada@example.com" || profile["first_name"] != "Ada" {
+		t.Errorf("%v", profile)
+	}
+	viewer.do("GET", "/v1/users/ada", "", http.StatusForbidden)
+	admin.signIn("eve", `"roles":{"shop":"editor"}`).do("PUT", path, `{"manager":"eve"}`, http.StatusForbidden)
+	// To be the manager gives no right.
+	admin.open("ada", goodPassword).do("GET", path, "", http.StatusNotFound)
+
+	for _, body := range []string{`{"manager":"nobody"}`, `{"manager":""}`, `{"manager":["ada"]}`} {
+		admin.do("PUT", path, body, http.StatusUnprocessableEntity)
+	}
+	admin.do("POST", "/v1/workspaces", `{"name":"bank","manager":"nobody"}`, http.StatusUnprocessableEntity)
+	if saved := admin.do("PUT", path, `{"manager":null}`, http.StatusOK); saved["manager"] != nil || saved["manager_profile"] != nil {
+		t.Errorf("%v", saved)
+	}
+}
