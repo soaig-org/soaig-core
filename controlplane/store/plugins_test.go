@@ -161,6 +161,31 @@ func TestBackToAnOlderVersion(t *testing.T) {
 	}
 }
 
+func TestPluginInTheListOfAWorkspace(t *testing.T) {
+	s := open(t, testdb.New(t))
+	if err := install(t, s, "1.0.0", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	listed := func(plugins ...string) {
+		t.Helper()
+		if _, err := s.LimitWorkspace(t.Context(), "default", func(l *store.Limits) { l.Plugins = plugins }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed("hello")
+	var invalid *config.ValidationError
+	if err := s.UninstallPlugin(t.Context(), "hello"); !errors.As(err, &invalid) {
+		t.Fatalf("got %v", err)
+	}
+	if got := invalid.Problems[0]; got.Entity != "default" || got.Path != "plugins" {
+		t.Errorf("got %+v", got)
+	}
+	listed()
+	if err := s.UninstallPlugin(t.Context(), "hello"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestUnusablePluginCanBeUninstalled(t *testing.T) {
 	url := testdb.New(t)
 	s := open(t, url)

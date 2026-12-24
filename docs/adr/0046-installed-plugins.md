@@ -13,7 +13,7 @@ nginx reads the code of the plugins when it starts. Reloading nginx would start 
 - The agent checks the signature of the marketplace too. Whoever takes the control plane can change the configuration, but cannot run code of their own in the gateways.
 - Each worker loads the plugins while it loads the snapshot. A request in progress keeps the functions of the version that it started with. A plugin that fails to load refuses the whole snapshot, as an invalid configuration does.
 - One version of a plugin at a time, for all the workspaces: they share the gateways. What a workspace may use stays its own setting ([0031](0031-plugins-by-workspace.md)).
-- Installing a version checks every configuration of the plugin against its schema, and fills in the new defaults. It takes away the defaults of the options that the version does not have, so that an administrator can go back to an older one. A configuration that is still not valid, such as one that chose the value of an unknown option, refuses the installation. So does the removal of a plugin still in use.
+- Installing a version checks every configuration of the plugin against its schema, and fills in the new defaults. It takes away the defaults of the options that the version does not have, so that an administrator can go back to an older one. A configuration that is still not valid, such as one that chose the value of an unknown option, refuses the installation. A plugin still in use, or in the list of a workspace, cannot be removed, unless the image has one with the same name.
 - Nothing is updated without an administrator.
 - `SOAIG_PLUGINS` still decides what a gateway may run. Its default accepts the installed plugins, which `bundled` alone leaves out.
 
@@ -23,4 +23,4 @@ nginx reads the code of the plugins when it starts. Reloading nginx would start 
 - A module of a plugin must not start something that never ends when it is loaded: the previous version would continue beside the new one.
 - Every gateway receives every installed plugin, even if its cluster does not use it.
 - The gateway refuses a plugin whose range of versions leaves out its own version of Soaig. After an update of Soaig, a new gateway without a saved configuration cannot start with such a plugin: update the plugins first.
-- A gateway older than 0.6.0 ignores the list, and refuses a configuration that uses a plugin that it does not have.
+- A gateway older than 0.6.0 ignores the list, and refuses a configuration that uses a plugin that it does not have: update every gateway before the first installation.

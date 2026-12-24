@@ -123,7 +123,7 @@ func (s *Store) InstallPlugin(ctx context.Context, wanted InstalledPlugin, files
 }
 
 // UninstallPlugin removes a plugin. The one of the image with the same name, if any, takes
-// its place. It fails while a configuration needs the plugin.
+// its place. It fails while a configuration, or the list of a workspace, needs the plugin.
 func (s *Store) UninstallPlugin(ctx context.Context, name string) error {
 	return s.changePlugin(ctx, name, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM installed_plugins WHERE name = $1", name)
@@ -186,7 +186,10 @@ func (s *Store) renormalize(ctx context.Context, tx pgx.Tx, name string, previou
 	if err != nil {
 		return err
 	}
-	var problems []config.Problem
+	problems, err := missingFromLists(ctx, tx, catalog, name)
+	if err != nil {
+		return err
+	}
 	for i, e := range entities {
 		if e.Kind != config.KindPlugin || pluginOf(e) != name {
 			continue
@@ -209,6 +212,26 @@ func (s *Store) renormalize(ctx context.Context, tx pgx.Tx, name string, previou
 		return &config.ValidationError{Problems: problems}
 	}
 	return nil
+}
+
+// missingFromLists finds the workspaces whose list names a plugin that no longer exists:
+// they could not save this list again.
+func missingFromLists(ctx context.Context, tx pgx.Tx, catalog *config.Catalog, name string) ([]config.Problem, error) {
+	var unknown *config.ValidationError
+	if !errors.As(catalog.ValidatePlugins([]string{name}), &unknown) {
+		return nil, nil
+	}
+	workspaces, err := listWorkspaces(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	var problems []config.Problem
+	for _, w := range workspaces {
+		if slices.Contains(w.Plugins, name) {
+			problems = append(problems, config.Problem{Entity: w.Name, Path: "plugins", Message: unknown.Problems[0].Message})
+		}
+	}
+	return problems, nil
 }
 
 func pluginOf(e config.Entity) string {

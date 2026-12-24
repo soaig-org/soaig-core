@@ -144,6 +144,7 @@ func TestInstallPlugins(t *testing.T) {
 
 	// A plugin replaces the one of the image, which comes back afterwards.
 	c.do("PUT", "/v1/installed-plugins/mock", `{}`, http.StatusOK)
+	c.do("PUT", "/v1/workspaces/default", `{"plugins":["mock"]}`, http.StatusOK)
 	mock := `{"name":"m","plugin":"mock","config":{"body":"x"}}`
 	c.do("POST", "/v1/workspaces/default/plugins", mock, http.StatusUnprocessableEntity)
 	c.do("DELETE", "/v1/installed-plugins/mock", "", http.StatusNoContent)

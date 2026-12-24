@@ -1864,7 +1864,7 @@ paths:
       operationId: uninstallPlugin
       summary: Uninstall a plugin
       description: The plugin of the image with the same name, if there is one, takes its place. Refused while a configuration
-        uses a plugin that would not exist any more.
+        uses a plugin that would not exist any more, or while the list of a workspace names it.
       responses:
         '204':
           description: Uninstalled.
