@@ -1,9 +1,9 @@
 name: mock
-version: 0.1.1
+version: 0.1.2
 author: Soaig
 summary: Answers with a fixed response, without calling the service.
 category: traffic
 priority: 700
 phases: [access]
 scopes: [global, service, route, consumer]
-soaig: ">=0.1.0 <1.0.0"
+soaig: ">=0.6.0 <1.0.0"

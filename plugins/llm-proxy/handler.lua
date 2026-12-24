@@ -7,7 +7,7 @@ local providers = require "plugins.llm-proxy.providers"
 local soaig = require "soaig"
 local usage = require "plugins.llm-proxy.usage"
 
-local _M = { name = "llm-proxy", version = "0.2.0", priority = 780 }
+local _M = { name = "llm-proxy", version = "0.2.1", priority = 780 }
 
 -- What clients may call, by the end of the path. The others could consume tokens
 -- that nobody counts, such as batches, or show the files of other clients.

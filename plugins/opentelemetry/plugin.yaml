@@ -1,5 +1,5 @@
 name: opentelemetry
-version: 0.3.0
+version: 0.3.1
 author: Soaig
 summary: Sends traces to an OpenTelemetry collector.
 category: observability
@@ -7,4 +7,4 @@ priority: 2100
 phases: [access, log]
 scopes: [global, service, route]
 protocols: [http, grpc]
-soaig: ">=0.1.0 <1.0.0"
+soaig: ">=0.6.0 <1.0.0"

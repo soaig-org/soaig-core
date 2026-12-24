@@ -3,7 +3,7 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "opentelemetry", version = "0.3.0", priority = 2100 }
+local _M = { name = "opentelemetry", version = "0.3.1", priority = 2100 }
 
 local SERVER, ERROR = 2, 2
 
