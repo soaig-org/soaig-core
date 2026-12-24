@@ -16,6 +16,7 @@ plugins:
 | --- | --- |
 | `allow` | Only these countries pass. The others get a 403 |
 | `deny` | These countries are refused, even if `allow` lists them |
+| `never` | These addresses pass, whatever their country: a partner in a country that you deny, your monitoring |
 | `header_name` | Header that tells the country to the service. The client cannot forge it |
 
 Without any option, the plugin refuses nobody. The country is always in the field `country` of what [`http-log`](../http-log) and [`fluent-bit`](../fluent-bit) send, and the page Fleet of the portal shows on a map how many requests came from each country in the last hour, refused by the plugin or not. A gateway that restarts forgets these counts. When [`waf`](../waf) or [`ban`](../ban) run on the same route, the page Security shows the attacks and the banned addresses by country too.

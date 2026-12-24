@@ -25,6 +25,16 @@
         "format": "country"
       }
     },
+    "never": {
+      "description": "Addresses that are never refused, whatever their country, such as 192.0.2.7 or 198.51.100.0/24: your offices, your partners, your monitoring.",
+      "type": "array",
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "cidr"
+      }
+    },
     "header_name": {
       "description": "Header that tells the country to the service, such as X-Country-Code. It replaces the one that the client sent. By default, the country is not sent.",
       "type": "string",
