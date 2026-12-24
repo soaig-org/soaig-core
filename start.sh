@@ -12,7 +12,7 @@ Usage: ./start.sh [command]
   --standalone         start the gateway alone, on examples/orders.yaml
   --demo               start the read-only demonstration of deploy/demo
   logs [container]     follow the logs
-  test [part]          run every test, or a part: lua, go, waf, stack, images
+  test [part]          run every test, or a part: lua, go, waf, mapper, stack, images
                        or demo
   test endurance [s]   load the stack for that many seconds, 120 by default
   stop                 stop everything and keep the data
@@ -137,6 +137,12 @@ test_go() {
   compose run --rm test-go
 }
 
+test_mapper() {
+  say "== Engine of the plugin data-mapper: linter and unit tests"
+  compose build --quiet test-mapper
+  compose run --rm test-mapper
+}
+
 test_waf() {
   say "== Engine of the plugin waf: linter, unit tests and comparison with Coraza"
   compose build --quiet test-waf
@@ -248,10 +254,11 @@ case ${1:-} in
   test)
     prepare
     case ${2:-all} in
-      all) test_lua; test_go; test_waf; test_stack ;;
+      all) test_lua; test_go; test_waf; test_mapper; test_stack ;;
       lua) test_lua ;;
       go) test_go ;;
       waf) test_waf ;;
+      mapper) test_mapper ;;
       stack) test_stack ;;
       images) test_images ;;
       demo) test_demo ;;

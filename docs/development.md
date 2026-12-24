@@ -29,6 +29,8 @@ Apart from the requests, each worker measures how full it is, in [`saturation.lu
 
 The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
 
+The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the same program, through [`internal/jq`](../internal/jq).
+
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting` and `connection-limiting` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email. A tool never repeats a text that a client of the gateways can choose.
@@ -68,11 +70,12 @@ A commit is checked for secrets, format and message, a push for everything that 
 | `./start.sh test go` | Go code, with PostgreSQL and the coverage | Docker |
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
 | `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
+| `./start.sh test mapper` | Engine of the plugin `data-mapper`: linter, unit tests and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
 | `./start.sh test demo` | What a visitor can do with the [public demonstration](../deploy/demo) | Docker |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 
-A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
+A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) and [`mapper/`](../mapper) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
 
 ## Write
 

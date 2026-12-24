@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Control plane: a static binary in an image without shell.
+# Control plane: static binaries in an image without shell.
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS source
 WORKDIR /src
@@ -13,10 +13,20 @@ WORKDIR /portal
 ADD https://github.com/soaig-org/soaig-portal.git#3ac1240bb0c62f79ea0249acd6ddd94caad31dae .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
+# Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
+FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS mapper
+RUN apk add --no-cache build-base \
+ && cargo install --locked --version 0.7.8 cargo-auditable
+WORKDIR /src
+COPY mapper/Cargo.toml mapper/Cargo.lock ./
+COPY mapper/src src
+RUN cargo auditable build --release --locked
+
 # Rebuilds and restarts when a mounted Go file changes.
 FROM source AS dev
 COPY deploy/watch.sh /usr/local/bin/soaig-watch
 COPY --from=portal /portal/dist /usr/share/soaig/portal
+COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 ENV GOCACHE=/var/cache/go-build
 # Compiled once here, so that the first start is quick for any user.
 RUN go build -o /dev/null ./cmd/soaig-control-plane && chmod -R a+rwX /var/cache/go-build
@@ -31,6 +41,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/soaig-control-plane /usr/local/bin/
+COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 COPY --from=portal /portal/dist /usr/share/soaig/portal
 EXPOSE 8001 8005
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --start-interval=1s CMD ["/usr/local/bin/soaig-control-plane", "healthcheck"]

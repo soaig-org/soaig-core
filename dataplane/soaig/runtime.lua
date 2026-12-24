@@ -15,6 +15,7 @@ local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local health = require "soaig.health"
+local held = require "soaig.held"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local redis = require "soaig.redis"
@@ -34,10 +35,10 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "agent-guard", "ban", "connection-limiting", "correlation-id", "cors", "fluent-bit", "geoip", "http-log",
-  "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "opentelemetry", "pricing", "prometheus",
-  "rate-limiting", "request-size-limiting", "request-transformer", "response-cache", "response-transformer",
-  "token-budget", "upstream-auth", "waf",
+  "acl", "agent-guard", "ban", "connection-limiting", "correlation-id", "cors", "data-mapper", "fluent-bit", "geoip",
+  "http-log", "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "opentelemetry",
+  "pricing", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer", "response-cache",
+  "response-transformer", "token-budget", "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -148,13 +149,18 @@ local function fail(status, code, message)
   return soaig.response.error(status, code or default[1], message or default[2])
 end
 
+--- Host header that the service receives.
+local function upstream_host(route, service)
+  local client_host = ngx.var.http_host
+  return route.preserve_host and client_host and client_host ~= "" and client_host or service.host_header
+end
+
 --- Tells nginx where to send the request, and under which names.
 local function forward(ctx)
   local var, route, service = ngx.var, ctx.route, ctx.service
   var.soaig_scheme = service.scheme
   var.soaig_upstream_name = service.host
-  local client_host = var.http_host
-  var.soaig_upstream_host = route.preserve_host and client_host and client_host ~= "" and client_host or service.host_header
+  var.soaig_upstream_host = upstream_host(route, service)
   if service.grpc then
     -- The path that the plugins have seen, not the one that the client wrote.
     ngx.req.set_uri(ctx.path)
@@ -166,6 +172,9 @@ local function forward(ctx)
     target = target .. "?" .. args
   end
   var.soaig_uri = target
+  if ctx.held then
+    return held.start(ctx)
+  end
   return fallback.watch(ctx)
 end
 
@@ -264,13 +273,40 @@ function _M.fall_back()
   return dispatch(ctx)
 end
 
+--- True when the answer comes from the service, whatever it says.
+local function has_answered()
+  local header_time = ngx.var.upstream_header_time
+  return header_time ~= nil and sub(header_time, -1) ~= "-"
+end
+
 --- True when nginx produced the response itself, for instance a 502.
 local function is_gateway_error(ctx)
-  if ngx.status < 400 or (ctx and ctx.exited) then
+  if ngx.status < 400 or (ctx and (ctx.exited or ctx.changed)) then
     return false
   end
-  local header_time = ngx.var.upstream_header_time
-  return not header_time or sub(header_time, -1) == "-"
+  return not has_answered()
+end
+
+local UNUSABLE = {
+  method = { 405, "method_not_supported", "This route changes its answers: it does not support this method." },
+  stream = { 502, "response_is_stream", "The upstream service answered with a stream, which cannot be changed." },
+  size = { 502, "response_too_large", "The answer of the upstream service is too large to be changed." },
+  cut = { 502, "response_interrupted", "The upstream service stopped in the middle of its answer." },
+}
+
+--- Calls the service, then answers with what the plugins made of its answer.
+function _M.hold()
+  local ctx = ngx.ctx.soaig
+  local answer, problem = held.call(ctx)
+  if not answer then
+    local refusal = UNUSABLE[problem]
+    if refusal then
+      return fail(refusal[1], refusal[2], refusal[3])
+    end
+    return fail(ERRORS[problem] and problem or 502)
+  end
+  ctx.changed = true
+  return held.send(ctx, answer)
 end
 
 local function plan_of(ctx)
@@ -384,6 +420,9 @@ end
 _M.balancer = balancer.run
 _M.resume = grpc.resume
 _M.resume_watched = fallback.resume
+_M.resume_held = held.resume
+_M.held_header_filter = function() return held.header_filter(ngx.ctx.soaig, has_answered()) end
+_M.held_body_filter = function() return held.body_filter(ngx.ctx.soaig) end
 _M.certificate = certificates.choose
 
 return _M

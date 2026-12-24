@@ -55,7 +55,7 @@ http {
     log_format soaig escape=json
         '{"time":"$time_iso8601","client":"$remote_addr","method":"$request_method","host":"$host",'
         '"path":"$uri","status":$status,"bytes":$bytes_sent,"duration":$request_time,'
-        '"grpc_status":"$upstream_trailer_grpc_status$sent_http_grpc_status","upstream":"$upstream_addr","upstream_duration":"$upstream_response_time",'
+        '"grpc_status":"$upstream_trailer_grpc_status$sent_http_grpc_status","upstream":"$upstream_addr$soaig_held_upstream","upstream_duration":"$upstream_response_time$soaig_held_duration",'
         '"consumer":"$soaig_consumer_name","request_id":"$request_id"}';
 
     sendfile on;
@@ -197,6 +197,8 @@ http {
             set $soaig_consumer_name "";
             set $soaig_consumer_groups "";
             set $soaig_hide_client "";
+            set $soaig_held_upstream "";
+            set $soaig_held_duration "";
 
             access_by_lua_block { require("soaig.runtime").access() }
             header_filter_by_lua_block { require("soaig.runtime").header_filter() }
@@ -230,6 +232,23 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
+            proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
+        }
+
+        # For a request whose answer is changed as a whole: see soaig/held.lua.
+        location @held {
+            rewrite_by_lua_block { require("soaig.runtime").resume_held() }
+            content_by_lua_block { require("soaig.runtime").hold() }
+            header_filter_by_lua_block { require("soaig.runtime").header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").body_filter() }
+            log_by_lua_block { require("soaig.runtime").log() }
+        }
+
+        # Calls the service for the location above, which nobody else can reach.
+        location = /.soaig/held {
+            internal;
+            header_filter_by_lua_block { require("soaig.runtime").held_header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").held_body_filter() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 

@@ -12,6 +12,7 @@ local countries = require "soaig.countries"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
+local held = require "soaig.held"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
@@ -79,6 +80,18 @@ function soaig.state(plugin)
     ctx.state[plugin] = state
   end
   return state
+end
+
+--- Starts a process of the gateway that plugins share, such as "waf", when it does not
+-- run yet: it takes no memory until a configuration needs it. For `prepare`. The
+-- entrypoint of the gateway waits on a pipe, which is gone once the process has started.
+function soaig.start_engine(name)
+  -- Opened for reading too, so that it never waits for a reader.
+  local pipe = io.open("/tmp/soaig/" .. name .. ".start", "r+")
+  if pipe then
+    pipe:write("\n")
+    pipe:close()
+  end
 end
 
 -- request -------------------------------------------------------------------
@@ -336,11 +349,20 @@ function soaig.request.annotate(name, value)
   ctx.annotations[name] = value
 end
 
+--- Address of the target and how long it took. The last ones, when the request was
+-- tried on several targets.
+local function last_target(var)
+  local address = var.upstream_addr or var.soaig_held_upstream or ""
+  local duration = var.upstream_response_time or var.soaig_held_duration or ""
+  return address:match("([^%s,]+)$"), tonumber(duration:match("([%d.]+)$"))
+end
+
 --- What happened to the request, for the log phase. It holds no header and no
 -- query, where secrets may be.
 function soaig.request.summary()
   local ctx, var = context(), ngx.var
   local route, consumer = ctx.route, ctx.consumer
+  local upstream, upstream_duration = last_target(var)
   local summary = {
     -- Seconds since 1970.
     started_at = ngx.req.start_time(),
@@ -359,9 +381,8 @@ function soaig.request.summary()
     route = route and route.name,
     service = route and ctx.service.name,
     consumer = consumer and consumer.name,
-    -- The last ones, when the request was tried on several targets.
-    upstream = (var.upstream_addr or ""):match("([^%s,]+)$"),
-    upstream_duration = tonumber((var.upstream_response_time or ""):match("([%d.]+)$")),
+    upstream = upstream,
+    upstream_duration = upstream_duration,
     -- Services that failed before the one above answered.
     failures = ctx.failures,
     llm = consumption(ctx.llm),
@@ -420,6 +441,16 @@ end
 --- Changes the status, for the header_filter phase.
 function soaig.response.set_status(status)
   ngx.status = status
+end
+
+--- Keeps the answer of the service, then calls `change` before the client receives
+-- anything. For the access phase. `change` receives { status, headers, body }, modifies
+-- it in place, and may wait. Its use has a cost: the client waits for the whole answer,
+-- which stays in memory, and the route has neither streams, nor WebSocket, nor other
+-- services to go to when its own fails. An answer of more than `max_size` bytes becomes
+-- an error.
+function soaig.response.hold(change, max_size)
+  held.register(context(), change, max_size)
 end
 
 --- Ends the request with a response from the gateway.

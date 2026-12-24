@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Data plane: OpenResty, the Lua gateway, the official plugins, the agent that
-# receives the configuration and the engine of the plugin waf.
+# receives the configuration and the engines of the plugins waf and data-mapper.
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
@@ -13,14 +13,23 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
 RUN waf/rules.sh /waf-rules
 
-# Engine of the plugin waf. cargo-auditable writes the list of the crates in the program,
-# which the scans of the image read.
-FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS waf
+# cargo-auditable writes the list of the crates in the programs, which the scans of the
+# image read.
+FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS rust
 RUN apk add --no-cache build-base \
  && cargo install --locked --version 0.7.8 cargo-auditable
 WORKDIR /src
+
+# Engine of the plugin waf.
+FROM rust AS waf
 COPY waf/Cargo.toml waf/Cargo.lock waf/rules.conf ./
 COPY waf/src src
+RUN cargo auditable build --release --locked
+
+# Engine of the plugin data-mapper. The same lines are in control-plane.Dockerfile.
+FROM rust AS mapper
+COPY mapper/Cargo.toml mapper/Cargo.lock ./
+COPY mapper/src src
 RUN cargo auditable build --release --locked
 
 # HTTP client of the gateway, v0.18.0.
@@ -44,6 +53,7 @@ RUN addgroup -g 65532 soaig \
 COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=waf /src/target/release/soaig-waf /usr/local/bin/
+COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 COPY --from=build /waf-rules /opt/soaig/waf-rules
 COPY --from=countries /country.mmdb /opt/soaig/geoip/country.mmdb
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway

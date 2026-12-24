@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 
+	"github.com/soaig-org/soaig-core/internal/jq"
 	"github.com/soaig-org/soaig-core/internal/pattern"
 )
 
@@ -50,6 +51,7 @@ func compileSchema(name string, document map[string]any) (*jsonschema.Schema, er
 	compiler.RegisterFormat(&jsonschema.Format{Name: "cidr", Validate: validateCIDR})
 	compiler.RegisterFormat(&jsonschema.Format{Name: "bounded-regex", Validate: validateRegex})
 	compiler.RegisterFormat(&jsonschema.Format{Name: "country", Validate: validateCountry})
+	compiler.RegisterFormat(&jsonschema.Format{Name: "jq", Validate: jq.Validate})
 	location := "soaig:///" + name
 	if err := compiler.AddResource(location, document); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
