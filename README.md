@@ -15,7 +15,7 @@
 
 The core of [Soaig](https://soaig.org), “So AI Gateway”: native, minimalist and open source. One gateway for three kinds of traffic:
 
-- **API**: authentication, quotas and metrics in front of your APIs.
+- **API**: authentication, quotas, metrics and a [web application firewall](#stop-the-attacks) in front of your APIs.
 - **AI**: your APIs become [tools for AI agents](#offer-an-api-to-ai-agents) over MCP, and the calls to LLM providers get a budget of tokens for each consumer.
 - **APP**: with [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), the answer of a tool opens as a table or as fields inside the chat applications that support them.
 
@@ -60,6 +60,22 @@ curl http://localhost:8000/httpbin/get # in another terminal
 ```
 
 `soaigctl`, for Linux, macOS and Windows, is attached to each [release](https://github.com/soaig-org/soaig-core/releases).
+
+## Stop the attacks
+
+The plugin [`waf`](plugins/waf) is a web application firewall. It recognizes attacks such as SQL injections and scripts with the rules of the [OWASP Core Rule Set](https://coreruleset.org), run by an engine in Rust inside the image of the gateway: there is nothing else to install. Turn it on for a route, a service or a whole workspace:
+
+```yaml
+plugins:
+  - name: firewall
+    plugin: waf
+    route: httpbin
+    config: { mode: detect }
+```
+
+`detect` refuses nothing and writes the attacks in the logs. The page **Security** of the portal shows them, and ignores a rule that takes a harmless request for an attack. Then change to `block`. You can also add [your own rules](https://soaig.org/plugins/security/#add-your-own-rules), and the plugin [`ban`](plugins/ban) refuses for a while the addresses that insist.
+
+An inspection takes time: read [what it costs](https://soaig.org/performance/#the-impact-of-the-waf) before you turn it on everywhere.
 
 ## Update
 
