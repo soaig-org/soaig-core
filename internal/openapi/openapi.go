@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
@@ -108,7 +106,7 @@ func parse(content []byte) (document, error) {
 // parseYAML gives a document the types that it would have in JSON.
 func parseYAML(content []byte, d *document) error {
 	var decoded any
-	if err := yaml.Unmarshal(content, &decoded); err != nil {
+	if err := config.DecodeYAML(content, &decoded); err != nil {
 		return err
 	}
 	encoded, err := json.Marshal(textKeys(decoded))

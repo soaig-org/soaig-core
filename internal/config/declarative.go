@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,8 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // FileFormat identifies declarative files.
@@ -29,7 +26,7 @@ type Declaration struct {
 // ParseFile reads a YAML or JSON declarative file.
 func (c *Catalog) ParseFile(content []byte) (*Declaration, error) {
 	var document map[string]any
-	if err := yaml.NewDecoder(bytes.NewReader(content)).Decode(&document); err != nil {
+	if err := DecodeYAML(content, &document); err != nil {
 		return nil, &ValidationError{Problems: []Problem{{Message: "invalid YAML: " + err.Error()}}}
 	}
 	d := &Declaration{Workspace: DefaultWorkspace, Entities: map[Kind][]Entity{}}
