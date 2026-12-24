@@ -15,8 +15,11 @@ const (
 	// A problem that comes and goes stays open.
 	calmBeforeClosing = 3 * time.Minute
 
-	// ProblemRetention is how long a problem that ended is kept.
+	// ProblemRetention is how long a problem that ended is listed.
 	ProblemRetention = 7 * 24 * time.Hour
+	// HistoryRetention is how long it counts in the status pages: 30 days, and the one that
+	// is not over.
+	HistoryRetention = 31 * 24 * time.Hour
 	// maxProblems is far above what a fleet has at once.
 	maxProblems = 1000
 )
@@ -79,7 +82,9 @@ func (s *Store) SaveProblems(ctx context.Context, found []FoundProblem) error {
 		batch.Queue("DELETE FROM problems WHERE opened_at IS NULL AND last_seen_at < now() - $1::interval", unconfirmedRetention)
 		batch.Queue(`UPDATE problems SET closed_at = now(), closed_event = nextval('problem_events')
 			WHERE opened_at IS NOT NULL AND closed_at IS NULL AND last_seen_at < now() - $1::interval`, calmBeforeClosing)
-		batch.Queue("DELETE FROM problems WHERE closed_at < now() - $1::interval", ProblemRetention)
+		batch.Queue("DELETE FROM problems WHERE closed_at < now() - $1::interval", HistoryRetention)
+		batch.Queue("INSERT INTO watched_hours VALUES (date_trunc('hour', now())) ON CONFLICT DO NOTHING")
+		batch.Queue("DELETE FROM watched_hours WHERE hour < now() - $1::interval", HistoryRetention)
 		return tx.SendBatch(ctx, batch).Close()
 	})
 }
@@ -90,8 +95,8 @@ const problemColumns = "id, kind, workspace, cluster, object, severity, message,
 // unless closed is true.
 func (s *Store) Problems(ctx context.Context, closed bool) ([]Problem, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+problemColumns+` FROM problems
-		WHERE opened_at IS NOT NULL AND ($1 OR closed_at IS NULL)
-		ORDER BY closed_at IS NOT NULL, opened_event DESC LIMIT $2`, closed, maxProblems)
+		WHERE opened_at IS NOT NULL AND (closed_at IS NULL OR $1 AND closed_at >= now() - $3::interval)
+		ORDER BY closed_at IS NOT NULL, opened_event DESC LIMIT $2`, closed, maxProblems, ProblemRetention)
 	if err != nil {
 		return nil, err
 	}

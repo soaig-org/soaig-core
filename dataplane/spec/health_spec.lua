@@ -50,7 +50,7 @@ describe("health checks", function()
     rounds(1)
     table.sort(urls)
     assert.same({ "http://[::1]:81/ok", "http://a:80/ok" }, urls)
-    assert.same({ timeout = 2000, keepalive = false }, last_options)
+    assert.same({ timeout = 2000, ignore_body = true }, last_options)
     now = now + 1
     health.check(snapshot)
     assert.equal(2, #urls)

@@ -3,7 +3,7 @@
 local history = require "plugins.agent-guard.history"
 local soaig = require "soaig"
 
-local _M = { name = "agent-guard", version = "0.1.0", priority = 770 }
+local _M = { name = "agent-guard", version = "0.1.1", priority = 770 }
 
 --- Start of the counters of the session, or nil when there is none to limit.
 local function session_of(conf)

@@ -7,7 +7,7 @@ local to_hex = require("resty.string").to_hex
 
 -- After agent-guard, so that a loop is still seen. Before token-budget: an answer that
 -- costs nothing takes nothing from a budget.
-local _M = { name = "llm-cache", version = "0.1.0", priority = 765 }
+local _M = { name = "llm-cache", version = "0.1.1", priority = 765 }
 
 local REQUESTS = "soaig_llm_cache_requests_total"
 soaig.metrics.define(REQUESTS, "counter", "Calls to a model that the cache could answer, by result.")

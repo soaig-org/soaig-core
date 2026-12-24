@@ -65,6 +65,15 @@ describe("http client", function()
     assert.is_true(calls.closed)
   end)
 
+  it("closes the connection without reading the body when asked", function()
+    client.request = function()
+      return { status = 200, headers = {}, read_body = function() error("the body is read") end }
+    end
+    assert.same({ status = 200, headers = {} }, http.request("http://api.test/", { ignore_body = true }))
+    assert.is_nil(calls.kept)
+    assert.is_true(calls.closed)
+  end)
+
   it("reaches a server of this machine by its socket", function()
     http.request("http://waf/path", { socket = "/tmp/waf.sock" })
     assert.same({ host = "unix:/tmp/waf.sock", pool = "unix:/tmp/waf.sock" }, calls.connect)

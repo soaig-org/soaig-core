@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="{{.Code}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{{.Headline}} {{.Title}}</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><strong>{{.Title}}</strong><span>{{.Services}}</span></header>
+<main>
+<h1>{{.Headline}}</h1>
+<p>{{.Details}}</p>
+<h2>{{.History}}</h2>
+<ul>
+{{- range .Rows}}
+<li>
+<div><h3>{{.Name}}</h3><span class="{{.State}}">{{.StateName}}</span></div>
+<div class="days" role="img" aria-label="{{.Summary}}">{{range .Days}}<i class="{{.Class}}" title="{{.Text}}"></i>{{end}}</div>
+<div class="availability">{{.Availability}}</div>
+</li>
+{{- end}}
+</ul>
+<div class="scale"><span>{{.FirstDay}}</span><span>{{.Today}}</span></div>
+<h2>{{.Incidents}}</h2>
+{{- range .Cases}}
+<article><h3>{{.Name}}{{if .Ongoing}} <span class="down">{{$.Ongoing}}</span>{{end}}</h3><p>{{.Text}}</p></article>
+{{- else}}
+<p>{{.NoIncident}}</p>
+{{- end}}
+</main>
+<footer>{{.Zone}}</footer>
+</body>
+</html>

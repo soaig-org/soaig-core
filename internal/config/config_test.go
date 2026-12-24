@@ -550,7 +550,6 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 		"invalid character":         {"a/plugin.yaml": manifest, "a/schema.json": file("x")},
 		"not a JSON object":         {"a/plugin.yaml": manifest, "a/schema.json": file("[]")},
 		"schema.json":               {"a/plugin.yaml": manifest, "a/schema.json": file(`{"type":3}`)},
-		"already provided":          {"acl/plugin.yaml": file("name: acl"), "acl/schema.json": file("{}")},
 	} {
 		_, err := config.NewCatalog(api.Schemas, append(plugins.Folders(""), folder)...)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -559,6 +558,25 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 	}
 	if _, err := config.NewCatalog(fstest.MapFS{}); err == nil {
 		t.Error("missing entity schemas must be refused")
+	}
+}
+
+func TestInstalledPluginReplacesTheOfficialOne(t *testing.T) {
+	installed := fstest.MapFS{
+		"mock/plugin.yaml": {Data: []byte("name: mock\nversion: 9.0.0")},
+		"mock/schema.json": {Data: []byte("{}")},
+	}
+	c, err := config.NewCatalog(api.Schemas, append(plugins.Folders(""), installed)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range c.Plugins() {
+		if info.Name == "mock" && info.Version != "9.0.0" {
+			t.Errorf("the version is %s", info.Version)
+		}
+	}
+	if got, want := len(c.Plugins()), len(catalog(t).Plugins()); got != want {
+		t.Errorf("got %d plugins, want %d", got, want)
 	}
 }
 

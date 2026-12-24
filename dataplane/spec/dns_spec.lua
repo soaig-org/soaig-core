@@ -98,6 +98,37 @@ describe("dns", function()
     assert.same({ nil, "no nameserver configured" }, { dns.resolve("x.com") })
   end)
 
+  it("asks once for the requests that need the same host", function()
+    init("nameserver 10.0.0.1")
+    records["api.com/1"] = { { address = "1.1.1.1", ttl = 30 } }
+    local answer = resolver.new
+    resolver.new = function() -- luacheck: ignore
+      ngx.sleep(0.01)
+      return answer()
+    end
+    local other = ngx.thread.spawn(dns.resolve, "api.com")
+    assert.equal("1.1.1.1", dns.resolve("api.com"))
+    assert.same({ true, "1.1.1.1" }, { ngx.thread.wait(other) })
+    assert.same({ "api.com/1" }, queries)
+  end)
+
+  it("looks up a host in the background", function()
+    init("nameserver 10.0.0.1", "10.1.1.1 orders")
+    local request = helpers.request()
+    assert.equal("10.1.1.1", dns.known("orders"))
+    assert.is_nil(request.timer.callback)
+    records["api.com/1"] = { { address = "1.1.1.1", ttl = 30 } }
+    for _, host in ipairs({ "api.com", "bad.com" }) do
+      assert.is_nil(dns.known(host))
+      request.timer.callback(false, host)
+      request.timer.callback = nil
+    end
+    assert.equal("1.1.1.1", dns.known("api.com"))
+    -- The failure is remembered.
+    assert.is_nil(dns.known("bad.com"))
+    assert.is_nil(request.timer.callback)
+  end)
+
   it("serves an expired answer while it refreshes it", function()
     init("nameserver 10.0.0.1")
     local time = ngx.now()

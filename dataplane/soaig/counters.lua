@@ -73,7 +73,8 @@ function _M.leave(counter)
   _M.add(counter, -1, IN_PROGRESS_PERIOD * 2)
 end
 
---- Adds the local changes to Redis. Returns the totals, or nil and a message.
+--- Adds the local changes to Redis. Returns its answer for each change, a total or
+-- { false, message }. Returns nil and a message when nothing is known of any of them.
 local function exchange(changes)
   local client, err = redis.connect()
   if not client then
@@ -91,15 +92,11 @@ local function exchange(changes)
     return nil, err
   end
   redis.release(client)
-  local totals = {}
+  local answers = {}
   for i in ipairs(changes) do
-    local total = results[i * 2 - 1]
-    if type(total) == "table" then
-      return nil, total[2]
-    end
-    totals[i] = total
+    answers[i] = results[i * 2 - 1]
   end
-  return totals
+  return answers
 end
 
 local function take(dict)
@@ -128,18 +125,22 @@ function _M.sync()
   if #changes == 0 then
     return 0
   end
-  local totals, err = exchange(changes)
-  if not totals then
-    -- Count alone in the meantime, and try again with the same changes.
-    for _, change in ipairs(changes) do
+  local answers, err = exchange(changes)
+  for i, change in ipairs(changes) do
+    local answer = answers and answers[i]
+    if type(answer) == "number" then
+      -- Requests went on being counted during the exchange.
+      local expected = answer + (dict:get(PENDING .. change.key) or 0)
+      dict:incr(change.key, expected - (dict:get(change.key) or 0), 0, change.ttl)
+    else
+      -- Count alone in the meantime, and try again. Not with the other changes, which
+      -- Redis would add twice.
+      err = answer and answer[2] or err
       postpone(dict, change.key, change.amount, change.ttl)
     end
-    return nil, err
   end
-  for i, change in ipairs(changes) do
-    -- Requests went on being counted during the exchange.
-    local expected = totals[i] + (dict:get(PENDING .. change.key) or 0)
-    dict:incr(change.key, expected - (dict:get(change.key) or 0), 0, change.ttl)
+  if err then
+    return nil, err
   end
   return #changes
 end
