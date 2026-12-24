@@ -440,6 +440,12 @@ describe("runtime", function()
       assert.is_nil(request.ctx.soaig_error)
     end)
 
+    it("leaves alone a client that asks for the inner location", function()
+      helpers.context({}).ctx.soaig = nil
+      assert.has_no.errors(runtime.held_header_filter)
+      assert.has_no.errors(runtime.held_body_filter)
+    end)
+
     it("becomes an error when it cannot be used", function()
       answer.status = 504
       local request = hold("-")

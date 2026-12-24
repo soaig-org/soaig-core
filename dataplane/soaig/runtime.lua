@@ -421,8 +421,9 @@ _M.balancer = balancer.run
 _M.resume = grpc.resume
 _M.resume_watched = fallback.resume
 _M.resume_held = held.resume
-_M.held_header_filter = function() return held.header_filter(ngx.ctx.soaig, has_answered()) end
-_M.held_body_filter = function() return held.body_filter(ngx.ctx.soaig) end
+-- Without context, a client asks for this location itself, and nginx answers 404.
+_M.held_header_filter = function() return ngx.ctx.soaig and held.header_filter(ngx.ctx.soaig, has_answered()) end
+_M.held_body_filter = function() return ngx.ctx.soaig and held.body_filter(ngx.ctx.soaig) end
 _M.certificate = certificates.choose
 
 return _M

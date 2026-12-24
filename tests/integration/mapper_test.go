@@ -88,6 +88,10 @@ func TestDataMapperHasNoWayAround(t *testing.T) {
 	if !strings.HasPrefix(body, `{"received":null`) {
 		t.Errorf("got %s", body)
 	}
+	response, _ = send(t, host, "GET", "/.soaig/held", "", nil)
+	if response.StatusCode != http.StatusNotFound {
+		t.Errorf("the inner location answers %d", response.StatusCode)
+	}
 	response, body = send(t, host, "HEAD", "/both", "", nil)
 	if response.StatusCode != 200 || body != "" || response.ContentLength > 0 {
 		t.Errorf("HEAD: got %d, %d bytes", response.StatusCode, response.ContentLength)
