@@ -14,6 +14,19 @@ The gateway, the upstream and the load generator run on separate CPUs, one each 
 
 What it does not measure: large bodies, slow upstreams, and hours of traffic.
 
+## Other gateways
+
+`compare.sh` runs three of these scenarios, with 100 routes, on Soaig, Kong, Apache APISIX, Traefik and Tyk, all in their open source version:
+
+```bash
+bench/compare.sh 10 3
+GATEWAYS="soaig traefik" bench/compare.sh 10 3
+```
+
+Each gateway keeps its default settings, except for what makes the work the same: one worker for each CPU, no access log, no database, quotas counted on the node. Tyk needs a Redis for its keys. Traefik has no API keys in its open source version, so it has no result in the last scenario. The last column is the number of CPUs that the gateway used: under the ones it was given, the load generator or the upstream was the limit.
+
+We are not experts of the other gateways. If a setting is unfair to one of them, open an issue.
+
 ## Cost of TLS
 
 `tls.sh` calls Soaig with and without TLS, on connections that stay open and on a new connection for each request:
