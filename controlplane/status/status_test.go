@@ -34,6 +34,8 @@ type fakeStore struct {
 	watched  time.Duration
 	broken   string
 	loads    int
+	// onLoad runs while the pages are read, if it is set.
+	onLoad func()
 }
 
 var errBroken = errors.New("secret detail")
@@ -47,6 +49,9 @@ func (f *fakeStore) failure(call string) error {
 
 func (f *fakeStore) StatusPages(context.Context) ([]store.StatusPage, error) {
 	f.loads++
+	if f.onLoad != nil {
+		f.onLoad()
+	}
 	return []store.StatusPage{f.page}, f.failure("pages")
 }
 
@@ -254,5 +259,26 @@ func TestWithoutDatabase(t *testing.T) {
 		if response.Code != http.StatusServiceUnavailable || strings.Contains(response.Body.String(), "secret") {
 			t.Errorf("%s: %d %s", call, response.Code, response.Body)
 		}
+	}
+}
+
+func TestSlowDatabaseIsNotReadByEachReader(t *testing.T) {
+	f, clock := shop(), now
+	f.broken = "pages"
+	f.onLoad = func() { clock = clock.Add(10 * time.Second) } // until the timeout
+	h := status.New(f, func() time.Time { return clock }, slog.New(slog.DiscardHandler))
+	for _, path := range []string{"/status/link", "/status/other", "/status/link"} {
+		if response := get(h, path, "en"); response.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: got %d", path, response.Code)
+		}
+	}
+	if f.loads != 1 {
+		t.Errorf("the public reached the database %d times", f.loads)
+	}
+
+	f.broken = ""
+	clock = clock.Add(10 * time.Second)
+	if response := get(h, "/status/link", "en"); response.Code != http.StatusOK || f.loads != 2 {
+		t.Errorf("got %d after %d loads", response.Code, f.loads)
 	}
 }

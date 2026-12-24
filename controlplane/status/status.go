@@ -55,6 +55,8 @@ type server struct {
 	loadedAt time.Time
 	// pages holds every page by token, and by language. A wrong token costs one look here.
 	pages map[string]map[string][]byte
+	// failure is why there is none. It is kept as long as the pages would be.
+	failure error
 }
 
 // New returns the handler of everything under Path.
@@ -77,7 +79,6 @@ func New(s Store, now func() time.Time, logger *slog.Logger) http.Handler {
 func (s *server) show(w http.ResponseWriter, r *http.Request) {
 	pages, err := s.current(r.Context())
 	if err != nil {
-		s.logger.Error("cannot read the status pages", "error", err)
 		http.Error(w, "The status is not available now.", http.StatusServiceUnavailable)
 		return
 	}
@@ -103,13 +104,14 @@ func (s *server) current(ctx context.Context) (map[string]map[string][]byte, err
 		// The one who leaves must not fail the others.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
 		defer cancel()
-		pages, err := s.build(ctx, now)
-		if err != nil {
-			return nil, err
+		s.pages, s.failure = s.build(ctx, now)
+		// After the build: a slow database would otherwise be read again at once.
+		s.loadedAt = s.now()
+		if s.failure != nil {
+			s.logger.Error("cannot read the status pages", "error", s.failure)
 		}
-		s.pages, s.loadedAt = pages, now
 	}
-	return s.pages, nil
+	return s.pages, s.failure
 }
 
 func (s *server) build(ctx context.Context, now time.Time) (map[string]map[string][]byte, error) {
