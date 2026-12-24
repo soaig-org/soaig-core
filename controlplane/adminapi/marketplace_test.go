@@ -112,7 +112,10 @@ func TestInstallPlugins(t *testing.T) {
 	if saved["config"].(map[string]any)["text"] != "hi" {
 		t.Errorf("got %v", saved)
 	}
-	// The previous one does not know it.
+	// The previous one does not know it: a default goes away, but not what someone chose.
+	c.do("PUT", "/v1/installed-plugins/hello", `{"version":"0.1.0"}`, http.StatusOK)
+	c.do("PUT", "/v1/installed-plugins/hello", `{}`, http.StatusOK)
+	c.do("PUT", "/v1/workspaces/default/plugins/greet", `{"name":"greet","plugin":"hello","config":{"text":"hey"}}`, http.StatusOK)
 	refused := c.do("PUT", "/v1/installed-plugins/hello", `{"version":"0.1.0"}`, http.StatusUnprocessableEntity)
 	problem := refused["error"].(map[string]any)["problems"].([]any)[0].(map[string]any)
 	if problem["entity"] != "default/plugin/greet" {
@@ -135,7 +138,7 @@ func TestInstallPlugins(t *testing.T) {
 		t.Errorf("got %v", left)
 	}
 	changes := c.do("GET", "/v1/audit?kind=installed_plugin", "", http.StatusOK)["items"].([]any)
-	if len(changes) != 3 {
+	if len(changes) != 5 {
 		t.Errorf("got %d changes: %v", len(changes), changes)
 	}
 

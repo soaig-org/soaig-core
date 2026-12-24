@@ -8,12 +8,12 @@ nginx reads the code of the plugins when it starts. Reloading nginx would start 
 
 ## Decision
 
-- An administrator installs a plugin through the Admin API. The control plane downloads the packages of every platform, checks them and keeps them in PostgreSQL. It is the only one that needs the marketplace.
+- An administrator installs a plugin through the Admin API. The control plane downloads the packages of every platform, checks them as the agent does, and keeps them in PostgreSQL. It refuses a plugin that would not run on every platform of the image: it does not know which ones the gateways have. It is the only one that needs the marketplace.
 - The snapshot lists the installed plugins. The agent downloads the missing ones from the control plane before it gives the snapshot to the gateway.
 - The agent checks the signature of the marketplace too. Whoever takes the control plane can change the configuration, but cannot run code of their own in the gateways.
 - Each worker loads the plugins while it loads the snapshot. A request in progress keeps the functions of the version that it started with. A plugin that fails to load refuses the whole snapshot, as an invalid configuration does.
 - One version of a plugin at a time, for all the workspaces: they share the gateways. What a workspace may use stays its own setting ([0031](0031-plugins-by-workspace.md)).
-- Installing a version checks every configuration of the plugin against its schema, and fills in the new defaults. One that is not valid refuses the installation. So does the removal of a plugin still in use.
+- Installing a version checks every configuration of the plugin against its schema, and fills in the new defaults. It takes away the defaults of the options that the version does not have, so that an administrator can go back to an older one. A configuration that is still not valid, such as one that chose the value of an unknown option, refuses the installation. So does the removal of a plugin still in use.
 - Nothing is updated without an administrator.
 - `SOAIG_PLUGINS` still decides what a gateway may run. Its default accepts the installed plugins, which `bundled` alone leaves out.
 

@@ -142,6 +142,10 @@ func (s *Store) changePlugin(ctx context.Context, name string, change func(pgx.T
 		if err != nil {
 			return err
 		}
+		previous, err := s.previousCatalog(ctx, tx)
+		if err != nil {
+			return err
+		}
 		before, err := describeInstalled(ctx, tx, name)
 		if err != nil {
 			return err
@@ -149,14 +153,10 @@ func (s *Store) changePlugin(ctx context.Context, name string, change func(pgx.T
 		if err := change(tx); err != nil {
 			return err
 		}
-		after, err := describeInstalled(ctx, tx, name)
-		if err != nil {
+		if err := s.renormalize(ctx, tx, name, previous, entities); err != nil {
 			return err
 		}
-		if err := s.renormalize(ctx, tx, name, entities); err != nil {
-			return err
-		}
-		if err := record(ctx, tx, installationEntry(name, before, after)); err != nil {
+		if err := recordInstallation(ctx, tx, name, before); err != nil {
 			return err
 		}
 		snapshot, err := s.compile(ctx, tx, entities)
@@ -167,9 +167,21 @@ func (s *Store) changePlugin(ctx context.Context, name string, change func(pgx.T
 	})
 }
 
-// renormalize checks what configures a plugin against its new schema, and fills in the
-// defaults of the options that this version adds.
-func (s *Store) renormalize(ctx context.Context, tx pgx.Tx, name string, entities []config.Entity) error {
+// previousCatalog reads the catalog before a change. An update of Soaig may refuse an
+// installed plugin, which the change can repair.
+func (s *Store) previousCatalog(ctx context.Context, tx pgx.Tx) (*config.Catalog, error) {
+	catalog, err := s.readCatalog(ctx, tx)
+	var unusable *config.ValidationError
+	if errors.As(err, &unusable) {
+		return s.bundled, nil
+	}
+	return catalog, err
+}
+
+// renormalize checks what configures a plugin against its new schema. It fills in the
+// defaults of the options that this version adds, and removes those of the options that
+// only the previous one had.
+func (s *Store) renormalize(ctx context.Context, tx pgx.Tx, name string, previous *config.Catalog, entities []config.Entity) error {
 	catalog, err := s.readCatalog(ctx, tx)
 	if err != nil {
 		return err
@@ -179,7 +191,7 @@ func (s *Store) renormalize(ctx context.Context, tx pgx.Tx, name string, entitie
 		if e.Kind != config.KindPlugin || pluginOf(e) != name {
 			continue
 		}
-		_, spec, err := catalog.Normalize(e.Kind, e.Spec)
+		spec, err := catalog.Convert(previous, e.Spec)
 		var invalid *config.ValidationError
 		if errors.As(err, &invalid) {
 			problems = append(problems, inWorkspace(e.Workspace, invalid.Problems)...)
@@ -226,7 +238,11 @@ func describeInstalled(ctx context.Context, tx pgx.Tx, name string) (json.RawMes
 	return json.Marshal(map[string]string{"version": installed[i].Version, "repository": installed[i].Repository})
 }
 
-func installationEntry(name string, before, after json.RawMessage) AuditEntry {
+func recordInstallation(ctx context.Context, tx pgx.Tx, name string, before json.RawMessage) error {
+	after, err := describeInstalled(ctx, tx, name)
+	if err != nil {
+		return err
+	}
 	entry := AuditEntry{Action: config.ActionUpdate, Kind: kindInstalledPlugin, Name: name, Before: before, After: after}
 	switch {
 	case before == nil:
@@ -234,7 +250,7 @@ func installationEntry(name string, before, after json.RawMessage) AuditEntry {
 	case after == nil:
 		entry.Action = config.ActionDelete
 	}
-	return entry
+	return record(ctx, tx, entry)
 }
 
 // listPackages returns what the gateways need to fetch the installed plugins.

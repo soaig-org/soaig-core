@@ -90,6 +90,7 @@ type PluginFiles struct {
 
 // With returns a catalog that also has these plugins, by name. They replace the ones that
 // have the same name.
+// The error is a *ValidationError when a plugin is at fault.
 func (c *Catalog) With(installed map[string]PluginFiles) (*Catalog, error) {
 	extended := &Catalog{entities: c.entities, plugins: maps.Clone(c.plugins)}
 	for name, files := range installed {
@@ -206,13 +207,45 @@ func (c *Catalog) normalizeBinding(entity string, object map[string]any) []Probl
 	if !slices.Contains(p.manifest.Scopes, scope) {
 		return []Problem{{Entity: entity, Path: scope, Message: p.refuseScope(scope)}}
 	}
-	s, depends := p.scoped[scope]
-	if !depends {
-		s = p.schema
-	}
+	s := p.schemaIn(scope)
 	config := object["config"].(map[string]any)
 	applyDefaults(s.document, config)
 	return s.validate(entity, "config", config)
+}
+
+func (p plugin) schemaIn(scope string) schema {
+	if s, depends := p.scoped[scope]; depends {
+		return s
+	}
+	return p.schema
+}
+
+// Convert normalizes a plugin binding that the catalog previous had normalized, with
+// another version of the plugin. The defaults of the options that this version does not
+// have would refuse it, although nobody chose them: they are left out.
+func (c *Catalog) Convert(previous *Catalog, spec []byte) (json.RawMessage, error) {
+	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(spec))
+	if err != nil {
+		return nil, err
+	}
+	if binding, ok := document.(map[string]any); ok {
+		c.dropDefaults(previous, binding)
+	}
+	if spec, err = json.Marshal(document); err != nil {
+		return nil, err
+	}
+	_, normalized, err := c.Normalize(KindPlugin, spec)
+	return normalized, err
+}
+
+func (c *Catalog) dropDefaults(previous *Catalog, binding map[string]any) {
+	name, _ := binding["plugin"].(string)
+	from, known := previous.plugins[name]
+	to, exists := c.plugins[name]
+	scope, err := scopeOf(binding)
+	if known && exists && err == nil {
+		dropUnknownDefaults(from.schemaIn(scope).document, to.schemaIn(scope).document, binding["config"])
+	}
 }
 
 // scopeOf tells where a plugin runs.
