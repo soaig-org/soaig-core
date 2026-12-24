@@ -9,16 +9,12 @@ import (
 
 // auditFilter reads the parameters, and keeps the caller to what they may read.
 func auditFilter(r *http.Request) (store.AuditFilter, error) {
-	query, c := r.URL.Query(), callerOf(r)
+	query := r.URL.Query()
 	filter := store.AuditFilter{
 		Workspace: query.Get("workspace"), Kind: query.Get("kind"), Name: query.Get("name"), Author: query.Get("author"),
-		WorkspacesOnly: !c.Administrator,
 	}
-	if filter.Workspace == "" && c.In(store.EveryWorkspace) == "" {
-		return filter, forbidden("Choose a workspace: you may not read all of them.")
-	}
-	if filter.Workspace != "" && c.In(filter.Workspace) == "" {
-		return filter, noWorkspace(filter.Workspace)
+	if err := restrict(&filter, callerOf(r)); err != nil {
+		return filter, err
 	}
 	if raw := query.Get("before"); raw != "" {
 		before, err := strconv.ParseInt(raw, 10, 64)
@@ -28,6 +24,18 @@ func auditFilter(r *http.Request) (store.AuditFilter, error) {
 		filter.Before = before
 	}
 	return filter, nil
+}
+
+// restrict keeps a caller to the changes that they may read.
+func restrict(filter *store.AuditFilter, c caller) error {
+	filter.WorkspacesOnly = !c.Administrator
+	if filter.Workspace == "" && c.In(store.EveryWorkspace) == "" {
+		return forbidden("Choose a workspace: you may not read all of them.")
+	}
+	if filter.Workspace != "" && c.In(filter.Workspace) == "" {
+		return noWorkspace(filter.Workspace)
+	}
+	return nil
 }
 
 func (s *server) listChanges(w http.ResponseWriter, r *http.Request) error {

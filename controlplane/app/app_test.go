@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/app"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -53,6 +54,9 @@ func TestConfigFromEnv(t *testing.T) {
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": "short"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "yes"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_UPDATE_CHECK": "false"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MONITORING": "yes"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MCP": "1"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_SMTP_SERVER": "smtp.example.com"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/33"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_TRUSTED_PROXIES": "proxy.local"},
@@ -67,6 +71,46 @@ func TestPortalAndUpdateCheckCanBeTurnedOff(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off", "SOAIG_UPDATE_CHECK": "off"}))
 	if err != nil || c.PortalDir != "" || c.UpdateCheck {
 		t.Errorf("%+v, %v", c, err)
+	}
+}
+
+func TestMonitoringFromEnv(t *testing.T) {
+	for _, test := range []struct {
+		monitoring, mcp   string
+		monitored, agents bool
+	}{{"", "", false, false}, {"on", "", true, false}, {"", "on", true, true}, {"off", "off", false, false}} {
+		c, err := app.ConfigFromEnv(environment(map[string]string{
+			"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MONITORING": test.monitoring, "SOAIG_MCP": test.mcp,
+		}))
+		if err != nil || c.Monitoring != test.monitored || c.MCP != test.agents {
+			t.Errorf("%+v: %+v, %v", test, c, err)
+		}
+	}
+}
+
+func TestSMTPFromEnv(t *testing.T) {
+	with := func(changes map[string]string) (app.Config, error) {
+		values := map[string]string{
+			"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_SMTP_SERVER": "smtp.example.com:465",
+			"SOAIG_SMTP_FROM": "soaig@example.com", "SOAIG_SMTP_USERNAME": "soaig", "SOAIG_SMTP_PASSWORD": "x",
+		}
+		maps.Copy(values, changes)
+		return app.ConfigFromEnv(environment(values))
+	}
+	c, err := with(nil)
+	want := &alerts.Server{Host: "smtp.example.com", Port: "465", From: "soaig@example.com", Username: "soaig", Password: "x", Implicit: true, Timeout: 30 * time.Second}
+	if err != nil || !c.Monitoring || !reflect.DeepEqual(c.SMTP, want) {
+		t.Errorf("%+v, %v", c.SMTP, err)
+	}
+	if c, err = with(map[string]string{"SOAIG_SMTP_TLS": "off", "SOAIG_SMTP_USERNAME": "", "SOAIG_SMTP_PASSWORD": ""}); err != nil || !c.SMTP.Plain {
+		t.Errorf("%+v, %v", c.SMTP, err)
+	}
+	for _, changes := range []map[string]string{
+		{"SOAIG_SMTP_TLS": "yes"}, {"SOAIG_SMTP_TLS": "off"}, {"SOAIG_SMTP_FROM": ""}, {"SOAIG_SMTP_PASSWORD": ""}, {"SOAIG_SMTP_SERVER": ":25"},
+	} {
+		if _, err := with(changes); err == nil {
+			t.Errorf("%v is accepted", changes)
+		}
 	}
 }
 
@@ -103,7 +147,8 @@ func TestRun(t *testing.T) {
 		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(dir, "control-plane"),
 		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", PortalDir: portalDir,
 		// The tests are a development version, that asks nothing.
-		UpdateCheck: true,
+		UpdateCheck: true, Monitoring: true, MCP: true,
+		SMTP: &alerts.Server{Host: "127.0.0.1", Port: "1", From: "soaig@example.com"},
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -140,6 +185,18 @@ func TestRun(t *testing.T) {
 	_ = response.Body.Close()
 	if string(page) != "the portal" {
 		t.Errorf("got %s %s", response.Status, page)
+	}
+
+	request, _ = http.NewRequestWithContext(ctx, http.MethodGet, "http://"+admin.String()+"/v1/problems", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if !strings.Contains(string(problems), `"monitoring":true`) {
+		t.Errorf("got %s %s", response.Status, problems)
 	}
 
 	tlsConfig, err := pki.ClientTLS(filepath.Join(dir, "node"))

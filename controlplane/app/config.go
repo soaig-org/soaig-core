@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 )
 
@@ -37,6 +38,10 @@ type Config struct {
 	Addresses adminapi.Addresses
 	// UpdateCheck asks GitHub whether a newer release exists.
 	UpdateCheck bool
+	// Monitoring looks for problems. MCP opens them to agents, and needs it.
+	Monitoring, MCP bool
+	// SMTP sends the problems by email. It is nil without a server, and needs Monitoring.
+	SMTP *alerts.Server
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -60,14 +65,17 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	withPortal, err := onOrOff("SOAIG_PORTAL", or)
+	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
 	if err != nil {
 		return c, err
 	}
 	if withPortal {
 		c.PortalDir = portalDir
 	}
-	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", or); err != nil {
+	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
+		return c, err
+	}
+	if err = c.readMonitoring(getenv, or); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -89,9 +97,26 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	return c, err
 }
 
-// onOrOff reads a switch that is on by default.
-func onOrOff(name string, or func(name, fallback string) string) (bool, error) {
-	value := or(name, "on")
+// readMonitoring reads what finds the problems, and what tells them. Agents and emails need
+// problems to tell: they turn the monitoring on.
+func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallback string) string) error {
+	monitored, err := onOrOff("SOAIG_MONITORING", "off", or)
+	if err != nil {
+		return err
+	}
+	if c.MCP, err = onOrOff("SOAIG_MCP", "off", or); err != nil {
+		return err
+	}
+	if c.SMTP, err = smtpFromEnv(getenv, or); err != nil {
+		return err
+	}
+	c.Monitoring = monitored || c.MCP || c.SMTP != nil
+	return nil
+}
+
+// onOrOff reads a switch.
+func onOrOff(name, fallback string, or func(name, fallback string) string) (bool, error) {
+	value := or(name, fallback)
 	if value != "on" && value != "off" {
 		return false, fmt.Errorf("%s must be on or off, not %q", name, value)
 	}

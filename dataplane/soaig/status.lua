@@ -4,6 +4,7 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
+local costs = require "soaig.costs"
 local findings = require "soaig.findings"
 local health = require "soaig.health"
 local metrics = require "soaig.metrics"
@@ -11,12 +12,13 @@ local plugins = require "soaig.plugins"
 local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
+local traffic = require "soaig.traffic"
 
 local _M = {}
 
--- A request on its way to a service takes a second connection: with half of them
--- open by clients, none may be left.
-local MANY_CONNECTIONS = 0.5
+-- A request on its way to a service takes a second connection: when clients open half
+-- of them, none is left. The warning must come before.
+local MANY_CONNECTIONS = 0.4
 
 local started_at, worker_connections
 
@@ -108,7 +110,18 @@ function _M.report()
   status.activity.budgets = budgets.report(snapshot)
   status.activity.missing_secrets = secrets.missing(snapshot)
   status.activity.bans = bans.report(snapshot)
+  status.activity.countries = traffic.report()
   return reply(200, status)
+end
+
+--- The calls that have a price, for the agent. `version` is what it already sent.
+function _M.costs()
+  local report, version = costs.report(ngx.var.arg_version)
+  if not report then
+    return ngx.exit(204)
+  end
+  ngx.header["X-Version"] = version
+  ngx.print(report)
 end
 
 --- One gauge for each figure of the workers.

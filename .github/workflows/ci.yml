@@ -43,7 +43,7 @@ jobs:
           version: v2.16.0
           args: --build-tags=integration
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh
+        run: shellcheck -x start.sh deploy/*.sh deploy/demo/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh
       - name: go.mod is tidy
         run: go mod tidy -diff
 
@@ -94,6 +94,18 @@ jobs:
           persist-credentials: false
       - name: Linter, tests, comparison with Coraza and coverage
         run: ./start.sh test waf
+
+  mapper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linter, tests and coverage
+        run: ./start.sh test mapper
 
   stack:
     runs-on: ubuntu-24.04
@@ -173,6 +185,10 @@ jobs:
           docker pull --quiet "$SOAIG_CONTROL_PLANE_IMAGE"
       - name: Integration tests on the production images
         run: ./start.sh test images
+      - name: Public demonstration, made of the production images
+        run: ./start.sh test demo
+        env:
+          BUILDX_BUILDER: default # the only one that sees the images loaded above
       - name: Known vulnerabilities, gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

@@ -115,10 +115,10 @@ func TestInstancesStartTogether(t *testing.T) {
 
 func TestWorkspaces(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "team", nil); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "team", store.Limits{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateWorkspace(ctx, "team", nil); !errors.Is(err, store.ErrConflict) {
+	if _, err := s.CreateWorkspace(ctx, "team", store.Limits{}); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
 	list, err := s.Workspaces(ctx)
@@ -337,7 +337,7 @@ func TestDataPlanes(t *testing.T) {
 func TestReports(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
-		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}]}}`)},
+		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}],"countries":[{"country":"FR"}]}}`)},
 		{Name: "b", Status: json.RawMessage(`{"activity":{"services":[]}}`)},
 		{Name: "older-version", Status: json.RawMessage(`{"workers":4}`)},
 	} {
@@ -359,6 +359,10 @@ func TestReports(t *testing.T) {
 	}
 	got, err = s.Bans(ctx)
 	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"bans": 2}]` {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got, err = s.Countries(ctx)
+	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"country": "FR"}]` {
 		t.Errorf("%+v, %v", got, err)
 	}
 	nodes, err := s.DataPlanes(ctx)
@@ -393,44 +397,58 @@ func TestLostDatabase(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	calls := map[string]func() error{
-		"Ping":            func() error { return s.Ping(ctx) },
-		"Workspaces":      func() error { _, err := s.Workspaces(ctx); return err },
-		"Workspace":       func() error { _, err := s.Workspace(ctx, "default"); return err },
-		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "x", nil); return err },
-		"LimitWorkspace":  func() error { _, err := s.LimitWorkspace(ctx, "x", nil); return err },
-		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "x") },
-		"List":            func() error { _, err := s.List(ctx, "default", config.KindKey, "", 1); return err },
-		"Get":             func() error { _, err := s.Get(ctx, "default", config.KindKey, "x"); return err },
-		"Create":          func() error { _, err := s.Create(ctx, service(t, "s", "x")); return err },
-		"LatestSnapshot":  func() error { _, err := s.LatestSnapshot(ctx); return err },
-		"Listen":          func() error { return s.Listen(ctx, func() {}) },
-		"SaveDataPlane":   func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
-		"Activities":      func() error { _, err := s.Activities(ctx); return err },
-		"Findings":        func() error { _, err := s.Findings(ctx); return err },
-		"TokenBudgets":    func() error { _, err := s.TokenBudgets(ctx); return err },
-		"Bans":            func() error { _, err := s.Bans(ctx); return err },
-		"LiftedBans":      func() error { _, err := s.LiftedBans(ctx); return err },
-		"LiftBan":         func() error { return s.LiftBan(ctx, "default", "192.0.2.1") },
-		"DataPlanes":      func() error { _, err := s.DataPlanes(ctx); return err },
-		"Users":           func() error { _, err := s.Users(ctx, "", 1); return err },
-		"User":            func() error { _, err := s.User(ctx, "x"); return err },
-		"PasswordHash":    func() error { _, err := s.PasswordHash(ctx, "x"); return err },
-		"CreateUser":      func() error { _, err := s.CreateUser(ctx, "x", store.Rights{}, ""); return err },
-		"UpdateUser":      func() error { _, err := s.UpdateUser(ctx, "x", store.Rights{}, ""); return err },
-		"ChangePassword":  func() error { return s.ChangePassword(ctx, "x", "", "") },
-		"DeleteUser":      func() error { return s.DeleteUser(ctx, "x") },
-		"Authenticate":    func() error { _, err := s.Authenticate(ctx, "x"); return err },
-		"OpenSession":     func() error { return s.OpenSession(ctx, "x", "h", time.Now()) },
-		"CloseSession":    func() error { return s.CloseSession(ctx, "h") },
-		"Tokens":          func() error { _, err := s.Tokens(ctx, "x"); return err },
-		"CreateToken":     func() error { _, err := s.CreateToken(ctx, "x", "t", "h", time.Now()); return err },
-		"DeleteToken":     func() error { return s.DeleteToken(ctx, "x", "t") },
-		"Clusters":        func() error { _, err := s.Clusters(ctx); return err },
-		"Cluster":         func() error { _, err := s.Cluster(ctx, "x"); return err },
-		"RegisterCluster": func() error { return s.RegisterCluster(ctx, "x") },
-		"PutCluster":      func() error { _, err := s.PutCluster(ctx, "x", config.SnapshotCluster{}); return err },
-		"DeleteCluster":   func() error { return s.DeleteCluster(ctx, "x") },
-		"Audit":           func() error { _, err := s.Audit(ctx, store.AuditFilter{Limit: 1}); return err },
+		"Ping":             func() error { return s.Ping(ctx) },
+		"Workspaces":       func() error { _, err := s.Workspaces(ctx); return err },
+		"Workspace":        func() error { _, err := s.Workspace(ctx, "default"); return err },
+		"CreateWorkspace":  func() error { _, err := s.CreateWorkspace(ctx, "x", store.Limits{}); return err },
+		"LimitWorkspace":   func() error { _, err := s.LimitWorkspace(ctx, "x", func(*store.Limits) {}); return err },
+		"DeleteWorkspace":  func() error { return s.DeleteWorkspace(ctx, "x") },
+		"List":             func() error { _, err := s.List(ctx, "default", config.KindKey, "", 1); return err },
+		"Get":              func() error { _, err := s.Get(ctx, "default", config.KindKey, "x"); return err },
+		"Create":           func() error { _, err := s.Create(ctx, service(t, "s", "x")); return err },
+		"LatestSnapshot":   func() error { _, err := s.LatestSnapshot(ctx); return err },
+		"Listen":           func() error { return s.Listen(ctx, func() {}) },
+		"SaveDataPlane":    func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
+		"Activities":       func() error { _, err := s.Activities(ctx); return err },
+		"Findings":         func() error { _, err := s.Findings(ctx); return err },
+		"Countries":        func() error { _, err := s.Countries(ctx); return err },
+		"TokenBudgets":     func() error { _, err := s.TokenBudgets(ctx); return err },
+		"Bans":             func() error { _, err := s.Bans(ctx); return err },
+		"LiftedBans":       func() error { _, err := s.LiftedBans(ctx); return err },
+		"LiftBan":          func() error { return s.LiftBan(ctx, "default", "192.0.2.1") },
+		"SaveCosts":        func() error { return s.SaveCosts(ctx, store.CostReport{}) },
+		"Costs":            func() error { _, err := s.Costs(ctx, "2026-12", ""); return err },
+		"CostMonths":       func() error { _, err := s.CostMonths(ctx); return err },
+		"ForgetCosts":      func() error { return s.ForgetCostReports(ctx) },
+		"DataPlanes":       func() error { _, err := s.DataPlanes(ctx); return err },
+		"Users":            func() error { _, err := s.Users(ctx, "", 1); return err },
+		"User":             func() error { _, err := s.User(ctx, "x"); return err },
+		"Credentials":      func() error { _, err := s.Credentials(ctx, "x"); return err },
+		"CreateUser":       func() error { _, err := s.CreateUser(ctx, "x", store.Profile{}, store.Rights{}, ""); return err },
+		"UpdateUser":       func() error { _, err := s.UpdateUser(ctx, "x", store.ProfileUpdate{}, store.Rights{}, ""); return err },
+		"ChangePassword":   func() error { return s.ChangePassword(ctx, "x", "", "") },
+		"DeleteUser":       func() error { return s.DeleteUser(ctx, "x") },
+		"Authenticate":     func() error { _, err := s.Authenticate(ctx, "x"); return err },
+		"OpenSession":      func() error { return s.OpenSession(ctx, "x", "h", time.Now()) },
+		"CloseSession":     func() error { return s.CloseSession(ctx, "h") },
+		"Tokens":           func() error { _, err := s.Tokens(ctx, "x"); return err },
+		"CreateToken":      func() error { _, err := s.CreateToken(ctx, "x", "h", store.Token{Name: "t"}); return err },
+		"DeleteToken":      func() error { return s.DeleteToken(ctx, "x", "t") },
+		"Clusters":         func() error { _, err := s.Clusters(ctx); return err },
+		"Cluster":          func() error { _, err := s.Cluster(ctx, "x"); return err },
+		"RegisterCluster":  func() error { return s.RegisterCluster(ctx, "x") },
+		"PutCluster":       func() error { _, err := s.PutCluster(ctx, "x", config.SnapshotCluster{}); return err },
+		"DeleteCluster":    func() error { return s.DeleteCluster(ctx, "x") },
+		"SaveProblems":     func() error { return s.SaveProblems(ctx, nil) },
+		"Problems":         func() error { _, err := s.Problems(ctx, true); return err },
+		"ProblemEvents":    func() error { _, err := s.ProblemEvents(ctx, true, 0, time.Now(), 1); return err },
+		"Alerts":           func() error { _, err := s.Alerts(ctx, "x"); return err },
+		"PutAlerts":        func() error { return s.PutAlerts(ctx, store.Alerts{}, nil) },
+		"WriteEmails":      func() error { return s.WriteEmails(ctx, nil) },
+		"TakeEmail":        func() error { _, err := s.TakeEmail(ctx); return err },
+		"DeleteEmail":      func() error { return s.DeleteEmail(ctx, 1) },
+		"LastProblemEvent": func() error { _, err := s.LastProblemEvent(ctx); return err },
+		"Audit":            func() error { _, err := s.Audit(ctx, store.AuditFilter{Limit: 1}); return err },
 	}
 	for name, call := range calls {
 		if err := call(); err == nil || errors.Is(err, store.ErrNotFound) {
@@ -538,7 +556,7 @@ func TestUpgradeFromTheFirstVersion(t *testing.T) {
 // The paths of a plugin must respect the hosts of the workspace, as a route does.
 func TestHostsOfPluginPaths(t *testing.T) {
 	s := open(t, testdb.New(t))
-	if _, err := s.LimitWorkspace(t.Context(), "default", []string{"shop.example.com"}); err != nil {
+	if _, err := s.LimitWorkspace(t.Context(), "default", limitHosts([]string{"shop.example.com"})); err != nil {
 		t.Fatal(err)
 	}
 	create := func(hosts string) error {

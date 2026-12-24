@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Soaig Admin API
-  version: 0.4.0
+  version: 0.5.0
   summary: The only way to change the configuration of Soaig.
   description: 'Every write is checked as a whole before it is saved: a configuration that a gateway could not run
     is refused with the list of its problems. Each accepted write publishes a new version, which gateways apply
@@ -86,6 +86,8 @@ paths:
                   $ref: '#/components/schemas/Name'
                 hosts:
                   $ref: '#/components/schemas/WorkspaceHosts'
+                plugins:
+                  $ref: '#/components/schemas/WorkspacePlugins'
       responses:
         '201':
           description: The new workspace.
@@ -128,9 +130,11 @@ paths:
       tags:
       - Workspaces
       operationId: putWorkspace
-      summary: Limit the hosts of a workspace
-      description: Only an administrator may do this. Refused when a route already breaks the new limit, in this
-        workspace or in another one, with the list of these routes. The routes without host follow at once.
+      summary: Limit the hosts and the plugins of a workspace
+      description: Only an administrator may do this. A limit that is missing from the document does not change.
+        Refused when a route already breaks the new hosts, in this workspace or in another one, or when the
+        workspace already uses a plugin that the new list leaves out, with the list of these objects. The routes
+        without host follow at once.
       requestBody:
         required: true
         content:
@@ -138,14 +142,19 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-              - hosts
+              anyOf:
+              - required:
+                - hosts
+              - required:
+                - plugins
               properties:
                 name:
                   type: string
                   description: Optional. It must be the one of the URL.
                 hosts:
                   $ref: '#/components/schemas/WorkspaceHosts'
+                plugins:
+                  $ref: '#/components/schemas/WorkspacePlugins'
       responses:
         '200':
           description: The workspace.
@@ -179,6 +188,56 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/alerts:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Operations
+      operationId: getWorkspaceAlerts
+      summary: Read who receives the problems of a workspace by email
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - Operations
+      operationId: putWorkspaceAlerts
+      summary: Choose who receives the problems of a workspace by email
+      description: The new addresses receive a first email, which says so. An empty list stops the emails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertsDocument'
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/config:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -1295,6 +1354,7 @@ paths:
                 required:
                 - since
                 - counts
+                - countries
                 - rules
                 - requests
                 properties:
@@ -1306,6 +1366,12 @@ paths:
                     description: Suspicious requests by route, hour and finding. The oldest hour comes first.
                     items:
                       $ref: '#/components/schemas/FindingCount'
+                  countries:
+                    type: array
+                    description: The same requests by route, country and finding, for the ones whose country the plugin `geoip`
+                      found. The largest counts come first.
+                    items:
+                      $ref: '#/components/schemas/FindingCountry'
                   rules:
                     type: array
                     description: The rules that matched them. The ones that matched the most requests come first.
@@ -1355,6 +1421,91 @@ paths:
                       $ref: '#/components/schemas/TokenBudget'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/problems:
+    get:
+      tags:
+      - Operations
+      operationId: listProblems
+      summary: List what is wrong
+      description: With `SOAIG_MONITORING=on`, the control plane applies fixed rules every 10 seconds to what the gateways
+        report. A problem opens when the next look confirms it, and closes after 3 minutes without it. The caller sees the
+        problems of the workspaces that they read, and of the gateways that serve them. What concerns the control plane
+        itself is for the administrators.
+      parameters:
+      - name: state
+        in: query
+        description: '`all` adds the problems that ended in the last 7 days.'
+        schema:
+          enum:
+          - open
+          - all
+          default: open
+      responses:
+        '200':
+          description: The open problems, the latest first, then those that ended. 1000 at most.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - monitoring
+                - items
+                properties:
+                  monitoring:
+                    type: boolean
+                    description: False when nothing looks for problems. The list is then empty.
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Problem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/alerts:
+    get:
+      tags:
+      - Operations
+      operationId: getAlerts
+      summary: Read who receives the problems of every workspace and of the control plane by email
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - Operations
+      operationId: putAlerts
+      summary: Choose who receives the problems of every workspace and of the control plane by email
+      description: The new addresses receive a first email, which says so. An empty list stops the emails.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertsDocument'
+      responses:
+        '200':
+          description: Who receives the problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/bans:
     get:
       tags:
@@ -1415,6 +1566,92 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/traffic/countries:
+    get:
+      tags:
+      - Operations
+      operationId: listCountries
+      summary: Tell from which countries the requests come
+      description: Joins what the plugin `geoip` of each gateway counted in the last hour, by steps of ten minutes, for the
+        workspaces that the caller may read. Requests on a route without this plugin are missing. The ones that it refused
+        are there. Each gateway reports every 10 seconds, 2000 pairs of a workspace and a country at most. One that
+        reported nothing for 30 seconds is left out, and one that restarts forgets its counts.
+      responses:
+        '200':
+          description: The countries, by workspace, then by cluster.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CountryTraffic'
+          '401':
+            $ref: '#/components/responses/Unauthorized'
+  /v1/costs:
+    get:
+      tags:
+      - Operations
+      operationId: listCosts
+      summary: Tell what the calls of a month cost
+      description: Adds the calls that the plugin `pricing` counted, for the workspaces that the caller may read. A call
+        counts when a service received it and did not fail with a 5xx status. Each gateway reports every 10 seconds.
+      parameters:
+      - name: month
+        in: query
+        description: Month in UTC, the current one by default.
+        schema:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      - name: format
+        in: query
+        description: With `csv`, the answer is a file for a spreadsheet.
+        schema:
+          type: string
+          enum:
+          - json
+          - csv
+          default: json
+      responses:
+        '200':
+          description: One line for each consumer, route and price, by workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - month
+                - months
+                - items
+                properties:
+                  month:
+                    type: string
+                  months:
+                    type: array
+                    description: Months that have costs, the latest first.
+                    items:
+                      type: string
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Cost'
+            text/csv:
+              schema:
+                type: string
+                description: The columns are month, workspace, service, route, consumer, price, currency, calls and cost.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /v1/snapshot:
     get:
       tags:
@@ -1526,6 +1763,70 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/filters/preview:
+    post:
+      tags:
+      - Operations
+      operationId: tryFilter
+      summary: Try a filter of jq
+      description: Checks a filter of the plugin `data-mapper`, and runs it on an example. Nothing is stored. A mistake
+        in the filter or in the example is a result like another, with the status 200.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - filter
+              properties:
+                filter:
+                  type: string
+                  description: A filter in the language of jq.
+                input:
+                  type: string
+                  description: Example of JSON document. Without it, the filter is only checked.
+      responses:
+        '200':
+          description: The result, or what is wrong. Neither when the filter is right and there is no example.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  output:
+                    type: string
+                    description: JSON document that the filter gives.
+                  error:
+                    type: object
+                    required:
+                    - source
+                    - message
+                    properties:
+                      source:
+                        type: string
+                        enum: [filter, input, result]
+                        description: What to correct. With `result`, the filter does not give one JSON document.
+                      message:
+                        type: string
+                      line:
+                        type: integer
+                        description: Place of a mistake in the filter. It starts at 1, as `column`.
+                      column:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          description: This control plane does not have the program that runs the filters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/session:
     post:
       tags:
@@ -1706,7 +2007,7 @@ paths:
       - Session
       operationId: createToken
       summary: Create a token for a script
-      description: It has the rights of its user.
+      description: It has the rights of its user, or only opens the monitoring with the scope `monitoring`.
       requestBody:
         required: true
         content:
@@ -1832,8 +2133,8 @@ paths:
       tags:
       - Users
       operationId: updateUser
-      summary: Change the rights or the password of a user
-      description: A user of the identity provider answers 409, `external`. Without `password`, the current one is kept. A new password closes the sessions of the user.
+      summary: Change the rights, the password or the profile of a user
+      description: A user of the identity provider answers 409, `external`. Without `password`, the current one is kept, and so are the names and the address. A new password closes the sessions of the user.
       requestBody:
         required: true
         content:
@@ -2076,7 +2377,8 @@ paths:
       summary: Expose the metrics of the control plane to Prometheus
       description: '`soaig_gateways_to_upgrade` counts, by cluster, the online gateways that run an older version of Soaig
         than the control plane. The label is empty for the gateways without cluster. A user sees the same clusters as in
-        `/v1/data-planes`.'
+        `/v1/data-planes`. `soaig_problems` counts the open problems of `/v1/problems`, by kind, severity, workspace and
+        cluster. It is missing when `SOAIG_MONITORING` is off.'
       responses:
         '200':
           description: The metrics, in the text format of Prometheus.
@@ -2086,6 +2388,57 @@ paths:
                 type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /mcp:
+    post:
+      tags:
+      - Operations
+      operationId: callAgentServer
+      summary: Watch Soaig from an AI agent
+      description: Speaks the Model Context Protocol, revisions 2026-07-28, 2025-11-25 and 2025-06-18, with
+        `SOAIG_MCP=on`. Its tools only read, with the rights of the token. The events `problem.opened` and
+        `problem.closed` follow the extension MCP Events, by polling. SOAIG_ADMIN_TOKEN is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: One JSON-RPC request.
+      responses:
+        '200':
+          description: The JSON-RPC answer.
+          content:
+            application/json:
+              schema:
+                type: object
+        '202':
+          description: A notification was received. There is no answer.
+        '400':
+          description: The message is not valid, as a JSON-RPC error.
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not a user, or is a web page.
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: The method does not exist, as a JSON-RPC error.
+          content:
+            application/json:
+              schema:
+                type: object
+        '413':
+          description: The message is too large, as a JSON-RPC error.
+          content:
+            application/json:
+              schema:
+                type: object
   /openapi.yaml:
     get:
       tags:
@@ -2131,7 +2484,8 @@ components:
     token:
       type: http
       scheme: bearer
-      description: The token of a session, a token of a user, or the value of SOAIG_ADMIN_TOKEN.
+      description: The token of a session, a token of a user, or the value of SOAIG_ADMIN_TOKEN. A token with the scope
+        `monitoring` only opens `GET /v1/problems`, `GET /metrics` and `/mcp`. Everything else answers 403.
   parameters:
     workspace:
       name: workspace
@@ -2231,7 +2585,8 @@ components:
           writeOnly: true
           description: The text whose hash was the challenge.
         name:
-          $ref: '#/components/schemas/Name'
+          type: string
+          description: The name of the user, or their email address.
         password:
           type: string
           writeOnly: true
@@ -2291,6 +2646,13 @@ components:
           type: boolean
           description: Managed by the identity provider. The user has no password and no tokens, and the rights of their groups.
         name:
+          type: string
+        first_name:
+          type: string
+          description: Absent when unknown, as the last name and the address.
+        last_name:
+          type: string
+        email:
           type: string
         administrator:
           type: boolean
@@ -2353,6 +2715,13 @@ components:
           description: Managed by the identity provider. The user has no password and no tokens, and the rights of their groups.
         name:
           type: string
+        first_name:
+          type: string
+          description: Absent when unknown, as the last name and the address.
+        last_name:
+          type: string
+        email:
+          type: string
         administrator:
           type: boolean
         roles:
@@ -2367,6 +2736,17 @@ components:
           type: string
           format: date-time
           description: Last sign in. Absent before the first one.
+    PersonName:
+      type: string
+      maxLength: 100
+      description: First or last name of a person, without control characters. Empty when unknown.
+    Email:
+      description: Kept in lower case. A user may sign in with it, so it belongs to one user only. Empty when unknown.
+      anyOf:
+      - type: string
+        format: email
+        maxLength: 254
+      - const: ''
     NewUser:
       type: object
       additionalProperties: false
@@ -2378,6 +2758,12 @@ components:
           $ref: '#/components/schemas/Name'
         password:
           $ref: '#/components/schemas/Password'
+        first_name:
+          $ref: '#/components/schemas/PersonName'
+        last_name:
+          $ref: '#/components/schemas/PersonName'
+        email:
+          $ref: '#/components/schemas/Email'
         administrator:
           type: boolean
           default: false
@@ -2392,6 +2778,12 @@ components:
       properties:
         password:
           $ref: '#/components/schemas/Password'
+        first_name:
+          $ref: '#/components/schemas/PersonName'
+        last_name:
+          $ref: '#/components/schemas/PersonName'
+        email:
+          $ref: '#/components/schemas/Email'
         administrator:
           type: boolean
         roles:
@@ -2412,6 +2804,10 @@ components:
         expires_at:
           type: string
           format: date-time
+        scope:
+          enum:
+          - monitoring
+          description: Missing for a token with all the rights of its user.
     TokenDocument:
       type: object
       additionalProperties: false
@@ -2425,6 +2821,10 @@ components:
           type: string
           format: date-time
           description: A year from now at most.
+        scope:
+          enum:
+          - monitoring
+          description: Missing for a token with all the rights of its user.
     CreatedToken:
       type: object
       additionalProperties: false
@@ -2442,6 +2842,10 @@ components:
         expires_at:
           type: string
           format: date-time
+        scope:
+          enum:
+          - monitoring
+          description: Missing for a token with all the rights of its user.
         token:
           type: string
     AuditEntry:
@@ -2484,11 +2888,12 @@ components:
           - cluster
           - group
           - ban
+          - alerts
         name:
           type: string
         before:
           type: object
-          description: The document before. Absent for a creation. A password is never shown.
+          description: The document before. Absent for a creation. The password, the names and the address of a user are never shown.
         after:
           type: object
           description: The document after. Absent for a deletion.
@@ -2781,6 +3186,8 @@ components:
           $ref: schemas/plugin.json#/properties/plugin
         enabled:
           $ref: schemas/plugin.json#/properties/enabled
+        priority:
+          $ref: schemas/plugin.json#/properties/priority
         service:
           $ref: schemas/plugin.json#/properties/service
         route:
@@ -2811,17 +3218,29 @@ components:
       uniqueItems: true
       items:
         $ref: schemas/route.json#/properties/hosts/items
+    WorkspacePlugins:
+      description: Names of the plugins that the workspace may configure, as `GET /v1/plugins` lists them. An empty
+        list allows no plugin. Null means no limit.
+      type:
+      - array
+      - 'null'
+      uniqueItems: true
+      items:
+        $ref: schemas/plugin.json#/properties/plugin
     Workspace:
       type: object
       required:
       - name
       - hosts
+      - plugins
       - created_at
       properties:
         name:
           $ref: '#/components/schemas/Name'
         hosts:
           $ref: '#/components/schemas/WorkspaceHosts'
+        plugins:
+          $ref: '#/components/schemas/WorkspacePlugins'
         created_at:
           $ref: '#/components/schemas/Time'
     Declaration:
@@ -2936,7 +3355,8 @@ components:
             type: string
         data_planes:
           type: integer
-          description: Number of gateways that reported in the last hour.
+          description: Number of gateways that reported in the last hour. When the whole cluster is silent, the last ones
+            still count for a day.
         created_at:
           $ref: '#/components/schemas/Time'
         updated_at:
@@ -2982,7 +3402,7 @@ components:
           properties:
             saturated:
               type: boolean
-              description: A worker is saturated, or clients hold half of `connections_limit` or more.
+              description: A worker is saturated, or clients hold 40% of `connections_limit` or more.
             connections_active:
               type: integer
               description: Connections opened by clients.
@@ -2997,6 +3417,91 @@ components:
         first_seen_at:
           $ref: '#/components/schemas/Time'
         last_seen_at:
+          $ref: '#/components/schemas/Time'
+    AlertsDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - addresses
+      properties:
+        addresses:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            format: email
+            maxLength: 254
+        min_severity:
+          enum:
+          - critical
+          - warning
+          - info
+          default: warning
+          description: Lowest severity that is worth an email.
+    Alerts:
+      type: object
+      additionalProperties: false
+      required:
+      - enabled
+      - addresses
+      - min_severity
+      properties:
+        enabled:
+          type: boolean
+          description: False when `SOAIG_SMTP_SERVER` is not set. No email leaves then.
+        addresses:
+          type: array
+          items:
+            type: string
+        min_severity:
+          enum:
+          - critical
+          - warning
+          - info
+    Problem:
+      type: object
+      required:
+      - id
+      - kind
+      - family
+      - severity
+      - message
+      - first_seen_at
+      - last_seen_at
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+          description: Such as `gateway_offline`. A newer version may add some.
+        family:
+          enum:
+          - stability
+          - attack
+          - security
+          - quota
+        severity:
+          enum:
+          - critical
+          - warning
+          - info
+        workspace:
+          type: string
+          description: Missing for a problem of a gateway or of the control plane.
+        cluster:
+          type: string
+          description: Cluster of the gateways that have the problem. Missing when they have none.
+        object:
+          type: string
+          description: Name of the gateway, service, route, consumer or user.
+        message:
+          type: string
+          description: What happens, in English.
+        first_seen_at:
+          $ref: '#/components/schemas/Time'
+        last_seen_at:
+          $ref: '#/components/schemas/Time'
+        closed_at:
           $ref: '#/components/schemas/Time'
     WorkerLoad:
       type: object
@@ -3146,12 +3651,17 @@ components:
           type: string
           description: An IPv4 address, or an IPv6 network of 64 bits.
           example: 198.51.100.7
+        country:
+          $ref: '#/components/schemas/Country'
         route:
           type: string
-          description: Route of the last attack. The ban covers every route of the workspace that has the same setting.
+          description: Route of the last refused request. The ban covers every route of the workspace that has the same setting.
         attacks:
           type: integer
-          description: Attacks that led to this ban.
+          description: Attacks that led to this ban. 0 when it is for requests over a limit.
+        refusals:
+          type: integer
+          description: Requests over a limit by address that led to this ban. Missing when it is for attacks.
         abuse_score:
           type: integer
           description: Score of the address on AbuseIPDB, from 0 to 100. Missing when it was not asked.
@@ -3162,11 +3672,66 @@ components:
           $ref: '#/components/schemas/Time'
         expires_at:
           $ref: '#/components/schemas/Time'
+    Country:
+      type: string
+      pattern: ^[A-Z]{2}$
+      description: ISO 3166 code of a country, which the plugin `geoip` found. XX stands for the addresses without a known
+        country.
+      example: FR
+    CountryTraffic:
+      type: object
+      required:
+      - workspace
+      - country
+      - requests
+      properties:
+        workspace:
+          type: string
+        cluster:
+          type: string
+          description: Cluster of the gateways that received the requests. Absent for the gateways without cluster.
+        country:
+          $ref: '#/components/schemas/Country'
+        requests:
+          type: integer
+          description: Requests in the last hour.
+    Cost:
+      type: object
+      required:
+      - workspace
+      - service
+      - route
+      - price
+      - currency
+      - calls
+      - cost
+      properties:
+        workspace:
+          type: string
+        service:
+          type: string
+        route:
+          type: string
+        consumer:
+          type: string
+          description: Missing for the calls without consumer.
+        price:
+          type: number
+          description: Price of one call. A price that changed during the month gives one line for each.
+        currency:
+          type: string
+          description: Code of the currency, such as EUR.
+        calls:
+          type: integer
+          format: int64
+        cost:
+          type: number
+          description: Calls multiplied by the price, not rounded.
     FindingName:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.
         `incomplete`: the body is too large to be inspected. `failed`: the engine did not answer. `banned`: the address is
-        refused after several attacks, whatever the request is.'
+        refused for a while, whatever the request is.'
       example: attack
     FindingCount:
       type: object
@@ -3192,6 +3757,30 @@ components:
           description: Whether the clients were refused.
         requests:
           type: integer
+    FindingCountry:
+      type: object
+      required:
+      - workspace
+      - route
+      - country
+      - finding
+      - refused
+      - requests
+      properties:
+        workspace:
+          type: string
+        route:
+          type: string
+        country:
+          $ref: '#/components/schemas/Country'
+        finding:
+          $ref: '#/components/schemas/FindingName'
+        refused:
+          type: boolean
+          description: Whether the clients were refused.
+        requests:
+          type: integer
+          description: Requests in the last 24 hours.
     FindingRule:
       type: object
       required:
@@ -3261,6 +3850,8 @@ components:
         client:
           type: string
           description: Address of the client.
+        country:
+          $ref: '#/components/schemas/Country'
         consumer:
           type: string
           description: Missing when the client was not authenticated.
@@ -3329,7 +3920,7 @@ components:
           type: string
         priority:
           type: integer
-          description: Plugins run from the highest to the lowest.
+          description: Plugins run from the highest to the lowest. A configured plugin may have another one.
         phases:
           type: array
           items:

@@ -92,6 +92,9 @@ func TestRevokedCertificates(t *testing.T) {
 	wantRefused(t, err, "revoked")
 	_, err = open(t, client)
 	wantRefused(t, err, "revoked")
+	if got := <-f.refused; got != "node-1" {
+		t.Errorf("%q is reported", got)
+	}
 	if _, err := open(t, other); status.Code(err) != codes.PermissionDenied { // it does not name its cluster
 		t.Errorf("another certificate: got %v", err)
 	}

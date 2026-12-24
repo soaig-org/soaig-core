@@ -13,18 +13,19 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `plugins/<name>/` | Official plugins: `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
 | `waf/` | `soaig-waf`, engine of the plugin `waf`, in Rust: zentinel-modsec and the OWASP rules. `reference/` compares it with Coraza |
+| `mapper/` | `soaig-mapper`, engine of the plugin `data-mapper`, in Rust: filters of jq, on jaq |
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
 | `tests/`, `bench/` | Integration, resilience and endurance tests, benchmark |
-| `docker/`, `deploy/` | Images, development stack |
+| `docker/`, `deploy/` | Images, development stack, public demonstration (`deploy/demo/`) |
 
 ## Commands
 
 ```bash
 ./start.sh                # run everything in Docker
 ./start.sh test           # every test
-./start.sh test lua       # or go, waf, stack
+./start.sh test lua       # or go, waf, mapper, stack
 go test ./...             # Go without Docker, database tests are skipped
 golangci-lint run --build-tags=integration
 ```

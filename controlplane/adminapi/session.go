@@ -3,6 +3,7 @@ package adminapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/password"
@@ -17,20 +18,33 @@ const (
 )
 
 // checkPassword compares a password with the one of a user, a limited number of
-// times.
-func (s *server) checkPassword(r *http.Request, name, given string) (bool, error) {
-	if !s.attempts.start(name, s.Now()) {
-		return false, &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many wrong passwords. Try again in a minute."}
+// times. It returns the name of the user, empty when the password is wrong.
+func (s *server) checkPassword(r *http.Request, login, given string) (string, error) {
+	// Attempts are counted by login, before the user is known: an address that
+	// shared the count of its user would tell whose it is.
+	login = signInKey(login)
+	if !s.attempts.start(login, s.Now()) {
+		s.Signals.WrongPassword()
+		return "", &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many wrong passwords. Try again in a minute."}
 	}
-	hash, err := s.Store.PasswordHash(r.Context(), name)
+	found, err := s.Store.Credentials(r.Context(), login)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return false, err
+		return "", err
 	}
-	if !password.Matches(r.Context(), hash, given) {
-		return false, nil
+	if !password.Matches(r.Context(), found.PasswordHash, given) {
+		s.Signals.WrongPassword()
+		return "", nil
 	}
-	s.attempts.succeed(name)
-	return true, nil
+	s.attempts.succeed(login)
+	return found.Name, nil
+}
+
+// signInKey gives every spelling of an address the same key. Names are exact.
+func signInKey(login string) string {
+	if strings.Contains(login, "@") {
+		return strings.ToLower(login)
+	}
+	return login
 }
 
 func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
@@ -48,15 +62,15 @@ func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
 	if credentials.Code != "" {
 		return s.redeemCode(w, r, credentials.Code, credentials.Verifier)
 	}
-	right, err := s.checkPassword(r, credentials.Name, credentials.Password)
+	name, err := s.checkPassword(r, credentials.Name, credentials.Password)
 	if err != nil {
 		return err
 	}
-	if !right {
+	if name == "" {
 		return &apiError{http.StatusUnauthorized, "unauthorized", "The name or the password is wrong."}
 	}
 	token, hash, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), credentials.Name, hash, expiresAt); err != nil {
+	if err := s.Store.OpenSession(r.Context(), name, hash, expiresAt); err != nil {
 		return err
 	}
 	replySession(w, token, expiresAt)
@@ -85,12 +99,18 @@ func (s *server) closeSession(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) getMe(w http.ResponseWriter, r *http.Request) error {
 	c := callerOf(r)
-	document := map[string]any{"name": c.Name, "administrator": c.Administrator, "roles": c.Roles, "external": c.External}
-	if c.Roles == nil {
-		document["roles"] = map[string]store.Role{}
+	document := struct {
+		Name string `json:"name"`
+		store.Profile
+		store.Rights
+		External  bool       `json:"external"`
+		ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External}
+	if document.Roles == nil {
+		document.Roles = map[string]store.Role{}
 	}
 	if c.isUser() {
-		document["expires_at"] = c.ExpiresAt
+		document.ExpiresAt = &c.ExpiresAt
 	}
 	reply(w, http.StatusOK, document)
 	return nil
@@ -108,14 +128,14 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c := callerOf(r)
-	right, err := s.checkPassword(r, c.Name, body.Current)
+	name, err := s.checkPassword(r, c.Name, body.Current)
 	if err != nil {
 		return err
 	}
-	if !right {
+	if name == "" {
 		return invalidField("current", "is not your password")
 	}
-	if err := s.Store.ChangePassword(r.Context(), c.Name, password.Hash(body.New), c.tokenHash); err != nil {
+	if err := s.Store.ChangePassword(r.Context(), name, password.Hash(body.New), c.tokenHash); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -135,6 +155,7 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Name      string    `json:"name"`
 		ExpiresAt time.Time `json:"expires_at"`
+		Scope     string    `json:"scope"`
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -145,8 +166,12 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if left := body.ExpiresAt.Sub(s.Now()); left <= 0 || left > maxTokenDuration {
 		return invalidField("expires_at", "must be in the future, a year from now at most")
 	}
+	if body.Scope != "" && body.Scope != store.ScopeMonitoring {
+		return invalidField("scope", `must be "monitoring", or missing for all your rights`)
+	}
 	value, hash := apikey.Generate()
-	token, err := s.Store.CreateToken(r.Context(), callerOf(r).Name, body.Name, hash, body.ExpiresAt)
+	token, err := s.Store.CreateToken(r.Context(), callerOf(r).Name, hash,
+		store.Token{Name: body.Name, ExpiresAt: body.ExpiresAt, Scope: body.Scope})
 	if err != nil {
 		return err
 	}

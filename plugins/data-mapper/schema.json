@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/data-mapper.json",
+  "title": "data-mapper",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "request": {
+      "description": "Change of the body that the service receives.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filter"
+      ],
+      "properties": {
+        "filter": {
+          "description": "Filter of jq that turns the body of the client into the one of the service.",
+          "type": "string",
+          "format": "jq",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      }
+    },
+    "response": {
+      "description": "Change of the body that the client receives, when the service succeeds (2xx). The client then waits for the whole answer: no streams and no WebSocket.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filter"
+      ],
+      "properties": {
+        "filter": {
+          "description": "Filter of jq that turns the answer of the service into the one of the client.",
+          "type": "string",
+          "format": "jq",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      }
+    },
+    "max_body_size": {
+      "description": "Largest body to change, in bytes. A larger one is refused.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1048576,
+      "default": 1048576
+    },
+    "timeout": {
+      "description": "Longest time for one filter, in milliseconds.",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 1000,
+      "default": 1000
+    }
+  }
+}

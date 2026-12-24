@@ -34,13 +34,13 @@ until docker exec "$named" wget -qO /dev/null http://127.0.0.1:8100/health 2> /d
   fi
   sleep 0.5
 done
-if docker exec "$named" pgrep -x soaig-waf > /dev/null; then
-  echo "FAILED: the engine of the firewall runs without the plugin waf" >&2
+if docker exec "$named" pgrep 'soaig-(waf|mapper)' > /dev/null; then
+  echo "FAILED: an engine runs without its plugin" >&2
   docker rm --force "$named" > /dev/null
   exit 1
 fi
 docker rm --force "$named" > /dev/null
-echo "ok: the gateway starts with the name of a proxy, and without the engine of the firewall"
+echo "ok: the gateway starts with the name of a proxy, and without the engines of the plugins"
 
 # from <address>: calls the API as a client at this address, through the load balancer.
 from() {
@@ -63,7 +63,7 @@ locates() {
 
 {
   cat examples/orders.yaml
-  echo '  - { name: countries, plugin: geoip, route: orders, config: { deny: [US], header: X-Country-Code } }'
+  echo '  - { name: countries, plugin: geoip, route: orders, config: { deny: [US], header_name: X-Country-Code } }'
 } | soaigctl apply - > /dev/null
 # The network of Free, of Google, and a private one.
 locates 212.27.48.10 '"x-country-code":"FR"'

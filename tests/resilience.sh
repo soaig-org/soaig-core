@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Breaks parts of the running stack and checks that traffic goes on. Sourced by
 # "./start.sh test", which defines compose.
 

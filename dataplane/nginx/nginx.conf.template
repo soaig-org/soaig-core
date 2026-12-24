@@ -5,6 +5,7 @@ pid /tmp/soaig/nginx.pid;
 error_log /dev/stderr @SOAIG_LOG_LEVEL@;
 pcre_jit on;
 
+env SOAIG_CONTROL_PLANE;
 env SOAIG_SNAPSHOT;
 env SOAIG_PLUGINS;
 env SOAIG_CERTIFICATES_DIR;
@@ -30,15 +31,20 @@ http {
     lua_shared_dict soaig_budgets 2m;
     lua_shared_dict soaig_cache @SOAIG_CACHE_SIZE@;
     lua_shared_dict soaig_control 1m;
+    # Its size keeps a report under the 4 MiB that the control plane reads.
+    lua_shared_dict soaig_costs 4m;
     lua_shared_dict soaig_counters @SOAIG_COUNTERS_SIZE@;
     lua_shared_dict soaig_findings 2m;
     lua_shared_dict soaig_findings_details 6m;
     lua_shared_dict soaig_health 1m;
     lua_shared_dict soaig_metrics @SOAIG_METRICS_SIZE@;
+    lua_shared_dict soaig_traffic 1m;
     # Each health check is a timer.
     lua_max_running_timers 4096;
     lua_max_pending_timers 4096;
     lua_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    # Calls of the plugins. The default of OpenResty also accepts TLS 1.0 and 1.1.
+    lua_ssl_protocols TLSv1.2 TLSv1.3;
 
     client_body_temp_path /tmp/soaig/body;
     proxy_temp_path /tmp/soaig/proxy;
@@ -49,7 +55,7 @@ http {
     log_format soaig escape=json
         '{"time":"$time_iso8601","client":"$remote_addr","method":"$request_method","host":"$host",'
         '"path":"$uri","status":$status,"bytes":$bytes_sent,"duration":$request_time,'
-        '"grpc_status":"$upstream_trailer_grpc_status$sent_http_grpc_status","upstream":"$upstream_addr","upstream_duration":"$upstream_response_time",'
+        '"grpc_status":"$upstream_trailer_grpc_status$sent_http_grpc_status","upstream":"$upstream_addr$soaig_held_upstream","upstream_duration":"$upstream_response_time$soaig_held_duration",'
         '"consumer":"$soaig_consumer_name","request_id":"$request_id"}';
 
     sendfile on;
@@ -71,6 +77,7 @@ http {
 
     init_by_lua_block { require("soaig.runtime").init() }
     init_worker_by_lua_block { require("soaig.runtime").init_worker() }
+    exit_worker_by_lua_block { require("soaig.runtime").exit_worker() }
 
     # WebSocket is the only protocol that a client can change to. The router and the
     # plugins only see the request that opens the connection.
@@ -190,6 +197,8 @@ http {
             set $soaig_consumer_name "";
             set $soaig_consumer_groups "";
             set $soaig_hide_client "";
+            set $soaig_held_upstream "";
+            set $soaig_held_duration "";
 
             access_by_lua_block { require("soaig.runtime").access() }
             header_filter_by_lua_block { require("soaig.runtime").header_filter() }
@@ -223,6 +232,23 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
+            proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
+        }
+
+        # For a request whose answer is changed as a whole: see soaig/held.lua.
+        location @held {
+            rewrite_by_lua_block { require("soaig.runtime").resume_held() }
+            content_by_lua_block { require("soaig.runtime").hold() }
+            header_filter_by_lua_block { require("soaig.runtime").header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").body_filter() }
+            log_by_lua_block { require("soaig.runtime").log() }
+        }
+
+        # Calls the service for the location above, which nobody else can reach.
+        location = /.soaig/held {
+            internal;
+            header_filter_by_lua_block { require("soaig.runtime").held_header_filter() }
+            body_filter_by_lua_block { require("soaig.runtime").held_body_filter() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -272,6 +298,7 @@ http {
         access_log off;
         location = /reload { content_by_lua_block { require("soaig.status").reload() } }
         location = /status { content_by_lua_block { require("soaig.status").report() } }
+        location = /costs { content_by_lua_block { require("soaig.status").costs() } }
         # Lua cannot speak HTTP/2: soaig/health.lua asks nginx to call the target.
         location = /grpc.health.v1.Health/Check {
             grpc_set_header Host $http_host;

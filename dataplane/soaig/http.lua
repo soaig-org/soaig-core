@@ -90,14 +90,19 @@ function _M.request(url, options)
   return response, err
 end
 
---- Sends a document. Returns true, or nil and a message.
+--- Whether an answer means that the same document would be refused again.
+local function is_refusal(status)
+  return status < 500 and status ~= 408 and status ~= 429
+end
+
+--- Sends a document. Returns true, or nil, a message, and whether the server refused it.
 function _M.post(url, headers, body)
   local response, err = _M.request(url, { method = "POST", headers = headers, body = body })
   if not response then
     return nil, err
   end
   if response.status >= 300 then
-    return nil, "status " .. response.status
+    return nil, "status " .. response.status, is_refusal(response.status)
   end
   return true
 end

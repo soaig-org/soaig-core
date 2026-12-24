@@ -6,7 +6,7 @@ describe("queue", function()
 
   before_each(function()
     timers, sent, results, slept, now, exiting = {}, {}, {}, {}, 1000, false
-    request = helpers.request({ sleep = function(seconds) slept[#slept + 1] = seconds end, now = function() return now end })
+    request = helpers.request({ sleep = function(seconds) slept[#slept + 1], now = seconds, now + seconds end, now = function() return now end })
     request.worker = setmetatable({ exiting = function() return exiting end }, { __index = ngx.worker })
     request.timer.at = function(delay, callback, ...)
       timers[#timers + 1] = { delay = delay, callback = callback, arguments = { ... } }
@@ -27,7 +27,7 @@ describe("queue", function()
         if result == "crash" then
           error("boom")
         elseif result then
-          return nil, result
+          return nil, result, result == "refused"
         end
         return true
       end,
@@ -93,7 +93,7 @@ describe("queue", function()
     assert.same({ "a,b", "c,d", "e" }, sent)
   end)
 
-  it("tries again, then gives up", function()
+  it("tries again, then gives up on what the receiver refuses", function()
     local q = new()
     q:push("a")
     results = { "status 500", "crash" }
@@ -103,11 +103,52 @@ describe("queue", function()
     assert.same({}, request.logs)
 
     q:push("b")
-    results = { "x", "y", "status 503" }
+    results = { "refused", "refused", "refused" }
     run()
-    assert.matches("entries lost: status 503", request.logs[1].message)
+    assert.matches("entries lost: refused", request.logs[1].message)
     metrics.flush()
     assert.equal(1, ngx.shared.soaig_metrics:get('soaig_queue_dropped_total{plugin="test"}'))
+  end)
+
+  it("keeps the entries while the receiver is down, for a few minutes", function()
+    local q = new()
+    q:push("a")
+    for i = 1, 100 do
+      results[i] = "connection refused"
+    end
+    run()
+    assert.equal(101, #sent)
+    assert.same({}, request.logs)
+
+    for i = 1, 1000 do
+      results[i] = "connection refused"
+    end
+    q:push("b")
+    run()
+    assert.matches("entries lost: connection refused", request.logs[1].message)
+    -- What comes later is tried once, until the receiver is back.
+    local before = #sent
+    q:push("c")
+    run()
+    assert.equal(before + 1, #sent)
+    results = {}
+    q:push("d")
+    run()
+    results = { "connection refused" }
+    q:push("e")
+    run()
+    assert.equal("e", sent[#sent])
+    assert.equal(before + 4, #sent)
+  end)
+
+  it("does not hold a worker that stops while the receiver is down", function()
+    local q = new()
+    q:push("a")
+    results = { "connection refused", "connection refused" }
+    request.sleep = function() exiting = true end
+    run()
+    assert.same({ "a", "a" }, sent)
+    assert.matches("entries lost", request.logs[1].message)
   end)
 
   it("sends what is left when the worker stops", function()

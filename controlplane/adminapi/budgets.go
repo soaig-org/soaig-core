@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -94,9 +95,18 @@ func (t *tokenBudgets) sorted() []tokenBudget {
 }
 
 func (s *server) listTokenBudgets(w http.ResponseWriter, r *http.Request) error {
-	workspace, consumer := r.URL.Query().Get("workspace"), r.URL.Query().Get("consumer")
+	items, err := s.currentBudgets(r.Context(), r.URL.Query().Get("workspace"), r.URL.Query().Get("consumer"))
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+// currentBudgets joins what the consumers used. An empty name accepts everything.
+func (s *server) currentBudgets(ctx context.Context, workspace, consumer string) ([]tokenBudget, error) {
 	joined := tokenBudgets{uses: map[budgetKey]map[budgetSource]budgetUse{}}
-	err := s.joinReports(r, s.Store.TokenBudgets, func(latest store.Report, allowed func(string) bool) error {
+	err := s.joinReports(ctx, s.Store.TokenBudgets, func(latest store.Report, allowed func(string) bool) error {
 		var report []tokenBudget
 		if err := json.Unmarshal(latest.Content, &report); err != nil {
 			return err
@@ -107,9 +117,5 @@ func (s *server) listTokenBudgets(w http.ResponseWriter, r *http.Request) error 
 		})
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	reply(w, http.StatusOK, map[string]any{"items": joined.sorted()})
-	return nil
+	return joined.sorted(), err
 }

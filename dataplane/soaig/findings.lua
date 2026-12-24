@@ -22,7 +22,7 @@ local MAX_PATH = 200
 local MAX_ITEMS = 1000
 local MAX_BYTES = 256 * 1024
 
-local counts, rules, requests = {}, {}, {}
+local counts, countries, rules, requests = {}, {}, {}, {}
 
 --- Text without control characters. PostgreSQL refuses the NUL in a JSON document: a
 -- client could stop the reports of the gateway with one.
@@ -60,12 +60,17 @@ end
 --   plugin     identifier of the plugin in the configuration
 --   finding    name of the finding, such as "attack"
 --   refused    whether the client was refused
+--   country    country of the client, as two letters, when a plugin found it
 --   score      score of the request
 --   rules      what matched: id or name, message and fields
 --   request    request_id, method, path, client and consumer
 function _M.record(entry)
   local count = table.concat({ entry.route, entry.finding, tostring(entry.refused) }, "|")
   counts[count] = (counts[count] or 0) + 1
+  if entry.country then
+    local country = count .. "|" .. entry.country
+    countries[country] = (countries[country] or 0) + 1
+  end
   if not entry.rules then
     return
   end
@@ -79,7 +84,7 @@ function _M.record(entry)
   latest[latest.next % MAX_REQUESTS + 1] = {
     at = ngx.time(), plugin_id = entry.plugin, finding = entry.finding, refused = entry.refused, score = entry.score,
     rules = described, request_id = request.request_id, method = request.method, client = request.client,
-    consumer = request.consumer, path = printable(request.path:sub(1, MAX_PATH)),
+    country = entry.country, consumer = request.consumer, path = printable(request.path:sub(1, MAX_PATH)),
   }
   latest.next = latest.next + 1
 end
@@ -91,11 +96,15 @@ end
 function _M.flush()
   local dict, details = ngx.shared.soaig_findings, ngx.shared.soaig_findings_details
   local hour = current_hour()
-  local new_counts, new_rules, new_requests = counts, rules, requests
-  counts, rules, requests = {}, {}, {}
+  local new_counts, new_countries, new_rules, new_requests = counts, countries, rules, requests
+  counts, countries, rules, requests = {}, {}, {}, {}
   -- A full dictionary forgets its oldest values: nothing here is worth an error.
   for key, count in pairs(new_counts) do
     dict:incr("count|" .. hour .. "|" .. key, count, 0, KEEP)
+  end
+  -- With the details: an attack from the whole world must not push the counts out.
+  for key, count in pairs(new_countries) do
+    details:incr("country|" .. hour .. "|" .. key, count, 0, KEEP)
   end
   for key, rule in pairs(new_rules) do
     details:incr("rule|" .. hour .. "|" .. key, rule.requests, 0, KEEP)
@@ -139,13 +148,19 @@ function readers.count(found, dict, key, rest)
   end
 end
 
-function readers.rule(found, dict, key, rest)
-  local hour, id = rest:match("^(%d+)|(.+)$")
-  local count = dict:get(key)
-  if count and tonumber(hour) > found.oldest then
-    found.rules[id] = (found.rules[id] or 0) + count
+--- Adds the hours up in the field of `found` that has this name.
+local function sum_of(name)
+  return function(found, dict, key, rest)
+    local hour, id = rest:match("^(%d+)|(.+)$")
+    local count, sums = dict:get(key), found[name]
+    if count and tonumber(hour) > found.oldest then
+      sums[id] = (sums[id] or 0) + count
+    end
   end
 end
+
+readers.country = sum_of("countries")
+readers.rule = sum_of("rules")
 
 function readers.request(found, dict, key, rest)
   local route = found.routes[rest:match("^[^|]+")]
@@ -154,6 +169,26 @@ function readers.request(found, dict, key, rest)
     local at, text = value:match("^(%d+)|(.*)$")
     found.requests[#found.requests + 1] = { at = tonumber(at), text = text, route = route }
   end
+end
+
+local function by_requests(a, b)
+  return a.requests > b.requests
+end
+
+--- The countries with the most suspicious requests.
+local function describe_countries(found)
+  local described = {}
+  for id, count in pairs(found.countries) do
+    local route_id, finding, refused, country = id:match("^([^|]+)|([^|]+)|(%a+)|(%u%u)$")
+    local route = found.routes[route_id]
+    if route then
+      described[#described + 1] = {
+        workspace = route.workspace, route = route.name, country = country, finding = finding, refused = refused == "true",
+        requests = count,
+      }
+    end
+  end
+  return first(described, by_requests)
 end
 
 --- The rules that matched the most requests.
@@ -167,7 +202,7 @@ local function describe_counted_rules(found)
       described[#described + 1] = rule
     end
   end
-  return first(described, function(a, b) return a.requests > b.requests end)
+  return first(described, by_requests)
 end
 
 --- The latest requests.
@@ -196,7 +231,7 @@ local function read_all(found, dict)
 end
 
 function _M.report(snapshot)
-  local found = { routes = {}, oldest = current_hour() - HOURS, counts = {}, rules = {}, requests = {} }
+  local found = { routes = {}, oldest = current_hour() - HOURS, counts = {}, countries = {}, rules = {}, requests = {} }
   -- A route may have left the configuration since.
   for _, route in ipairs(snapshot and snapshot.routes or {}) do
     found.routes[route.id] = route
@@ -205,6 +240,7 @@ function _M.report(snapshot)
   read_all(found, ngx.shared.soaig_findings_details)
   return {
     counts = setmetatable(first(found.counts, function(a, b) return a.at > b.at end), cjson.array_mt),
+    countries = setmetatable(describe_countries(found), cjson.array_mt),
     rules = setmetatable(describe_counted_rules(found), cjson.array_mt),
     requests = setmetatable(describe_requests(found), cjson.array_mt),
   }

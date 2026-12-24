@@ -20,6 +20,8 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/alerts"
+	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -46,6 +48,8 @@ type dependencies struct {
 	revoked *pki.Revocations
 	pods    syncserver.PodVerifier
 	store   *store.Store
+	// signals is nil without monitoring.
+	signals *monitoring.Signals
 }
 
 // Run serves until ctx ends. ready, if any, receives the listening addresses.
@@ -60,10 +64,14 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	updates := releases.New(internal.Version, http.DefaultTransport, logger)
-	admin := newAdminServer(c, deps, updates, logger)
+	if c.Monitoring {
+		deps.signals = monitoring.NewSignals(time.Now)
+	}
+	options := adminOptions(c, deps, updates, logger)
+	admin := newAdminServer(options)
 	configSync := syncserver.New(syncserver.Options{
 		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts,
-		Revocations: deps.revoked, Logger: logger,
+		Revocations: deps.revoked, Refused: deps.signals.GatewayRefused, Logger: logger,
 	})
 	rpc := newSyncServer(deps.tls, configSync)
 
@@ -74,6 +82,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	if c.UpdateCheck {
 		go updates.Run(ctx)
 	}
+	watch(ctx, c, options, deps.store)
 	go func() { cancel(admin.Serve(adminListener)) }()
 	go func() { cancel(rpc.Serve(syncListener)) }()
 	logger.Info("control plane started", "admin", adminListener.Addr().String(), "sync", syncListener.Addr().String())
@@ -151,13 +160,30 @@ func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error)
 	return admin, sync, nil
 }
 
-func newAdminServer(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) *http.Server {
+// watch looks for problems, and tells them, until ctx ends.
+func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Store) {
+	if c.Monitoring {
+		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: s, Logger: options.Logger}
+		go monitor.Run(ctx)
+	}
+	if c.SMTP != nil {
+		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: options.Logger}
+		go sender.Run(ctx)
+	}
+}
+
+func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
+	return adminapi.Options{
+		Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
+		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
+		Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
+		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
+	}
+}
+
+func newAdminServer(options adminapi.Options) *http.Server {
 	return &http.Server{
-		Handler: adminapi.New(adminapi.Options{
-			Store: deps.store, Version: internal.Version, Catalog: deps.catalog, Token: c.AdminToken,
-			OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
-			Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer, Logger: logger,
-		}),
+		Handler:           adminapi.New(options),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,

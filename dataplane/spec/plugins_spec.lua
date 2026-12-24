@@ -53,6 +53,9 @@ describe("plugins.compile", function()
         if config.bad == "message" then
           return nil, "is bad"
         end
+        if config.bad == "crash" then
+          error("no such option", 0)
+        end
         return not config.bad and { ready = config.value } or nil
       end,
     }))
@@ -69,6 +72,15 @@ describe("plugins.compile", function()
     assert.same({ ready = 5, _id = "2" }, plan.access[1].config)
     assert.equal("t-one", plan.log[1].name)
     assert.is_nil(plan.body_filter)
+  end)
+
+  it("lets a binding change the order, in every phase", function()
+    local plan = plugins.compile({
+      { plugin = "t-one", priority = 3, default = { config = {} } },
+      { plugin = "t-two", default = { config = {} } },
+    })
+    assert.equal("t-one", plan.access[1].name)
+    assert.equal("t-two", plan.access[2].name)
   end)
 
   it("orders equal priorities by name", function()
@@ -107,6 +119,7 @@ describe("plugins.compile", function()
       { { plugin = "t-none" }, "plugin 't-none' is not allowed on this node" },
       { { plugin = "t-two", default = { config = { bad = "message" } } }, "plugin 't-two': is bad" },
       { { plugin = "t-two", default = { config = { bad = true } } }, "plugin 't-two': invalid configuration" },
+      { { plugin = "t-two", default = { config = { bad = "crash" } } }, "plugin 't-two': no such option" },
       { { plugin = "t-two", consumers = { c = { config = { bad = true } } } }, "plugin 't-two': invalid configuration" },
     }
     for _, case in ipairs(cases) do

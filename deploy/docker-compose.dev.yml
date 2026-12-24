@@ -138,6 +138,11 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  test-mapper:
+    profiles: [test]
+    build: { context: .., dockerfile: docker/mapper-test.Dockerfile }
+    image: soaig-test-mapper:dev
+
   test-waf:
     profiles: [test]
     build: { context: .., dockerfile: docker/waf-test.Dockerfile }

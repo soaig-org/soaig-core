@@ -19,7 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ConfigSync_Connect_FullMethodName = "/soaig.sync.v1.ConfigSync/Connect"
+	ConfigSync_Connect_FullMethodName     = "/soaig.sync.v1.ConfigSync/Connect"
+	ConfigSync_ReportCosts_FullMethodName = "/soaig.sync.v1.ConfigSync/ReportCosts"
 )
 
 // ConfigSyncClient is the client API for ConfigSync service.
@@ -31,6 +32,9 @@ const (
 // client certificate, never a field of a message.
 type ConfigSyncClient interface {
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AgentMessage, ControlMessage], error)
+	// Apart from the stream, because the gateway must know that its counts are saved
+	// before it forgets them.
+	ReportCosts(ctx context.Context, in *Costs, opts ...grpc.CallOption) (*CostsSaved, error)
 }
 
 type configSyncClient struct {
@@ -54,6 +58,16 @@ func (c *configSyncClient) Connect(ctx context.Context, opts ...grpc.CallOption)
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ConfigSync_ConnectClient = grpc.BidiStreamingClient[AgentMessage, ControlMessage]
 
+func (c *configSyncClient) ReportCosts(ctx context.Context, in *Costs, opts ...grpc.CallOption) (*CostsSaved, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CostsSaved)
+	err := c.cc.Invoke(ctx, ConfigSync_ReportCosts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConfigSyncServer is the server API for ConfigSync service.
 // All implementations must embed UnimplementedConfigSyncServer
 // for forward compatibility.
@@ -63,6 +77,9 @@ type ConfigSync_ConnectClient = grpc.BidiStreamingClient[AgentMessage, ControlMe
 // client certificate, never a field of a message.
 type ConfigSyncServer interface {
 	Connect(grpc.BidiStreamingServer[AgentMessage, ControlMessage]) error
+	// Apart from the stream, because the gateway must know that its counts are saved
+	// before it forgets them.
+	ReportCosts(context.Context, *Costs) (*CostsSaved, error)
 	mustEmbedUnimplementedConfigSyncServer()
 }
 
@@ -75,6 +92,9 @@ type UnimplementedConfigSyncServer struct{}
 
 func (UnimplementedConfigSyncServer) Connect(grpc.BidiStreamingServer[AgentMessage, ControlMessage]) error {
 	return status.Error(codes.Unimplemented, "method Connect not implemented")
+}
+func (UnimplementedConfigSyncServer) ReportCosts(context.Context, *Costs) (*CostsSaved, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportCosts not implemented")
 }
 func (UnimplementedConfigSyncServer) mustEmbedUnimplementedConfigSyncServer() {}
 func (UnimplementedConfigSyncServer) testEmbeddedByValue()                    {}
@@ -104,13 +124,36 @@ func _ConfigSync_Connect_Handler(srv interface{}, stream grpc.ServerStream) erro
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ConfigSync_ConnectServer = grpc.BidiStreamingServer[AgentMessage, ControlMessage]
 
+func _ConfigSync_ReportCosts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Costs)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigSyncServer).ReportCosts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigSync_ReportCosts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigSyncServer).ReportCosts(ctx, req.(*Costs))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ConfigSync_ServiceDesc is the grpc.ServiceDesc for ConfigSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var ConfigSync_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "soaig.sync.v1.ConfigSync",
 	HandlerType: (*ConfigSyncServer)(nil),
-	Methods:     []grpc.MethodDesc{},
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ReportCosts",
+			Handler:    _ConfigSync_ReportCosts_Handler,
+		},
+	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Connect",

@@ -18,7 +18,7 @@ const kindCluster config.Kind = "cluster"
 type Cluster struct {
 	Name string `json:"name"`
 	config.SnapshotCluster
-	// DataPlanes is how many gateways reported in the last hour.
+	// DataPlanes is how many gateways are known: see ForgetEphemeral.
 	DataPlanes int       `json:"data_planes"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
@@ -104,14 +104,23 @@ func (s *Store) PutCluster(ctx context.Context, name string, document config.Sna
 	return saved, err
 }
 
-// DeleteCluster removes a cluster that has no gateway any more.
+// ephemeralSilence is how long an ephemeral gateway says nothing before it no longer
+// keeps its cluster from being deleted.
+const ephemeralSilence = time.Hour
+
+// DeleteCluster removes a cluster that has no gateway any more. The last ephemeral ones
+// stay known for a day after they stopped: see ForgetEphemeral.
 func (s *Store) DeleteCluster(ctx context.Context, name string) error {
 	return s.changeClusters(ctx, func(tx pgx.Tx, clusters []Cluster) error {
 		i := slices.IndexFunc(clusters, func(c Cluster) bool { return c.Name == name })
 		if i < 0 {
 			return ErrNotFound
 		}
-		if clusters[i].DataPlanes > 0 {
+		forgotten, err := tx.Exec(ctx, "DELETE FROM data_planes WHERE cluster = $1 AND ephemeral AND last_seen_at < now() - $2::interval", name, ephemeralSilence)
+		if err != nil {
+			return err
+		}
+		if int(forgotten.RowsAffected()) < clusters[i].DataPlanes {
 			return ErrInUse
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM clusters WHERE name = $1", name); err != nil {

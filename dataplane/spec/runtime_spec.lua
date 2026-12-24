@@ -47,9 +47,9 @@ describe("runtime", function()
   end
 
   it("lists the allowed plugins", function()
-    assert.equal(25, #runtime.allowed_plugins(nil))
+    assert.equal(28, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
-    assert.equal(26, #runtime.allowed_plugins("bundled,mine,acl"))
+    assert.equal(29, #runtime.allowed_plugins("bundled,mine,acl"))
   end)
 
   it("starts", function()
@@ -59,6 +59,20 @@ describe("runtime", function()
     runtime.init()
     runtime.init_worker()
     assert.equal("acl", require("soaig.plugins").get("acl").name)
+  end)
+
+  it("counts the last costs, and leaves them to the agent if there is one", function()
+    local costs = require "soaig.costs"
+    local folder, real_exit = nil, costs.exit_worker
+    costs.exit_worker = function(value) folder = value end
+    runtime.exit_worker()
+    assert.is_nil(folder)
+    local getenv = os.getenv
+    rawset(os, "getenv", function(name) return ({ SOAIG_CONTROL_PLANE = "a:1", SOAIG_SNAPSHOT = "/data/snapshot.json" })[name] end)
+    runtime.exit_worker()
+    rawset(os, "getenv", getenv)
+    costs.exit_worker = real_exit
+    assert.equal("/data", folder)
   end)
 
   it("proxies to the service", function()
@@ -387,6 +401,61 @@ describe("runtime", function()
     balancer.prepare = function() return nil, "no target" end
     call("/orders")
     assert.equal(503, log(503).last_error_status)
+  end)
+
+  describe("an answer that a plugin changes", function()
+    local answer, change
+
+    before_each(function()
+      answer = { status = 404, header = { ["X-A"] = "1" }, body = "service", truncated = false }
+      change = function(received) received.body = received.body .. " changed" end
+      snapshot.route.plan.access = { step("p", function() require("soaig").response.hold(function(received) change(received) end, 100) end) }
+    end)
+
+    --- Calls the service as nginx does, which gives `header_time` to the inner request.
+    local function hold(header_time, method)
+      local request = call("/orders", { method = method, var = { host = "api.com", http_host = "api.com", request_id = "id" } })
+      assert.equal("@held", request.moved_to)
+      request.ctx.soaig = nil
+      runtime.resume_held()
+      request.location = { capture = function()
+        request.var.upstream_header_time = header_time
+        runtime.held_header_filter()
+        request.arg = { answer.body, true }
+        runtime.held_body_filter()
+        request.var.upstream_header_time = nil
+        return answer
+      end }
+      request.exited = nil
+      runtime.hold()
+      return request
+    end
+
+    it("is sent once changed, even when it is an error of the service", function()
+      local request = hold("0.010")
+      assert.equal("service changed", request.body())
+      assert.equal(404, request.status)
+      assert.equal("1", request.header["X-A"])
+      runtime.header_filter()
+      assert.is_nil(request.ctx.soaig_error)
+    end)
+
+    it("leaves alone a client that asks for the inner location", function()
+      helpers.context({}).ctx.soaig = nil
+      assert.has_no.errors(runtime.held_header_filter)
+      assert.has_no.errors(runtime.held_body_filter)
+    end)
+
+    it("becomes an error when it cannot be used", function()
+      answer.status = 504
+      local request = hold("-")
+      assert.same({ 504, "upstream_timeout" }, { request.exited, code(request) })
+      answer.status = 200
+      assert.equal(502, hold("-").exited)
+      answer.truncated = true
+      assert.equal("response_interrupted", code(hold("0.010")))
+      assert.equal("method_not_supported", code(hold("0.010", "PURGE")))
+    end)
   end)
 
   describe("gRPC", function()

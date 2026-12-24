@@ -360,6 +360,24 @@ describe("soaig SDK", function()
       { found.request_id, found.method, found.path, found.client, found.consumer })
   end)
 
+  it("tells the country of a suspicious client when a plugin found it", function()
+    local countries = {}
+    for i, country in ipairs({ "FR", false, "a country" }) do
+      local request = helpers.context({ lifted_bans = {} })
+      if country then
+        soaig.request.annotate("country", country)
+      end
+      soaig.findings.record({ _id = "p1" }, { finding = "attack", rules = {} })
+      findings.flush()
+      countries[i] = {
+        findings.report({ routes = { request.ctx.soaig.route } }).requests[1].country or "none",
+        soaig.bans.find(soaig.addresses.parse("192.0.2.1")).country or "none",
+      }
+      helpers.reset()
+    end
+    assert.same({ { "FR", "FR" }, { "none", "none" }, { "none", "none" } }, countries)
+  end)
+
   it("describes the budget of a consumer to the Admin API", function()
     local conf = { _id = "p1", budgets = { { window = "day", tokens = 100 } } }
     local consumer = { id = "c1", name = "ann", workspace = "default" }

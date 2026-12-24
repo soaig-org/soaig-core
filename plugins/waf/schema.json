@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "properties": {
     "mode": {
-      "description": "\"detect\" writes the attacks in the logs and lets them pass. \"block\" refuses them. Start with the first, to find the requests that look like attacks and are not.",
+      "description": "`detect` writes the attacks in the logs and lets them pass. `block` refuses them. Start with the first, to find the requests that look like attacks and are not.",
       "enum": ["detect", "block"],
       "default": "detect"
     },
@@ -96,12 +96,12 @@
       "default": 131072
     },
     "on_large_body": {
-      "description": "In the mode \"block\", what happens to a body over max_body_size or with more than 1000 values. \"pass\" only inspects the rest of the request: an attack can hide there.",
+      "description": "In the mode `block`, what happens to a body over max_body_size or with more than 1000 values. `pass` only inspects the rest of the request: an attack can hide there.",
       "enum": ["refuse", "pass"],
       "default": "refuse"
     },
     "on_failure": {
-      "description": "In the mode \"block\", what happens to a request when the engine does not answer in time. \"pass\" lets it reach the service without inspection.",
+      "description": "In the mode `block`, what happens to a request when the engine does not answer in time. `pass` lets it reach the service without inspection.",
       "enum": ["refuse", "pass"],
       "default": "refuse"
     },

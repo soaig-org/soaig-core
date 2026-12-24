@@ -72,7 +72,7 @@ function _M.log(conf)
   local base = metrics.labels(labels)
   metrics.inc("soaig_http_requests_total", base .. ',status="' .. soaig.response.status() .. '"')
   metrics.observe("soaig_http_request_duration_seconds", base, tonumber(ngx.var.request_time) or 0)
-  local upstream = total_time(ngx.var.upstream_response_time)
+  local upstream = total_time(ngx.var.upstream_response_time or ngx.var.soaig_held_duration)
   if upstream then
     metrics.observe("soaig_http_upstream_duration_seconds", base, upstream)
   end

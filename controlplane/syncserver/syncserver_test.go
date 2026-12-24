@@ -40,6 +40,9 @@ type fakeStore struct {
 	registered []string
 	refused    error // answer of RegisterCluster
 	saved      chan store.DataPlane
+	costs      []store.CostReport
+	// lostCosts is the answer of SaveCosts.
+	lostCosts error
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -76,6 +79,17 @@ func (f *fakeStore) ForgetEphemeral(_ context.Context, silence time.Duration) er
 	if silence >= time.Hour {
 		f.forgets++
 	}
+	return errors.New("the disk is full") // logged, never fatal
+}
+
+func (f *fakeStore) SaveCosts(_ context.Context, r store.CostReport) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.costs = append(f.costs, r)
+	return f.lostCosts
+}
+
+func (f *fakeStore) ForgetCostReports(context.Context) error {
 	return errors.New("the disk is full") // logged, never fatal
 }
 
@@ -116,6 +130,8 @@ type fixture struct {
 	store *fakeStore
 	addr  string
 	dir   string
+	// refused receives the gateways that proved their name and may not connect.
+	refused chan string
 }
 
 func start(t *testing.T, secure bool) fixture {
@@ -148,8 +164,10 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	if err != nil {
 		t.Fatal(err)
 	}
+	refused := make(chan string, 100)
 	server := syncserver.New(syncserver.Options{
-		Store: f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"},
+		Refused: func(name string) { refused <- name },
+		Store:   f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"},
 		Revocations: revocations, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -167,7 +185,7 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	}
 	go func() { _ = rpc.Serve(listener) }()
 	t.Cleanup(rpc.Stop)
-	return fixture{store: f, addr: listener.Addr().String(), dir: dir}
+	return fixture{store: f, addr: listener.Addr().String(), dir: dir, refused: refused}
 }
 
 type stream = grpc.BidiStreamingClient[syncpb.AgentMessage, syncpb.ControlMessage]

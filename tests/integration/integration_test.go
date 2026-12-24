@@ -590,6 +590,20 @@ plugins:
 	}
 }
 
+func TestPluginOrder(t *testing.T) {
+	file := func(priority string) string {
+		return plain + "plugins: [{name: key, plugin: key-auth}, {name: answer, plugin: mock" + priority + "}]\n"
+	}
+	host := workspace(t, file(""))
+	if response, _ := send(t, host, "GET", "/", "", nil); response.StatusCode != 401 {
+		t.Errorf("got %d", response.StatusCode)
+	}
+	apply(t, strings.TrimSuffix(host, ".test"), file(", priority: 1001"))
+	if response, _ := send(t, host, "GET", "/", "", nil); response.StatusCode != 200 {
+		t.Errorf("the plugin did not run before key-auth: got %d", response.StatusCode)
+	}
+}
+
 func TestKeysDoNotCrossWorkspaces(t *testing.T) {
 	host := workspace(t, plain+"plugins: [{name: key, plugin: key-auth}]\n")
 	manage(t, "POST", "/v1/workspaces", `{"name":"neighbour"}`, 201)
@@ -789,7 +803,7 @@ routes:
   - {name: french, service: echo, hosts: [HOST], paths: [/french]}
 plugins:
   # The tests run on a private network: tests/proxies.sh tries real countries.
-  - {name: private, plugin: geoip, route: private, config: {allow: [XX], header: X-Country}}
+  - {name: private, plugin: geoip, route: private, config: {allow: [XX], header_name: X-Country}}
   - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
   - {name: closed, plugin: ip-restriction, route: closed, config: {allow: [192.0.2.0/24]}}
   - {name: small, plugin: request-size-limiting, route: small, config: {max_bytes: 100000}}
@@ -830,6 +844,38 @@ plugins:
 	if response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Content-Type") != "" {
 		t.Errorf("%v", response.Header)
 	}
+}
+
+// The gateways tell the control plane where the requests come from.
+func TestTrafficByCountry(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes:
+  - {name: open, service: echo, hosts: [HOST], paths: [/open]}
+  - {name: french, service: echo, hosts: [HOST], paths: [/french]}
+  - {name: silent, service: echo, hosts: [HOST], paths: [/silent]}
+plugins:
+  - {name: open, plugin: geoip, route: open}
+  - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
+`)
+	for _, path := range []string{"/open", "/french", "/silent"} {
+		send(t, host, "GET", path, "", nil)
+	}
+	var got []any
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		for _, item := range manage(t, "GET", "/v1/traffic/countries", "", 200)["items"].([]any) {
+			traffic := item.(map[string]any)
+			if traffic["workspace"] != "testtrafficbycountry" {
+				continue
+			}
+			got = append(got, traffic)
+			// The private network of the tests has no country.
+			if traffic["country"] == "XX" && traffic["requests"] == 2.0 {
+				return
+			}
+		}
+	}
+	t.Errorf("got %v", got)
 }
 
 func TestMock(t *testing.T) {
@@ -1345,4 +1391,40 @@ plugins: [{name: key, plugin: key-auth}]
 		}
 	}
 	t.Errorf("got %s", got)
+}
+
+// Each answer of a service has its price, by consumer. A failure has none.
+func TestCosts(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}, {name: closed, host: echo, port: 1}]
+routes:
+  - {name: echo, service: echo, hosts: [HOST], paths: [/echo]}
+  - {name: closed, service: closed, hosts: [HOST], paths: [/closed]}
+consumers: [{name: mobile}, {name: partner}]
+plugins:
+  - {name: key, plugin: key-auth}
+  - {name: price, plugin: pricing, config: {price: 0.1}}
+  - {name: partner, plugin: pricing, consumer: partner, config: {price: 0.00001, currency: USD}}
+`)
+	name := strings.TrimSuffix(host, ".test")
+	for consumer, calls := range map[string]int{"mobile": 3, "partner": 2} {
+		key := manage(t, "POST", "/v1/workspaces/"+name+"/keys", `{"name":"`+consumer+`","consumer":"`+consumer+`"}`, 201)["key"].(string)
+		settle(t)
+		for range calls {
+			send(t, host, "GET", "/echo", "", map[string]string{"X-API-Key": key})
+			send(t, host, "GET", "/closed", "", map[string]string{"X-API-Key": key})
+			send(t, host, "GET", "/echo", "", nil)
+		}
+	}
+	const want = "echo,echo,mobile,0.1,EUR,3,0.3\n" + "echo,echo,partner,0.00001,USD,2,0.00002\n"
+	var got string
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		_, file := call(t, "GET", admin+"/v1/costs?format=csv&workspace="+name, "", map[string]string{"Authorization": "Bearer " + token})
+		_, lines, _ := strings.Cut(file, "\n")
+		got = regexp.MustCompile(`(?m)^[0-9-]+,`+name+`,`).ReplaceAllString(lines, "")
+		if got == want {
+			return
+		}
+	}
+	t.Errorf("got  %s\nwant %s", got, want)
 }

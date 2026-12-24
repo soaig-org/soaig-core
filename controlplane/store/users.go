@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/soaig-org/soaig-core/internal/config"
 )
@@ -41,9 +43,24 @@ func (r Rights) In(workspace string) Role {
 	return r.Roles[EveryWorkspace]
 }
 
+// Profile says who a user is, to the people who manage the accounts.
+type Profile struct {
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+	Email     string `json:"email,omitempty"`
+}
+
+// ProfileUpdate changes the fields of a profile that are not nil.
+type ProfileUpdate struct {
+	FirstName *string `json:"first_name"`
+	LastName  *string `json:"last_name"`
+	Email     *string `json:"email"`
+}
+
 // User is a person who may use the Admin API.
 type User struct {
 	Name string `json:"name"`
+	Profile
 	Rights
 	// External is true when the identity provider vouches for the user, who then
 	// has no password, and the rights of their groups.
@@ -53,11 +70,12 @@ type User struct {
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 }
 
-const userColumns = "name, administrator, roles, created_at, updated_at, last_seen_at, subject IS NOT NULL"
+const userColumns = "name, first_name, last_name, email, administrator, roles, created_at, updated_at, last_seen_at, subject IS NOT NULL"
 
 func scanUser(row pgx.CollectableRow) (User, error) {
 	var u User
-	err := row.Scan(&u.Name, &u.Administrator, &u.Roles, &u.CreatedAt, &u.UpdatedAt, &u.LastSeenAt, &u.External)
+	err := row.Scan(&u.Name, &u.FirstName, &u.LastName, &u.Email, &u.Administrator, &u.Roles,
+		&u.CreatedAt, &u.UpdatedAt, &u.LastSeenAt, &u.External)
 	return u, err
 }
 
@@ -80,36 +98,51 @@ func (s *Store) User(ctx context.Context, name string) (User, error) {
 	return one(pgx.CollectExactlyOneRow(rows, scanUser))
 }
 
-// PasswordHash returns the hash of the password of a user.
-func (s *Store) PasswordHash(ctx context.Context, name string) (string, error) {
-	var hash string
-	err := s.pool.QueryRow(ctx, "SELECT password_hash FROM users WHERE name = $1", name).Scan(&hash)
-	return one(hash, err)
+// Credentials are what a user signs in with.
+type Credentials struct{ Name, PasswordHash string }
+
+// Credentials finds the user who signs in with this name or this address, among
+// those who have a password. The name of a local user never looks like an address.
+func (s *Store) Credentials(ctx context.Context, login string) (Credentials, error) {
+	var found Credentials
+	err := s.pool.QueryRow(ctx, `SELECT name, password_hash FROM users
+		WHERE subject IS NULL AND (name = $1 OR email = $1 AND email <> '')`, login).Scan(&found.Name, &found.PasswordHash)
+	return one(found, err)
 }
 
 // CreateUser adds a user.
-func (s *Store) CreateUser(ctx context.Context, name string, rights Rights, passwordHash string) (User, error) {
+func (s *Store) CreateUser(ctx context.Context, name string, profile Profile, rights Rights, passwordHash string) (User, error) {
 	var user User
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `INSERT INTO users (name, password_hash, administrator, roles)
-			VALUES ($1, $2, $3, COALESCE($4::jsonb, '{}')) RETURNING `+userColumns, name, passwordHash, rights.Administrator, rights.Roles)
+		rows, err := tx.Query(ctx, `INSERT INTO users (name, password_hash, administrator, roles, first_name, last_name, email)
+			VALUES ($1, $2, $3, COALESCE($4::jsonb, '{}'), $5, $6, $7) RETURNING `+userColumns,
+			name, passwordHash, rights.Administrator, rights.Roles, profile.FirstName, profile.LastName, profile.Email)
 		if err != nil {
 			return err
 		}
 		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
 			return err
 		}
-		return record(ctx, tx, AuditEntry{Action: config.ActionCreate, Kind: kindUser, Name: name, After: describe(user.Rights, false)})
+		return record(ctx, tx, AuditEntry{Action: config.ActionCreate, Kind: kindUser, Name: name, After: describe(user.Rights, changes{})})
 	})
-	if sqlState(err) == uniqueViolation {
-		return User{}, ErrConflict
-	}
-	return user, err
+	return user, userConflict(err)
 }
 
-// UpdateUser replaces the rights of a user. A new password, if any, closes the
+// userConflict tells which value belongs to another user.
+func userConflict(err error) error {
+	var pgError *pgconn.PgError
+	if !errors.As(err, &pgError) || pgError.Code != uniqueViolation {
+		return err
+	}
+	if pgError.ConstraintName == "users_email" {
+		return ErrEmailTaken
+	}
+	return ErrConflict
+}
+
+// UpdateUser changes the profile of a user, and replaces their rights. A new password, if any, closes the
 // sessions of the user.
-func (s *Store) UpdateUser(ctx context.Context, name string, rights Rights, passwordHash string) (User, error) {
+func (s *Store) UpdateUser(ctx context.Context, name string, profile ProfileUpdate, rights Rights, passwordHash string) (User, error) {
 	var user User
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		before, err := lockUser(ctx, tx, name)
@@ -119,8 +152,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, rights Rights, pass
 		if before.External {
 			return ErrExternal
 		}
-		rows, err := tx.Query(ctx, `UPDATE users SET administrator = $2, roles = COALESCE($3::jsonb, '{}'), updated_at = now()
-			WHERE name = $1 RETURNING `+userColumns, name, rights.Administrator, rights.Roles)
+		rows, err := tx.Query(ctx, `UPDATE users SET administrator = $2, roles = COALESCE($3::jsonb, '{}'),
+			first_name = COALESCE($4, first_name), last_name = COALESCE($5, last_name), email = COALESCE($6, email), updated_at = now()
+			WHERE name = $1 RETURNING `+userColumns, name, rights.Administrator, rights.Roles, profile.FirstName, profile.LastName, profile.Email)
 		if err != nil {
 			return err
 		}
@@ -134,10 +168,11 @@ func (s *Store) UpdateUser(ctx context.Context, name string, rights Rights, pass
 		}
 		return record(ctx, tx, AuditEntry{
 			Action: config.ActionUpdate, Kind: kindUser, Name: name,
-			Before: describe(before.Rights, false), After: describe(user.Rights, passwordHash != ""),
+			Before: describe(before.Rights, changes{}),
+			After:  describe(user.Rights, changes{Password: passwordHash != "", Profile: user.Profile != before.Profile}),
 		})
 	})
-	return user, err
+	return user, userConflict(err)
 }
 
 // ChangePassword replaces the password of a user, and closes the sessions other
@@ -153,7 +188,7 @@ func (s *Store) ChangePassword(ctx context.Context, name, passwordHash, session 
 		}
 		return record(ctx, tx, AuditEntry{
 			Action: config.ActionUpdate, Kind: kindUser, Name: name,
-			Before: describe(user.Rights, false), After: describe(user.Rights, true),
+			Before: describe(user.Rights, changes{}), After: describe(user.Rights, changes{Password: true}),
 		})
 	})
 }
@@ -168,7 +203,7 @@ func (s *Store) DeleteUser(ctx context.Context, name string) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM users WHERE name = $1", name); err != nil {
 			return err
 		}
-		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Kind: kindUser, Name: name, Before: describe(user.Rights, false)})
+		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Kind: kindUser, Name: name, Before: describe(user.Rights, changes{})})
 	})
 }
 
@@ -189,13 +224,19 @@ func replacePassword(ctx context.Context, tx pgx.Tx, name, passwordHash, keptSes
 	return err
 }
 
-// describe returns the document of a user in the audit log. It tells that a
-// password changed, never anything about the password itself.
-func describe(rights Rights, passwordChanged bool) json.RawMessage {
+// changes are what the audit log tells without the values: a password is secret,
+// and a trace that is never deleted must not keep personal data.
+type changes struct {
+	Password bool `json:"password_changed,omitempty"`
+	Profile  bool `json:"profile_changed,omitempty"`
+}
+
+// describe returns the document of a user or of a group in the audit log.
+func describe(rights Rights, changed changes) json.RawMessage {
 	document := struct {
 		Rights
-		PasswordChanged bool `json:"password_changed,omitempty"`
-	}{rights, passwordChanged}
+		changes
+	}{rights, changed}
 	content, _ := json.Marshal(document) // booleans and strings always encode
 	return content
 }

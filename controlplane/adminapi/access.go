@@ -26,8 +26,10 @@ func (c caller) isUser() bool { return c.tokenHash != "" }
 
 type callerKey struct{}
 
-func callerOf(r *http.Request) caller {
-	c, _ := r.Context().Value(callerKey{}).(caller)
+func callerOf(r *http.Request) caller { return callerIn(r.Context()) }
+
+func callerIn(ctx context.Context) caller {
+	c, _ := ctx.Value(callerKey{}).(caller)
 	return c
 }
 
@@ -104,12 +106,27 @@ func (s *server) authenticate(next http.Handler) http.Handler {
 		if err != nil {
 			return err
 		}
+		if c.Scope == store.ScopeMonitoring && !isMonitoring(r) {
+			return forbidden("This token only opens the monitoring.")
+		}
 		ctx := context.WithValue(r.Context(), callerKey{}, c)
 		r = r.WithContext(store.WithAuthor(ctx, c.Name))
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		next.ServeHTTP(w, r)
 		return nil
 	})
+}
+
+// isMonitoring tells whether a token that only opens the monitoring may do this.
+func isMonitoring(r *http.Request) bool {
+	switch r.URL.Path {
+	case mcpPath:
+		return true
+	case "/v1/problems", "/metrics":
+		return r.Method == http.MethodGet
+	default:
+		return false
+	}
 }
 
 func (s *server) identify(r *http.Request) (caller, error) {

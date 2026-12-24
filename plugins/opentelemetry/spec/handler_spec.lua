@@ -27,7 +27,7 @@ describe("opentelemetry", function()
     })
     local request = helpers.context({
       headers = { traceparent = traceparent }, status = options.status, path = "/a",
-      var = { request_time = "0.25", upstream_response_time = "0.125" }, start_time = 1700000000.5,
+      var = { request_time = "0.25", upstream_response_time = options.upstream_time or "0.125" }, start_time = 1700000000.5,
     })
     request.ctx.soaig.llm = options.llm
     if options.unrouted then
@@ -55,6 +55,11 @@ describe("opentelemetry", function()
     assert.same({ key = "http.response.status_code", value = { intValue = "200" } }, span.attributes[2])
     assert.same({ key = "soaig.upstream.duration", value = { doubleValue = 0.125 } }, span.attributes[#span.attributes])
     assert.same({ key = "service.name", value = { stringValue = "gw" } }, posted.resourceSpans[1].resource.attributes[1])
+  end)
+
+  it("gives a duration the same type when it is zero", function()
+    local span = call(nil, { upstream_time = "0.000" })
+    assert.same({ key = "soaig.upstream.duration", value = { doubleValue = 0 } }, span.attributes[#span.attributes])
   end)
 
   it("respects the decision of the client", function()

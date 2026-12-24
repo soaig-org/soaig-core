@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -311,15 +313,36 @@ func TestConvertOpenAPI(t *testing.T) {
 	c.do("POST", "/v1/mcp/tools", "swagger: '2.0'", http.StatusUnprocessableEntity)
 }
 
+func TestTryFilter(t *testing.T) {
+	c := client{t: t, handler: handler(t, nil, nil)}
+	directory := t.TempDir()
+	t.Setenv("PATH", directory)
+	const trial = `{"filter":".a","input":"{}"}`
+	c.do("POST", "/v1/filters/preview", trial, http.StatusServiceUnavailable)
+	for script, status := range map[string]int{`echo '{"output":"null"}'`: http.StatusOK, "echo no": http.StatusInternalServerError} {
+		if err := os.WriteFile(filepath.Join(directory, "soaig-mapper"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.do("POST", "/v1/filters/preview", trial, status); status == http.StatusOK && got["output"] != "null" {
+			t.Errorf("got %v", got)
+		}
+	}
+	c.do("POST", "/v1/filters/preview", `{"code":"."}`, http.StatusUnprocessableEntity)
+}
+
 // fakeStore has a fixed fleet, and fails on demand.
 type fakeStore struct {
 	adminapi.Store
-	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, liftedError, workspacesError error
+	nodesError, snapshotError, listError, clustersError, activitiesError, findingsError, budgetsError, bansError, countriesError, liftedError, workspacesError error
+	costsError, monthsError                                                                                                                                    error
 
-	nodes                               []store.DataPlane
-	activities, findings, budgets, bans []store.Report
-	lifted                              []config.SnapshotLiftedBan
-	clusters                            []store.Cluster
+	costs  []store.Cost
+	months []store.CostMonth
+
+	nodes                                          []store.DataPlane
+	activities, findings, budgets, bans, countries []store.Report
+	lifted                                         []config.SnapshotLiftedBan
+	clusters                                       []store.Cluster
 }
 
 var now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -358,6 +381,21 @@ func (f fakeStore) Bans(context.Context) ([]store.Report, error) {
 
 func (f fakeStore) LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error) {
 	return f.lifted, f.liftedError
+}
+
+func (f fakeStore) Countries(context.Context) ([]store.Report, error) {
+	return f.countries, f.countriesError
+}
+
+func (f fakeStore) Costs(_ context.Context, month, workspace string) ([]store.Cost, error) {
+	if month != f.months[0].Month {
+		return []store.Cost{}, f.costsError
+	}
+	return slices.DeleteFunc(slices.Clone(f.costs), func(c store.Cost) bool { return workspace != "" && c.Workspace != workspace }), f.costsError
+}
+
+func (f fakeStore) CostMonths(context.Context) ([]store.CostMonth, error) {
+	return f.months, f.monthsError
 }
 
 func (f fakeStore) Clusters(context.Context) ([]store.Cluster, error) {

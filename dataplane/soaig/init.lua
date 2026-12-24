@@ -6,11 +6,13 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local costs = require "soaig.costs"
 local counters = require "soaig.counters"
 local countries = require "soaig.countries"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
+local held = require "soaig.held"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
 local metrics = require "soaig.metrics"
@@ -20,10 +22,11 @@ local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
+local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.4.0",
+  version = "0.5.0",
   request = {},
   response = {},
   route = {},
@@ -45,6 +48,7 @@ local soaig = {
   -- IPv4 and IPv6 addresses, see soaig.addresses.
   addresses = {
     parse = addresses.parse, ranges = addresses.ranges, within = addresses.within, is_public = addresses.is_public,
+    holder = addresses.holder,
   },
   -- Calls to other services, see soaig.http.
   http = { request = http.request, post = http.post },
@@ -55,8 +59,10 @@ local soaig = {
   secrets = {},
   findings = {},
   budgets = {},
+  costs = {},
   -- Clients refused for a while, see soaig.bans.
   bans = { use = bans.use, add = bans.add, claim = bans.claim, hold = bans.hold },
+  traffic = {},
   llm = {},
 }
 
@@ -74,6 +80,18 @@ function soaig.state(plugin)
     ctx.state[plugin] = state
   end
   return state
+end
+
+--- Starts a process of the gateway that plugins share, such as "waf", when it does not
+-- run yet: it takes no memory until a configuration needs it. For `prepare`. The
+-- entrypoint of the gateway waits on a pipe, which is gone once the process has started.
+function soaig.start_engine(name)
+  -- Opened for reading too, so that it never waits for a reader.
+  local pipe = io.open("/tmp/soaig/" .. name .. ".start", "r+")
+  if pipe then
+    pipe:write("\n")
+    pipe:close()
+  end
 end
 
 -- request -------------------------------------------------------------------
@@ -140,6 +158,11 @@ end
 -- known: a private address, for instance.
 function soaig.request.country()
   return countries.of(ngx.var.binary_remote_addr)
+end
+
+--- Tells whether the plugins let the request go to its service, for the log phase.
+function soaig.request.was_sent()
+  return context().accepted == true
 end
 
 --- Changes a header of the request sent to the upstream.
@@ -326,11 +349,20 @@ function soaig.request.annotate(name, value)
   ctx.annotations[name] = value
 end
 
+--- Address of the target and how long it took. The last ones, when the request was
+-- tried on several targets.
+local function last_target(var)
+  local address = var.upstream_addr or var.soaig_held_upstream or ""
+  local duration = var.upstream_response_time or var.soaig_held_duration or ""
+  return address:match("([^%s,]+)$"), tonumber(duration:match("([%d.]+)$"))
+end
+
 --- What happened to the request, for the log phase. It holds no header and no
 -- query, where secrets may be.
 function soaig.request.summary()
   local ctx, var = context(), ngx.var
   local route, consumer = ctx.route, ctx.consumer
+  local upstream, upstream_duration = last_target(var)
   local summary = {
     -- Seconds since 1970.
     started_at = ngx.req.start_time(),
@@ -349,9 +381,8 @@ function soaig.request.summary()
     route = route and route.name,
     service = route and ctx.service.name,
     consumer = consumer and consumer.name,
-    -- The last ones, when the request was tried on several targets.
-    upstream = (var.upstream_addr or ""):match("([^%s,]+)$"),
-    upstream_duration = tonumber((var.upstream_response_time or ""):match("([%d.]+)$")),
+    upstream = upstream,
+    upstream_duration = upstream_duration,
     -- Services that failed before the one above answered.
     failures = ctx.failures,
     llm = consumption(ctx.llm),
@@ -410,6 +441,16 @@ end
 --- Changes the status, for the header_filter phase.
 function soaig.response.set_status(status)
   ngx.status = status
+end
+
+--- Keeps the answer of the service, then calls `change` before the client receives
+-- anything. For the access phase. `change` receives { status, headers, body }, modifies
+-- it in place, and may wait. Its use has a cost: the client waits for the whole answer,
+-- which stays in memory, and the route has neither streams, nor WebSocket, nor other
+-- services to go to when its own fails. An answer of more than `max_size` bytes becomes
+-- an error.
+function soaig.response.hold(change, max_size)
+  held.register(context(), change, max_size)
 end
 
 --- Ends the request with a response from the gateway.
@@ -546,6 +587,21 @@ function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
 end
 
+--- Country of the client, when a plugin found it before this one. Nobody looks for it
+-- on a route that does not ask for it.
+local function known_country(ctx)
+  local country = ctx.annotations and ctx.annotations.country
+  return country and country:match("^%u%u$")
+end
+
+--- Tells the other plugins what this one found in the request, without showing it. `found`
+-- has the fields of soaig.findings.record.
+function soaig.findings.note(found)
+  local ctx = context()
+  ctx.findings = ctx.findings or {}
+  ctx.findings[#ctx.findings + 1] = found
+end
+
 --- Shows something suspicious in the page Security of the portal, in the access phase.
 -- `conf` is the configuration that the plugin received. `found` holds:
 --   finding   short name, such as "attack"
@@ -554,15 +610,15 @@ end
 --   rules     what matched, as a list of { id or name, message, fields }. A finding
 --             without rules is only counted. Never put there a value sent by the client.
 function soaig.findings.record(conf, found)
+  soaig.findings.note(found)
   local ctx = context()
-  ctx.findings = ctx.findings or {}
-  ctx.findings[#ctx.findings + 1] = found
   local consumer = ctx.consumer
   findings.record({
     route = ctx.route.id,
     plugin = conf._id,
     finding = found.finding,
     refused = found.refused or false,
+    country = known_country(ctx),
     score = found.score,
     rules = found.rules,
     request = {
@@ -575,10 +631,18 @@ function soaig.findings.record(conf, found)
   })
 end
 
---- What the plugins found suspicious in this request, as they gave it to
--- soaig.findings.record.
+--- What the plugins found in this request, as they gave it to soaig.findings.record or
+-- soaig.findings.note.
 function soaig.findings.list()
   return context().findings or {}
+end
+
+--- Adds the request to the calls that have a price, in the log phase. The Admin API gives
+-- what they cost each month, by consumer, service and route. `price` is a number, and
+-- `currency` a code of three capital letters.
+function soaig.costs.record(price, currency)
+  local ctx = context()
+  costs.record(ctx.route, ctx.consumer, price, currency)
 end
 
 --- Shows a budget of the current consumer in the Admin API, each time that it is used.
@@ -607,7 +671,15 @@ end
 -- only the ones that look at them refuse the client. Call soaig.bans.use in `prepare`.
 function soaig.bans.find(address)
   local ctx = context()
-  return bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
+  local client = bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
+  client.country = known_country(ctx)
+  return client
+end
+
+--- Shows a request on the map of the portal, under the country of its client: a code of
+-- two letters, or XX when it is unknown. For the access phase, once for each request.
+function soaig.traffic.count_country(country)
+  traffic.count_country(context().route.workspace, country)
 end
 
 -- models --------------------------------------------------------------------

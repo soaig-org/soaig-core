@@ -62,11 +62,12 @@ local function prepare(handler, binding)
   end
   local config = binding.config
   if handler.prepare then
-    local err
-    config, err = handler.prepare(config)
-    if not config then
-      return nil, err or "invalid configuration"
+    -- An error of a plugin refuses the configuration, as an invalid one does.
+    local completed, prepared, err = pcall(handler.prepare, config)
+    if not completed or not prepared then
+      return nil, completed and err or prepared or "invalid configuration"
     end
+    config = prepared
   end
   config._id = binding.id
   return config
@@ -110,7 +111,13 @@ local function compile_entry(entry, prepared)
       return nil, err
     end
   end
-  return { name = entry.plugin, handler = handler, config = config, by_consumer = by_consumer }
+  return {
+    name = entry.plugin,
+    handler = handler,
+    priority = entry.priority or handler.priority,
+    config = config,
+    by_consumer = by_consumer,
+  }
 end
 
 --- Adds to `needed` the names of the secrets that these entries, once compiled, need.
@@ -143,8 +150,8 @@ function _M.compile(entries, prepared)
     compiled[i] = item
   end
   sort(compiled, function(a, b)
-    if a.handler.priority ~= b.handler.priority then
-      return a.handler.priority > b.handler.priority
+    if a.priority ~= b.priority then
+      return a.priority > b.priority
     end
     return a.name < b.name
   end)
