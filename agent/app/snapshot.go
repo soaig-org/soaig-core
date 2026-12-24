@@ -18,12 +18,16 @@ func isFinal(err error) bool {
 	return errors.Is(err, errSignature) || errors.As(err, &refused)
 }
 
-// apply verifies a snapshot, replaces the file of the gateway and asks for a
+// apply verifies a snapshot, installs its plugins, replaces the file of the gateway and asks for a
 // reload. The previous file comes back when the gateway refuses the new one, so
 // that a restart never loads a bad configuration.
 func (a *agent) apply(ctx context.Context, s *syncpb.Snapshot) error {
 	if !ed25519.Verify(a.key, s.GetBody(), s.GetSignature()) {
 		return errSignature
+	}
+	needed := packagesOf(s.GetBody())
+	if err := a.fetch(ctx, needed); err != nil {
+		return err
 	}
 	// After a failure that may pass, the file is already the new one: what to put
 	// back is what the first attempt replaced.
@@ -46,6 +50,9 @@ func (a *agent) apply(ctx context.Context, s *syncpb.Snapshot) error {
 		return err
 	}
 	a.restore = nil
+	if err := a.forget(needed); err != nil {
+		a.logger.Warn("cannot remove the plugins that are not used any more", "error", err)
+	}
 	return a.instance.settle(filepath.Dir(a.Snapshot), a.Cluster)
 }
 

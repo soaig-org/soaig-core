@@ -50,6 +50,10 @@ describe("runtime", function()
     assert.equal(28, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
     assert.equal(29, #runtime.allowed_plugins("bundled,mine,acl"))
+    for value, expected in pairs({ [""] = false, bundled = false, ["bundled,installed"] = true }) do
+      assert.equal(expected, select(2, runtime.allowed_plugins(value)))
+    end
+    assert.is_true(select(2, runtime.allowed_plugins(nil)))
   end)
 
   it("starts", function()

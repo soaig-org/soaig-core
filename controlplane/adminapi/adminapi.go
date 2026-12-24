@@ -17,11 +17,16 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/status"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
 
 // Store is what the API needs from the database.
 type Store interface {
 	Ping(context.Context) error
+	Catalog(context.Context) (*config.Catalog, error)
+	InstalledPlugins(context.Context) ([]store.InstalledPlugin, error)
+	InstallPlugin(context.Context, store.InstalledPlugin, config.PluginFiles, []store.PluginPackage) (store.InstalledPlugin, error)
+	UninstallPlugin(ctx context.Context, name string) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
 	CreateWorkspace(ctx context.Context, name string, limits store.Limits) (store.Workspace, error)
@@ -95,7 +100,10 @@ type Options struct {
 	Version string
 	// NewerRelease returns nil when this version is the last one, as far as is known.
 	NewerRelease func() *releases.Release
-	Catalog      *config.Catalog
+	// Marketplace is empty when no plugin can be installed.
+	Marketplace marketplace.Source
+	// MarketplaceKeys are the ones whose packages may be installed.
+	MarketplaceKeys marketplace.Keys
 	// Token opens everything, without a user. It creates the first one.
 	Token   string
 	OpenAPI []byte
@@ -133,7 +141,7 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
-	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
+	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.pluginRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
 }
 
 func (s *server) accountRoutes() []route {
@@ -176,9 +184,18 @@ func (s *server) fleetRoutes() []route {
 
 		{"GET /metrics", signedIn, s.getMetrics},
 		{"GET /v1/snapshot", signedIn, s.getSnapshot},
-		{"GET /v1/plugins", signedIn, s.listPlugins},
 		{"POST /v1/mcp/tools", signedIn, s.convertOpenAPI},
 		{"POST /v1/filters/preview", signedIn, s.tryFilter},
+	}
+}
+
+func (s *server) pluginRoutes() []route {
+	return []route{
+		{"GET /v1/plugins", signedIn, s.listPlugins},
+		{"GET /v1/marketplace", administrator, s.listMarketplace},
+		{"GET /v1/installed-plugins", signedIn, s.listInstalledPlugins},
+		{"PUT /v1/installed-plugins/{name}", administrator, s.installPlugin},
+		{"DELETE /v1/installed-plugins/{name}", administrator, s.uninstallPlugin},
 	}
 }
 

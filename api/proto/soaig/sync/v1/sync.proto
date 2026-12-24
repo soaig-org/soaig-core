@@ -14,6 +14,9 @@ service ConfigSync {
   // Apart from the stream, because the gateway must know that its counts are saved
   // before it forgets them.
   rpc ReportCosts(Costs) returns (CostsSaved);
+  // Archive of a plugin that a snapshot lists. Apart from the stream, so that a large
+  // one does not hold the configurations and the reports back.
+  rpc GetPackage(PackageRequest) returns (Package);
 }
 
 message AgentMessage {
@@ -81,3 +84,16 @@ message Costs {
 }
 
 message CostsSaved {}
+
+message PackageRequest {
+  string plugin = 1;
+  // Hash of the archive, as the snapshot gives it for the platform of the gateway.
+  string sha256 = 2;
+}
+
+message Package {
+  // Archive in the format of the marketplace.
+  bytes content = 1;
+  // Ed25519 signature of the marketplace, which the agent checks.
+  bytes signature = 2;
+}

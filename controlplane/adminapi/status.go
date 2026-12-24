@@ -31,11 +31,6 @@ func (s *server) getSnapshot(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *server) listPlugins(w http.ResponseWriter, _ *http.Request) error {
-	reply(w, http.StatusOK, map[string]any{"items": s.Catalog.Plugins()})
-	return nil
-}
-
 type dataPlane struct {
 	store.DataPlane
 	State string `json:"state"`

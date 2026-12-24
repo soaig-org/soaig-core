@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -118,6 +119,14 @@ func (s *server) getEntity(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *server) normalize(ctx context.Context, kind config.Kind, content []byte) (string, json.RawMessage, error) {
+	catalog, err := s.Store.Catalog(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	return catalog.Normalize(kind, content)
+}
+
 func (s *server) createEntity(w http.ResponseWriter, r *http.Request) error {
 	kind, err := collection(r)
 	if err != nil {
@@ -131,7 +140,7 @@ func (s *server) createEntity(w http.ResponseWriter, r *http.Request) error {
 	if kind == config.KindKey {
 		content, token = withGeneratedKey(content)
 	}
-	name, spec, err := s.Catalog.Normalize(kind, content)
+	name, spec, err := s.normalize(r.Context(), kind, content)
 	if err != nil {
 		return err
 	}
@@ -157,7 +166,7 @@ func (s *server) putEntity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	name, spec, err := s.Catalog.Normalize(kind, content)
+	name, spec, err := s.normalize(r.Context(), kind, content)
 	if err != nil {
 		return err
 	}

@@ -72,6 +72,8 @@ type controlPlane struct {
 	connections chan connection
 	costs       chan *syncpb.Costs
 	refusals    atomic.Int32
+	packages    sync.Map // by hash
+	downloads   atomic.Int32
 }
 
 type connection struct {
@@ -471,6 +473,11 @@ func TestSettings(t *testing.T) {
 	}
 	if _, err := app.ConfigFromEnv(func(string) string { return "" }); err == nil {
 		t.Error("SOAIG_CONTROL_PLANE must be required")
+	}
+	if _, err := app.ConfigFromEnv(func(name string) string {
+		return map[string]string{"SOAIG_CONTROL_PLANE": "cp:8005", "SOAIG_MARKETPLACE_KEYS": "none"}[name]
+	}); err == nil {
+		t.Error("a missing key of a marketplace is accepted")
 	}
 
 	f := setup(t)

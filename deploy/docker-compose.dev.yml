@@ -28,6 +28,8 @@ services:
       # tests/proxies.sh plays a load balancer from inside the container.
       SOAIG_TRUSTED_PROXIES: 127.0.0.1
       SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
+      # tests/marketplace.sh plays another marketplace.
+      SOAIG_MARKETPLACE_KEYS: "${SOAIG_MARKETPLACE_KEYS:-}"
     volumes:
       - ../dataplane:/opt/soaig/dataplane:ro
       - ../plugins:/opt/soaig/plugins:ro
@@ -45,6 +47,8 @@ services:
     environment:
       SOAIG_DATABASE_URL: "postgres://soaig:${SOAIG_POSTGRES_PASSWORD:?run ./start.sh}@postgres:5432/soaig?sslmode=disable"
       SOAIG_ADMIN_TOKEN: "${SOAIG_ADMIN_TOKEN:?run ./start.sh}"
+      SOAIG_MARKETPLACE: "${SOAIG_MARKETPLACE:-}"
+      SOAIG_MARKETPLACE_KEYS: "${SOAIG_MARKETPLACE_KEYS:-}"
       GOFLAGS: -buildvcs=false
     volumes:
       - ..:/src:ro

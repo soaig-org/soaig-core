@@ -38,6 +38,7 @@ func scanCluster(row pgx.CollectableRow) (Cluster, error) {
 
 // querier is a pool or a transaction.
 type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 

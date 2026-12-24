@@ -78,6 +78,88 @@ describe("plugins.outdated", function()
   end)
 end)
 
+describe("plugins.install", function()
+  local folder
+
+  local function put(name, version, content)
+    local dir = folder .. "/plugins/" .. name .. "-" .. version .. "/plugins/" .. name
+    os.execute("mkdir -p " .. dir)
+    local output = assert(io.open(dir .. "/handler.lua", "w"))
+    output:write(content or ([[
+      local part = require "plugins.t-one.part"
+      return { name = "t-one", version = "%s", priority = 1, access = function() return part end }
+    ]]):format(version))
+    output:close()
+    output = assert(io.open(dir .. "/part.lua", "w"))
+    output:write("return '" .. version .. "'")
+    output:close()
+  end
+
+  before_each(function()
+    folder = os.tmpname()
+    os.remove(folder)
+    provide("t-one", handler("t-one", 1))
+    provide("t-two", handler("t-two", 1))
+    plugins.load({ "t-one", "t-two" }, true)
+  end)
+
+  after_each(function()
+    provide("t-one", nil)
+    provide("t-two", nil)
+    package.loaded["plugins.t-one.part"] = nil
+    os.execute("rm -rf " .. folder)
+  end)
+
+  it("replaces a plugin, changes its version, and gives the first one back", function()
+    put("t-one", "2.0.0")
+    put("t-one", "3.0.0")
+    local search = package.path
+    assert.is_function(plugins.install({ ["t-one"] = { version = "2.0.0" } }, folder))
+    assert.same({ ["t-one"] = "2.0.0", ["t-two"] = "1.0.0" }, plugins.versions())
+    local second = plugins.get("t-one")
+    assert.equal("2.0.0", second.access())
+
+    assert.is_function(plugins.install({ ["t-one"] = { version = "2.0.0" } }, folder))
+    assert.equal(second, plugins.get("t-one"))
+
+    assert.is_function(plugins.install({ ["t-one"] = { version = "3.0.0" } }, folder))
+    assert.equal("3.0.0", plugins.get("t-one").access())
+    assert.equal("2.0.0", second.access())
+    assert.equal(search, package.path)
+
+    assert.is_function(plugins.install(nil, folder))
+    assert.equal("1.0.0", plugins.versions()["t-one"])
+  end)
+
+  it("undoes a change", function()
+    put("t-one", "2.0.0")
+    local undo = plugins.install({ ["t-one"] = { version = "2.0.0" } }, folder)
+    undo()
+    assert.equal("1.0.0", plugins.versions()["t-one"])
+  end)
+
+  it("keeps what runs when a version cannot be loaded", function()
+    put("t-one", "2.0.0", "return { name = 't-one', version = '1.9.0', priority = 1, access = function() end }")
+    put("t-one", "3.0.0", "error('broken')")
+    put("t-one", "4.0.0", "return {}")
+    for version, message in pairs({
+      ["2.0.0"] = "has the version 1.9.0 instead of 2.0.0", ["3.0.0"] = "broken", ["4.0.0"] = "is invalid",
+    }) do
+      local undo, err = plugins.install({ ["t-one"] = { version = version } }, folder)
+      assert.is_nil(undo)
+      assert.matches(message, err, 1, true)
+      assert.equal("1.0.0", plugins.versions()["t-one"])
+      assert.equal("1.0.0", require("plugins.t-one.handler").version)
+    end
+  end)
+
+  it("leaves out what the operator does not allow", function()
+    plugins.load({ "t-one" })
+    assert.is_function(plugins.install({ ["t-one"] = { version = "2.0.0" } }, folder))
+    assert.same({ ["t-one"] = "1.0.0" }, plugins.versions())
+  end)
+end)
+
 describe("plugins.compile", function()
   local prepared_count
 

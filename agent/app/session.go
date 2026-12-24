@@ -25,10 +25,10 @@ func (c *connection) send(m *syncpb.AgentMessage) error {
 }
 
 // session runs one connection. It returns whether it was established.
-func (a *agent) session(ctx context.Context, client syncpb.ConfigSyncClient) (established bool, err error) {
+func (a *agent) session(ctx context.Context) (established bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := client.Connect(ctx)
+	stream, err := a.client.Connect(ctx)
 	if err != nil {
 		return false, err
 	}

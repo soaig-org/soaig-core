@@ -33,6 +33,8 @@ The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust
 
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting` and `connection-limiting` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
+An administrator installs a plugin of the [marketplace](https://github.com/soaig-org/soaig-marketplace) with [`adminapi/marketplace.go`](../controlplane/adminapi/marketplace.go). [`store/plugins.go`](../controlplane/store/plugins.go) keeps its package, [`agent/app/plugins.go`](../agent/app/plugins.go) puts it on the disk of each gateway, and [`plugins.lua`](../dataplane/soaig/plugins.lua) loads it. [`internal/marketplace`](../internal/marketplace) checks the signature on both sides.
+
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email, and [`controlplane/status`](../controlplane/status) turns them into the public status pages. A tool never repeats a text that a client of the gateways can choose.
 
 ### A change of configuration

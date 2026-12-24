@@ -49,7 +49,7 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if !config.ValidName(body.Name) {
 		return invalidField("name", "is not a valid name")
 	}
-	if err := s.validateLimits(body.Limits); err != nil {
+	if err := s.validateLimits(r.Context(), body.Limits); err != nil {
 		return err
 	}
 	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Limits)
@@ -95,7 +95,7 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if err := body.change(&given); err != nil {
 		return err
 	}
-	if err := s.validateLimits(given); err != nil {
+	if err := s.validateLimits(r.Context(), given); err != nil {
 		return err
 	}
 	workspace, err := s.Store.LimitWorkspace(r.Context(), name, func(limits *store.Limits) {
@@ -108,11 +108,15 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *server) validateLimits(limits store.Limits) error {
-	if err := s.Catalog.ValidateHosts(limits.Hosts); err != nil {
+func (s *server) validateLimits(ctx context.Context, limits store.Limits) error {
+	catalog, err := s.Store.Catalog(ctx)
+	if err != nil {
 		return err
 	}
-	return s.Catalog.ValidatePlugins(limits.Plugins)
+	if err := catalog.ValidateHosts(limits.Hosts); err != nil {
+		return err
+	}
+	return catalog.ValidatePlugins(limits.Plugins)
 }
 
 func (s *server) getWorkspace(w http.ResponseWriter, r *http.Request) error {
@@ -141,7 +145,11 @@ func (s *server) applyConfig(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	declaration, err := s.Catalog.ParseFile(content)
+	catalog, err := s.Store.Catalog(r.Context())
+	if err != nil {
+		return err
+	}
+	declaration, err := catalog.ParseFile(content)
 	if err != nil {
 		return err
 	}

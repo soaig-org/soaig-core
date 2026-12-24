@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -44,18 +45,20 @@ var (
 // Store gives access to the database.
 type Store struct {
 	pool    *pgxpool.Pool
-	catalog *config.Catalog
+	bundled *config.Catalog
 	signer  ed25519.PrivateKey
+	// extended is what readCatalog returned the last time.
+	extended atomic.Pointer[extendedCatalog]
 }
 
 // Open connects to the database, updates its schema and makes sure that a
-// snapshot exists.
+// snapshot exists. catalog holds the plugins that are not installed from a marketplace.
 func Open(ctx context.Context, url string, catalog *config.Catalog, signer ed25519.PrivateKey) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{pool: pool, catalog: catalog, signer: signer}
+	s := &Store{pool: pool, bundled: catalog, signer: signer}
 	if err := s.prepare(ctx); err != nil {
 		pool.Close()
 		return nil, err

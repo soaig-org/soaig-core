@@ -2,7 +2,10 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
 
 // Config is read from the environment.
@@ -12,9 +15,11 @@ type Config struct {
 	// TokenFile replaces the client certificate in a Kubernetes pod.
 	TokenFile string
 	// Cluster is the name that the project gives to its gateways, if any.
-	Cluster       string
-	Snapshot      string
-	ControlSocket string
+	Cluster string
+	// MarketplaceKeys are the ones whose plugins are trusted.
+	MarketplaceKeys marketplace.Keys
+	Snapshot        string
+	ControlSocket   string
 
 	// Set by tests; they have sensible defaults.
 	ReportPeriod time.Duration
@@ -51,6 +56,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.ControlPlane == "" {
 		return c, errors.New("SOAIG_CONTROL_PLANE is required, such as control-plane:8005")
+	}
+	var err error
+	if c.MarketplaceKeys, err = marketplace.KeysFromEnv(getenv); err != nil {
+		return c, fmt.Errorf("SOAIG_MARKETPLACE_KEYS: %w", err)
 	}
 	return c, nil
 }

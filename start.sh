@@ -167,6 +167,8 @@ test_stack() {
   . tests/resilience.sh
   # shellcheck source=tests/clusters.sh
   . tests/clusters.sh
+  # shellcheck source=tests/marketplace.sh
+  . tests/marketplace.sh
 }
 
 test_endurance() {

@@ -30,13 +30,20 @@ func (s *Store) Provided(ctx context.Context, workspace string) ([]config.Entity
 		return nil, err
 	}
 	entities, err := pgx.CollectRows(rows, pgx.RowToStructByPos[config.Entity])
-	return s.catalog.Provided(entities), err
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := s.Catalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return catalog.Provided(entities), nil
 }
 
 // withProvided adds what the plugins bring: their routes follow the hosts of the
 // workspace, as the others do.
-func (s *Store) withProvided(entities []config.Entity) []config.Entity {
-	return slices.Concat(entities, s.catalog.Provided(entities))
+func withProvided(catalog *config.Catalog, entities []config.Entity) []config.Entity {
+	return slices.Concat(entities, catalog.Provided(entities))
 }
 
 // Get returns an entity by name or identifier.

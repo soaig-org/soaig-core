@@ -27,6 +27,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/app"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
+	"github.com/soaig-org/soaig-core/internal/marketplace"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 	"github.com/soaig-org/soaig-core/internal/testdb"
@@ -45,8 +46,9 @@ func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
 	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
-		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir}
-	if err != nil || !reflect.DeepEqual(c, want) {
+		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
+		Marketplace: marketplace.Official, MarketplaceKeys: c.MarketplaceKeys}
+	if err != nil || len(c.MarketplaceKeys) != 1 || !reflect.DeepEqual(c, want) {
 		t.Errorf("%+v, %v", c, err)
 	}
 	for _, values := range []map[string]string{
@@ -55,6 +57,7 @@ func TestConfigFromEnv(t *testing.T) {
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "yes"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_UPDATE_CHECK": "false"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MONITORING": "yes"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MARKETPLACE_KEYS": "none"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_MCP": "1"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_SMTP_SERVER": "smtp.example.com"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
@@ -67,9 +70,9 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
-func TestPortalAndUpdateCheckCanBeTurnedOff(t *testing.T) {
-	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off", "SOAIG_UPDATE_CHECK": "off"}))
-	if err != nil || c.PortalDir != "" || c.UpdateCheck {
+func TestWhatCanBeTurnedOff(t *testing.T) {
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off", "SOAIG_UPDATE_CHECK": "off", "SOAIG_MARKETPLACE": "off"}))
+	if err != nil || c.PortalDir != "" || c.Marketplace != "" || c.UpdateCheck {
 		t.Errorf("%+v, %v", c, err)
 	}
 }

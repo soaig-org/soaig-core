@@ -14,6 +14,8 @@ import (
 const (
 	kindWorkspace config.Kind = "workspace"
 	kindUser      config.Kind = "user"
+	// Not "plugin", which is the configuration of one.
+	kindInstalledPlugin config.Kind = "installed_plugin"
 )
 
 type authorKey struct{}

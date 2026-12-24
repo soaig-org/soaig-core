@@ -1763,6 +1763,118 @@ paths:
                       $ref: '#/components/schemas/PluginManifest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/marketplace:
+    get:
+      tags:
+      - Plugins
+      operationId: listMarketplace
+      summary: List the plugins that can be installed
+      description: Reads the catalog of `SOAIG_MARKETPLACE`. Only for administrators.
+      responses:
+        '200':
+          description: The plugins of the marketplace, with their versions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OfferedPlugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/MarketplaceOff'
+        '502':
+          $ref: '#/components/responses/MarketplaceUnreachable'
+  /v1/installed-plugins:
+    get:
+      tags:
+      - Plugins
+      operationId: listInstalledPlugins
+      summary: List the plugins that the gateways receive from the control plane
+      responses:
+        '200':
+          description: The installed plugins, by name. `GET /v1/plugins` also lists the ones of the image.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/InstalledPlugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/installed-plugins/{name}:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    put:
+      tags:
+      - Plugins
+      operationId: installPlugin
+      summary: Install a plugin, or change its version
+      description: The control plane downloads the packages, checks their signature, and gives them to the gateways,
+        which check it again. An installed plugin replaces the one of the image with the same name. Refused when a
+        configuration of the plugin is not valid with this version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: string
+                  description: The newest one that works with this version of Soaig by default.
+      responses:
+        '200':
+          description: The installed plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledPlugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/MarketplaceOff'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '502':
+          $ref: '#/components/responses/MarketplaceUnreachable'
+    delete:
+      tags:
+      - Plugins
+      operationId: uninstallPlugin
+      summary: Uninstall a plugin
+      description: The plugin of the image with the same name, if there is one, takes its place. Refused while a configuration
+        uses a plugin that would not exist any more.
+      responses:
+        '204':
+          description: Uninstalled.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/mcp/tools:
     post:
       tags:
@@ -2618,6 +2730,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    MarketplaceOff:
+      description: '`SOAIG_MARKETPLACE` is `off`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MarketplaceUnreachable:
+      description: The control plane cannot read the marketplace.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     TooLarge:
       description: The body is over 10 MB.
       content:
@@ -2940,7 +3064,7 @@ components:
           - delete
         workspace:
           type: string
-          description: Absent when a user, a group or a cluster changed.
+          description: Absent when a user, a group, a cluster or an installed plugin changed.
         kind:
           enum:
           - upstream
@@ -2956,6 +3080,7 @@ components:
           - ban
           - alerts
           - status_page
+          - installed_plugin
         name:
           type: string
         before:
@@ -4025,6 +4150,81 @@ components:
         provided_by:
           type: string
           description: Name of the plugin that brings it.
+    InstalledPlugin:
+      type: object
+      required:
+      - name
+      - version
+      - repository
+      - third_party
+      - installed_at
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        repository:
+          type: string
+          description: Where the source is.
+        third_party:
+          $ref: '#/components/schemas/ThirdParty'
+        installed_at:
+          $ref: '#/components/schemas/Time'
+    ThirdParty:
+      type: boolean
+      description: True when the source is not in a repository of Soaig. Soaig is then not responsible for its code,
+        which sees all the traffic of the gateways.
+    OfferedPlugin:
+      type: object
+      required:
+      - name
+      - summary
+      - category
+      - author
+      - license
+      - repository
+      - third_party
+      - installed
+      - versions
+      properties:
+        name:
+          type: string
+        summary:
+          type: string
+        category:
+          type: string
+        author:
+          type: string
+        license:
+          type: string
+          description: SPDX identifier.
+        repository:
+          type: string
+          description: Where the source is.
+        third_party:
+          $ref: '#/components/schemas/ThirdParty'
+        installed:
+          type:
+          - string
+          - 'null'
+          description: Version that the gateways receive, null when the plugin is not installed.
+        versions:
+          type: array
+          description: The newest first.
+          items:
+            type: object
+            required:
+            - version
+            - soaig
+            properties:
+              version:
+                type: string
+              soaig:
+                type: string
+                description: Versions of Soaig that it supports, such as `>=0.6.0 <1.0.0`.
+              problem:
+                type: string
+                description: Why this version cannot be installed here. Absent when it can.
     PluginManifest:
       type: object
       required:
