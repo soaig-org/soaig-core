@@ -7,4 +7,4 @@ priority: 1010
 phases: [access]
 scopes: [global, service, route]
 protocols: [http, grpc]
-soaig: ">=0.1.0 <1.0.0"
+soaig: ">=0.6.0 <1.0.0"

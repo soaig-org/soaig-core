@@ -14,7 +14,7 @@ In the portal, the button **Under attack…** of the page Security writes this f
 
 ## Who has a key
 
-- A client that [`key-auth`](../key-auth) or [`jwt`](../jwt) accepted.
+- A client that [`key-auth`](../key-auth) or [`jwt`](../jwt) accepted. A valid token is enough, even when it belongs to no consumer (`consumer_required: false`).
 - On a route that asks for no key, a client that sends a valid API key of the workspace in one of the `header_names` all the same. Give keys to your clients before you need them.
 - An address of the list `never`.
 

@@ -42,6 +42,9 @@ describe("under-attack", function()
       [soaig.crypto.sha256("elsewhere")] = { consumer = "c2" },
     } }
     local request = helpers.context(options)
+    if options.accepted then
+      soaig.credentials.accept(options.accepted)
+    end
     plugin.access(conf)
     return request
   end
@@ -99,6 +102,7 @@ describe("under-attack", function()
     local conf = settings({ refuse = true })
     assert.equal(503, start(conf).exited)
     assert.is_nil(start(conf, nil, { consumer = { id = "c1" } }).exited)
+    assert.is_nil(start(conf, nil, { accepted = { name = "jwt" } }).exited)
     assert.is_nil(start(conf, nil, { headers = { ["X-API-Key"] = KEY } }).exited)
     assert.is_nil(start(conf, nil, { headers = { ["X-API-Key"] = "Bearer " .. KEY } }).exited)
     assert.is_nil(start(conf, "198.51.100.3").exited)

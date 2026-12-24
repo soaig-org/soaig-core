@@ -593,6 +593,19 @@ function soaig.credentials.is_valid(kind, identifier)
   return consumer ~= nil and consumer.workspace == ctx.route.workspace
 end
 
+--- Tells the later plugins that this one verified the credential of the client, when no
+-- consumer has it. The upstream does not see it.
+function soaig.credentials.accept(credential)
+  context().credential = credential
+end
+
+--- Tells whether a plugin before this one verified the credential of the client, with or
+-- without a consumer.
+function soaig.credentials.accepted()
+  local ctx = context()
+  return ctx.consumer ~= nil or ctx.credential ~= nil
+end
+
 --- Value of a secret of the workspace, see soaig.secrets. Read it for each
 -- request: it may change. Returns nil when the gateway does not have it.
 function soaig.secrets.get(name)

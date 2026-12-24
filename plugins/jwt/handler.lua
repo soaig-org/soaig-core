@@ -329,6 +329,8 @@ function _M.access(conf)
     soaig.consumer.authenticate(consumer.id, { name = "jwt" })
   elseif conf.consumer_required then
     return soaig.response.error(403, "forbidden", "This token does not belong to a known consumer.")
+  else
+    soaig.credentials.accept({ name = "jwt" })
   end
   if conf.hide_credentials then
     soaig.request.clear_header("authorization")
