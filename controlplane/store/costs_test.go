@@ -149,7 +149,7 @@ func TestForgottenReportsAreNotCountedAgain(t *testing.T) {
 // A budget counts every call of its scope, whatever its price came from.
 func TestCostBudgets(t *testing.T) {
 	s := open(t, testdb.New(t))
-	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	const plugins = `
