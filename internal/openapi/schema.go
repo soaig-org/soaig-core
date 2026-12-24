@@ -114,8 +114,14 @@ func (c *converter) define(reference string) (string, error) {
 	name = unique(name, c.taken)
 	c.names[reference] = name // before the conversion, which may come back here
 	converted, err := c.convert(target)
+	if err != nil {
+		// The tool may do without the parameter that needed it.
+		delete(c.names, reference)
+		delete(c.definitions, name)
+		return "", err
+	}
 	c.definitions[name] = converted
-	return name, err
+	return name, nil
 }
 
 // modernize replaces the keywords of OpenAPI 3.0 that JSON Schema has dropped.
