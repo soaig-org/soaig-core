@@ -43,14 +43,6 @@ describe("metrics", function()
     assert.matches("# TYPE up gauge\nup 0.500000\n", metrics.render({ { name = "up", help = "Up.", value = 0.5 } }))
   end)
 
-  it("flushes on a timer", function()
-    local request = helpers.request()
-    metrics.init_worker()
-    metrics.inc("hits_total", "")
-    request.timer.callback()
-    assert.matches("hits_total 1", metrics.render())
-  end)
-
   it("reports a metric that does not fit", function()
     local request = helpers.request()
     request.shared = { soaig_metrics = { incr = function() return nil, "no memory" end } }

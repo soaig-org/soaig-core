@@ -112,13 +112,6 @@ describe("costs", function()
     assert.equal(20000 - #request.logs, #cjson.decode((costs.report())).items)
   end)
 
-  it("flushes on a timer", function()
-    costs.init_worker()
-    costs.record(route, nil, 1, "EUR")
-    ngx.timer.callback()
-    assert.is_string(costs.report())
-  end)
-
   describe("when the gateway stops", function()
     local folder
 

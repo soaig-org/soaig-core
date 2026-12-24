@@ -8,7 +8,6 @@ local floor = math.floor
 
 local _M = {}
 
-local FLUSH_SECONDS = 1
 -- The hour is made of steps, and moves forward by one of them.
 local STEP = 600
 local STEPS = 6
@@ -46,12 +45,6 @@ function _M.flush()
       dict:incr(step .. "|" .. country .. "|" .. workspace, requests, 0, KEEP)
     end
   end
-end
-
-function _M.init_worker()
-  assert(ngx.timer.every(FLUSH_SECONDS, function()
-    _M.flush()
-  end))
 end
 
 --- The countries of each workspace. The ones that sent the most requests come first.

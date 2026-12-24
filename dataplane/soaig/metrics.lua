@@ -7,7 +7,6 @@ local sort = table.sort
 
 local _M = {}
 
-local FLUSH_SECONDS = 1
 local BUCKETS = { 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10 }
 
 local families = {}
@@ -59,12 +58,6 @@ function _M.flush()
       ngx.log(ngx.ERR, "metric dropped: ", err)
     end
   end
-end
-
-function _M.init_worker()
-  assert(ngx.timer.every(FLUSH_SECONDS, function()
-    _M.flush()
-  end))
 end
 
 local function format_number(value)

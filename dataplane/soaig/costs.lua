@@ -9,7 +9,6 @@ local to_hex = require("resty.string").to_hex
 
 local _M = {}
 
-local FLUSH_SECONDS = 1
 local RUN_BYTES = 8
 -- What the last worker waits for the agent, when the gateway stops.
 local LAST_REPORT_SECONDS = 3
@@ -92,12 +91,6 @@ end
 -- configuration again.
 function _M.init()
   ngx.shared.soaig_costs:safe_add(RUN, to_hex(random.bytes(RUN_BYTES)))
-end
-
-function _M.init_worker()
-  assert(ngx.timer.every(FLUSH_SECONDS, function()
-    _M.flush()
-  end))
 end
 
 --- Leaves a file to the agent, which removes it once the control plane has the counts.
