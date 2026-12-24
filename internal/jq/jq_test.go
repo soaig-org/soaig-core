@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/soaig-org/soaig-core/internal/jq"
 )
@@ -105,6 +106,30 @@ func TestValidate(t *testing.T) {
 	if err := jq.Validate(".a |"); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestExamplesDoNotDelayValidate(t *testing.T) {
+	received := install(t, "exec /bin/sleep 30")
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = jq.Try(ctx, jq.Trial{Filter: "slow"})
+	}()
+	for received() == "" {
+		time.Sleep(time.Millisecond)
+	}
+	install(t, "echo '{}'")
+	if err := jq.Validate(".quick"); err != nil {
+		t.Error(err)
+	}
+	select {
+	case <-ended:
+		t.Error("the filter waited for the example")
+	default:
+	}
+	cancel()
+	<-ended
 }
 
 func TestValidateForgets(t *testing.T) {

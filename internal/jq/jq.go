@@ -49,11 +49,19 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Column, e.Message)
 }
 
-// turn lets one trial run at a time: each may take 64 MiB.
-var turn = make(chan struct{}, 1)
+// Each trial may take 64 MiB: one runs at a time. The configurations have their own turn,
+// so that the examples of a user never delay the changes of another one.
+var (
+	examples = make(chan struct{}, 1)
+	checks   = make(chan struct{}, 1)
+)
 
 // Try runs a filter. The program ends by itself after a second.
 func Try(ctx context.Context, trial Trial) (Outcome, error) {
+	return run(ctx, examples, trial)
+}
+
+func run(ctx context.Context, turn chan struct{}, trial Trial) (Outcome, error) {
 	path, err := exec.LookPath(program)
 	if err != nil {
 		return Outcome{}, ErrMissing
@@ -109,7 +117,7 @@ func Validate(value any) error {
 	if known {
 		return nil
 	}
-	outcome, err := Try(context.Background(), Trial{Filter: filter})
+	outcome, err := run(context.Background(), checks, Trial{Filter: filter})
 	if errors.Is(err, ErrMissing) {
 		return nil
 	}
