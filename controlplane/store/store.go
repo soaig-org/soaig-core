@@ -40,6 +40,8 @@ var (
 	ErrNoRole   = errors.New("no group of this person has a role")
 	// ErrEmailTaken is returned when another user signs in with the address.
 	ErrEmailTaken = errors.New("another user has this address")
+	// ErrNoManager is returned when the manager of a workspace is not a user.
+	ErrNoManager = errors.New("the manager is not a user")
 )
 
 // Store gives access to the database.

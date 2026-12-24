@@ -168,7 +168,7 @@ func TestPluginInTheListOfAWorkspace(t *testing.T) {
 	}
 	listed := func(plugins ...string) {
 		t.Helper()
-		if _, err := s.LimitWorkspace(t.Context(), "default", func(l *store.Limits) { l.Plugins = plugins }); err != nil {
+		if _, err := s.UpdateWorkspace(t.Context(), "default", func(l *store.Settings) { l.Plugins = plugins }); err != nil {
 			t.Fatal(err)
 		}
 	}

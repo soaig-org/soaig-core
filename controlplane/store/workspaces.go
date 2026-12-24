@@ -13,26 +13,46 @@ import (
 // Workspace isolates the entities of a team or an environment.
 type Workspace struct {
 	Name string `json:"name"`
-	Limits
-	CreatedAt time.Time `json:"created_at"`
+	Settings
+	// ManagerProfile lets the people of the workspace write to the manager. Nil without one.
+	ManagerProfile *Profile  `json:"manager_profile,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
-// Limits are what an administrator lets a workspace use. Nil when there is no limit.
-type Limits struct {
-	// Hosts are the only ones that its routes serve.
+// Settings are what an administrator decides for a workspace.
+type Settings struct {
+	// Hosts are the only ones that its routes serve. Nil when there is no limit.
 	Hosts []string `json:"hosts"`
-	// Plugins are the only ones that it may configure.
+	// Plugins are the only ones that it may configure. Nil when there is no limit.
 	Plugins []string `json:"plugins"`
+	// Manager is the name of the user to contact, who gets no right from it. Nil when there is none.
+	Manager *string `json:"manager"`
 }
 
-const workspaceColumns = "name, hosts, plugins, created_at"
+// selectWorkspaces reads the given rows of workspaces, with the profile of their managers.
+func selectWorkspaces(source string) string {
+	return `SELECT w.name, w.hosts, w.plugins, w.manager, w.created_at,
+		COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), COALESCE(u.email, '')
+		FROM ` + source + ` w LEFT JOIN users u ON u.name = w.manager`
+}
+
+func scanWorkspace(row pgx.CollectableRow) (Workspace, error) {
+	var w Workspace
+	var profile Profile
+	err := row.Scan(&w.Name, &w.Hosts, &w.Plugins, &w.Manager, &w.CreatedAt,
+		&profile.FirstName, &profile.LastName, &profile.Email)
+	if w.Manager != nil {
+		w.ManagerProfile = &profile
+	}
+	return w, err
+}
 
 func listWorkspaces(ctx context.Context, q querier) ([]Workspace, error) {
-	rows, err := q.Query(ctx, "SELECT "+workspaceColumns+" FROM workspaces ORDER BY name")
+	rows, err := q.Query(ctx, selectWorkspaces("workspaces")+" ORDER BY w.name")
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Workspace])
+	return pgx.CollectRows(rows, scanWorkspace)
 }
 
 // queryWorkspace runs a statement that returns one workspace.
@@ -41,11 +61,11 @@ func queryWorkspace(ctx context.Context, q querier, sql string, args ...any) (Wo
 	if err != nil {
 		return Workspace{}, err
 	}
-	return one(pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Workspace]))
+	return one(pgx.CollectExactlyOneRow(rows, scanWorkspace))
 }
 
 func getWorkspace(ctx context.Context, q querier, name string) (Workspace, error) {
-	return queryWorkspace(ctx, q, "SELECT "+workspaceColumns+" FROM workspaces WHERE name = $1", name)
+	return queryWorkspace(ctx, q, selectWorkspaces("workspaces")+" WHERE w.name = $1", name)
 }
 
 // Workspaces lists the workspaces by name.
@@ -58,12 +78,12 @@ func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
 	return getWorkspace(ctx, s.pool, name)
 }
 
-// CreateWorkspace adds an empty workspace, with its limits.
-func (s *Store) CreateWorkspace(ctx context.Context, name string, limits Limits) (Workspace, error) {
+// CreateWorkspace adds an empty workspace, with its settings.
+func (s *Store) CreateWorkspace(ctx context.Context, name string, settings Settings) (Workspace, error) {
 	created, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
 		workspace, err := queryWorkspace(ctx, tx,
-			"INSERT INTO workspaces (name, hosts, plugins) VALUES ($1, $2, $3) RETURNING "+workspaceColumns,
-			name, limits.Hosts, limits.Plugins)
+			"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager) VALUES ($1, $2, $3, $4) RETURNING *) "+
+				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager)
 		return workspace, AuditEntry{Action: config.ActionCreate}, err
 	})
 	if sqlState(err) == uniqueViolation {
@@ -72,19 +92,19 @@ func (s *Store) CreateWorkspace(ctx context.Context, name string, limits Limits)
 	return created, err
 }
 
-// LimitWorkspace changes the limits of a workspace. No other write runs between
+// UpdateWorkspace changes the settings of a workspace. No other write runs between
 // the reading of the current ones and the saving of the new ones.
-func (s *Store) LimitWorkspace(ctx context.Context, name string, change func(*Limits)) (Workspace, error) {
+func (s *Store) UpdateWorkspace(ctx context.Context, name string, change func(*Settings)) (Workspace, error) {
 	return s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
 		before, err := getWorkspace(ctx, tx, name)
 		if err != nil {
 			return Workspace{}, AuditEntry{}, err
 		}
-		limits := before.Limits
-		change(&limits)
+		settings := before.Settings
+		change(&settings)
 		after, err := queryWorkspace(ctx, tx,
-			"UPDATE workspaces SET hosts = $2, plugins = $3 WHERE name = $1 RETURNING "+workspaceColumns,
-			name, limits.Hosts, limits.Plugins)
+			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4 WHERE name = $1 RETURNING *) "+
+				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager)
 		return after, AuditEntry{Action: config.ActionUpdate, Before: describeWorkspace(before)}, err
 	})
 }
@@ -117,6 +137,9 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 		}
 		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(withProvided(catalog, entities), saved.Name))
 	})
+	if sqlState(err) == foreignKeyViolation {
+		return Workspace{}, ErrNoManager
+	}
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -138,7 +161,7 @@ func limitsOf(ctx context.Context, tx pgx.Tx) (config.HostLimits, config.PluginL
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {
-	document, _ := json.Marshal(w.Limits) // strings only
+	document, _ := json.Marshal(w.Settings) // strings only
 	return document
 }
 

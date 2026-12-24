@@ -173,7 +173,7 @@ func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
 
 func TestDeletedWorkspaceLeavesGroups(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "payments", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "payments", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	putGroup(t, s, "team", roles("payments", store.RoleEditor))

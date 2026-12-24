@@ -59,7 +59,7 @@ func TestCostsAddWhatIsNew(t *testing.T) {
 
 func TestCostsAreFiltered(t *testing.T) {
 	s := open(t, testdb.New(t))
-	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	last := time.Now().UTC().AddDate(0, 0, -time.Now().UTC().Day()).Format("2006-01")
@@ -92,7 +92,7 @@ func TestCostsAreFiltered(t *testing.T) {
 func TestCostsOfAClusterStayInItsWorkspaces(t *testing.T) {
 	s := open(t, testdb.New(t))
 	for _, name := range []string{"shop", "bank"} {
-		if _, err := s.CreateWorkspace(t.Context(), name, store.Limits{}); err != nil {
+		if _, err := s.CreateWorkspace(t.Context(), name, store.Settings{}); err != nil {
 			t.Fatal(err)
 		}
 	}
