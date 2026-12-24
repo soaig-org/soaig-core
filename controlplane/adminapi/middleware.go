@@ -28,7 +28,7 @@ func (s *server) log(next http.Handler) http.Handler {
 		recorded.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(recorded, r)
 		level := slog.LevelInfo
-		if isProbe(r.URL.Path) {
+		if isOpen(r.URL.Path) {
 			level = slog.LevelDebug
 		}
 		s.Logger.Log(r.Context(), level, "request", "method", r.Method, "path", r.URL.Path,

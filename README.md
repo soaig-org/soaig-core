@@ -123,6 +123,19 @@ curl -X PUT http://localhost:8001/v1/workspaces/default/alerts -H "Authorization
   -d '{"addresses":["team@example.com"],"min_severity":"critical"}'
 ```
 
+### Status page
+
+An administrator can publish the state of some services of a workspace. Anybody who has the link reads the page, without an account: the state now, the availability of the last 30 days and the incidents, under the names that you choose.
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/default/status-page -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"title":"My shop","time_zone":"Europe/Paris","services":[{"service":"orders","name":"Payment"}]}'
+```
+
+The answer has the `path` of the page, such as `/status/<token>`. Let your reverse proxy open `/status/` to the public, and nothing else of this port. `DELETE` on the same address closes the page, and its link never works again.
+
+### Agents
+
 An AI agent can look for the cause. `SOAIG_MCP=on` opens `/mcp` on the port of the Admin API, over the [Model Context Protocol](https://modelcontextprotocol.io), with six tools that only read: problems, gateways, services, attacks, changes and token budgets. Give the agent a token of a user that opens nothing else, with the scope `monitoring`:
 
 ```bash
@@ -289,7 +302,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, and what each month cost, in the portal, in an API and as a CSV file | Spending limit, price of the tokens of a model |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, renewed without restart | ACME |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, and MCP server for the agents that watch | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -325,7 +338,7 @@ Control plane:
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
 | `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
-| `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. Everyone without it |
+| `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. The status pages stay open. Everyone without it |
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` header is believed |
 | `SOAIG_OIDC_ISSUER` | | Address of the OpenID Connect provider. Without it, people sign in with a password |
 | `SOAIG_OIDC_CLIENT_ID`, `SOAIG_OIDC_CLIENT_SECRET` | | What the provider gave you for Soaig. Required with an issuer |
