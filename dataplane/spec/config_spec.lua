@@ -20,6 +20,7 @@ describe("config", function()
   after_each(function()
     os.getenv = getenv -- luacheck: ignore
     os.remove(file)
+    os.execute("rm -rf " .. file .. ".next")
     helpers.reset()
   end)
 
@@ -98,6 +99,42 @@ describe("config", function()
     write('{"format":1,"version":6}')
     config.reload()
     assert.is_nil(config.last_error())
+  end)
+
+  local function propose(content)
+    local active = file
+    file = active .. ".next"
+    write(content)
+    file = active
+  end
+
+  it("puts a new snapshot in the place of the previous one, once it is good", function()
+    write('{"format":1,"version":4}')
+    start()
+    propose("{")
+    assert.is_nil(config.reload())
+    -- What a restart would load.
+    assert.equal(4, config.read().version)
+    propose('{"format":1,"version":5}')
+    assert.equal(5, config.reload().version)
+    assert.equal(5, config.current().version)
+    assert.equal(5, config.read().version)
+    assert.is_nil(io.open(file .. ".next"))
+  end)
+
+  it("may try again when the new snapshot cannot take its place", function()
+    write('{"format":1,"version":4}')
+    start()
+    propose('{"format":1,"version":5}')
+    local rename = os.rename
+    os.rename = function() return nil, "no space" end -- luacheck: ignore
+    local built, err, again = config.reload()
+    os.rename = rename -- luacheck: ignore
+    assert.is_nil(built)
+    assert.equal("no space", err)
+    assert.is_true(again)
+    assert.equal(4, config.current().version)
+    assert.equal(4, config.read().version)
   end)
 
   it("reports workers that do not follow", function()

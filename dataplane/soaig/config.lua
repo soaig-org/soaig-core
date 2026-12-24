@@ -2,8 +2,8 @@
 --
 -- The snapshot is a local file, written by soaig-agent or by hand in
 -- standalone mode. A reload is requested on the control socket: one worker
--- validates the file, then bumps a generation in shared memory and every worker
--- swaps its own copy. A request keeps the snapshot it started with.
+-- validates the new file, puts it in the place of the previous one, then bumps a
+-- generation in shared memory and every worker swaps its own copy. A request keeps the snapshot it started with.
 local cjson = require "cjson.safe"
 local file = require "soaig.file"
 local health = require "soaig.health"
@@ -34,9 +34,15 @@ function _M.folder()
   return path():match("^(.*)/") or "."
 end
 
---- Reads and compiles the snapshot file without activating it.
-function _M.read()
-  local content, err = file.read(path())
+--- Where the agent puts a new snapshot. Until it is known to be good, the previous file
+-- stays: a restart at any time finds a configuration that works.
+local function candidate()
+  return path() .. ".next"
+end
+
+--- Reads and compiles a snapshot file, the active one by default, without activating it.
+function _M.read(name)
+  local content, err = file.read(name or path())
   if not content then
     return nil, err
   end
@@ -137,14 +143,35 @@ local function all_applied(generation)
   return true
 end
 
---- Validates the snapshot file, activates it on every worker and waits for them.
+--- Validates the new snapshot, or the active file when there is none, and keeps it.
+-- The third result is true when the file is good and may be tried again.
+local function accept()
+  local name = candidate()
+  local found = io.open(name)
+  if not found then
+    return _M.read()
+  end
+  found:close()
+  local built, err = _M.read(name)
+  if not built then
+    return nil, err
+  end
+  local renamed
+  renamed, err = os.rename(name, path())
+  if not renamed then
+    return nil, err, true
+  end
+  return built
+end
+
+--- Validates the new snapshot, activates it on every worker and waits for them.
 -- The third result is true when the file is good and may be tried again.
 function _M.reload()
   local dict = ngx.shared.soaig_control
-  local built, err = _M.read()
+  local built, err, again = accept()
   if not built then
     dict:set(LAST_ERROR, err)
-    return nil, err
+    return nil, err, again
   end
   local generation = dict:incr(GENERATION, 1, 0)
   local deadline = ngx.now() + APPLY_TIMEOUT_SECONDS

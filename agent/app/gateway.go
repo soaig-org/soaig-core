@@ -68,7 +68,7 @@ type refusedError struct{ message string }
 
 func (e *refusedError) Error() string { return "the gateway refused the snapshot: " + e.message }
 
-// reload asks the gateway to load its file. The gateway may still be starting:
+// reload asks the gateway to load the new snapshot. The gateway may still be starting:
 // it is retried for a while.
 func (g *gateway) reload(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, reloadTimeout)
