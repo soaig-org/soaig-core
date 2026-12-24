@@ -75,7 +75,7 @@ plugins:
 
 `detect` refuses nothing and writes the attacks in the logs. The page **Security** of the portal shows them, and ignores a rule that takes a harmless request for an attack. Then change to `block`. You can also add [your own rules](https://soaig.org/plugins/security/#add-your-own-rules), and the plugin [`ban`](plugins/ban) refuses for a while the addresses that insist.
 
-An inspection takes time: read [what it costs](https://soaig.org/performance/#the-impact-of-the-waf) before you turn it on everywhere.
+An inspection takes time: turn it on route by route, where it is useful. [The page of the WAF](https://soaig.org/waf/) shows what it finds, an attack to try and what it costs.
 
 ## Update
 
