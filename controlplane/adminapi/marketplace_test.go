@@ -112,7 +112,10 @@ func TestInstallPlugins(t *testing.T) {
 	if saved["config"].(map[string]any)["text"] != "hi" {
 		t.Errorf("got %v", saved)
 	}
-	// The previous one does not know it.
+	// The previous one does not know it: a default goes away, but not what someone chose.
+	c.do("PUT", "/v1/installed-plugins/hello", `{"version":"0.1.0"}`, http.StatusOK)
+	c.do("PUT", "/v1/installed-plugins/hello", `{}`, http.StatusOK)
+	c.do("PUT", "/v1/workspaces/default/plugins/greet", `{"name":"greet","plugin":"hello","config":{"text":"hey"}}`, http.StatusOK)
 	refused := c.do("PUT", "/v1/installed-plugins/hello", `{"version":"0.1.0"}`, http.StatusUnprocessableEntity)
 	problem := refused["error"].(map[string]any)["problems"].([]any)[0].(map[string]any)
 	if problem["entity"] != "default/plugin/greet" {
@@ -135,15 +138,27 @@ func TestInstallPlugins(t *testing.T) {
 		t.Errorf("got %v", left)
 	}
 	changes := c.do("GET", "/v1/audit?kind=installed_plugin", "", http.StatusOK)["items"].([]any)
-	if len(changes) != 3 {
+	if len(changes) != 5 {
 		t.Errorf("got %d changes: %v", len(changes), changes)
 	}
 
 	// A plugin replaces the one of the image, which comes back afterwards.
 	c.do("PUT", "/v1/installed-plugins/mock", `{}`, http.StatusOK)
+	c.do("PUT", "/v1/workspaces/default", `{"plugins":["mock"]}`, http.StatusOK)
 	mock := `{"name":"m","plugin":"mock","config":{"body":"x"}}`
 	c.do("POST", "/v1/workspaces/default/plugins", mock, http.StatusUnprocessableEntity)
 	c.do("DELETE", "/v1/installed-plugins/mock", "", http.StatusNoContent)
+}
+
+func TestPluginWithBrokenSchema(t *testing.T) {
+	m := newMarket(t)
+	m.add("hello", "0.1.0", someone, "[")
+	c, s := newClient(t)
+	c.handler = handlerWith(t, s, m.options)
+	answer := c.do("PUT", "/v1/installed-plugins/hello", `{}`, http.StatusUnprocessableEntity)
+	if problems := answer["error"].(map[string]any)["problems"].([]any); !strings.Contains(problems[0].(map[string]any)["message"].(string), "schema.json") {
+		t.Errorf("got %v", problems)
+	}
 }
 
 func TestRefusedInstallations(t *testing.T) {
@@ -151,6 +166,8 @@ func TestRefusedInstallations(t *testing.T) {
 	m.add("hello", "0.1.0", someone, optional)
 	m.add("lost", "0.1.0", someone, optional)
 	m.add("changed", "0.1.0", someone, optional)
+	m.add("partial", "0.1.0", someone, optional)
+	m.catalog.Plugins[3].Versions[0].Packages[0].Platform = "linux/amd64"
 	m.catalog.Plugins[0].Versions = append(m.catalog.Plugins[0].Versions, marketplace.Version{Version: "0.0.1", Withdrawn: "It leaks."})
 	m.save()
 	if err := os.Remove(filepath.Join(m.dir, "lost-0.1.0.tar.gz")); err != nil {
@@ -167,6 +184,7 @@ func TestRefusedInstallations(t *testing.T) {
 		{"hello", `{"version":"0.0.1"}`, http.StatusUnprocessableEntity},
 		{"hello", `{"other":1}`, http.StatusUnprocessableEntity},
 		{"changed", `{}`, http.StatusUnprocessableEntity},
+		{"partial", `{"version":"0.1.0"}`, http.StatusUnprocessableEntity},
 		{"lost", `{}`, http.StatusBadGateway},
 	} {
 		answer := c.do("PUT", "/v1/installed-plugins/"+test.name, test.body, test.status)

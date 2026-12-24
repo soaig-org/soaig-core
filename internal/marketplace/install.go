@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 
 	"go.yaml.in/yaml/v3"
@@ -75,8 +74,8 @@ func (r *Release) Files(content []byte, keys Keys, soaig string) (config.PluginF
 	if err := r.Verify(content, keys); err != nil {
 		return files, err
 	}
-	err := walk(content, func(header *tar.Header, archive io.Reader) (err error) {
-		switch path.Clean(header.Name) {
+	err := walkPlugin(content, r.Name, func(file string, _ *tar.Header, archive io.Reader) (err error) {
+		switch file {
 		case r.Name + "/plugin.yaml":
 			files.Manifest, err = io.ReadAll(archive)
 		case r.Name + "/schema.json":

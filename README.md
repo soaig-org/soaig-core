@@ -222,7 +222,9 @@ curl -X PUT http://localhost:8001/v1/installed-plugins/mock \
   -d '{"version": "0.1.2"}'
 ```
 
-Without a version, it is the newest one that works with your Soaig. The control plane and the gateways check the signature of the package. `DELETE` on the same address uninstalls the plugin, unless a configuration still uses it. Nothing is updated without you: after an update of Soaig, look at the versions of your plugins too. When `third_party` is true, the plugin does not come from Soaig, which is not responsible for its code: install it only if you trust its author.
+Update every gateway to 0.6.0 or later first: an older one does not know the installed plugins, and refuses a configuration that uses them.
+
+Without a version, it is the newest one that works with your Soaig. The control plane and the gateways check the signature of the package. `DELETE` on the same address uninstalls the plugin, unless a configuration or the list of a workspace still names it. Nothing is updated without you: after an update of Soaig, look at the versions of your plugins too. When `third_party` is true, the plugin does not come from Soaig, which is not responsible for its code: install it only if you trust its author.
 
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
@@ -370,7 +372,7 @@ Control plane:
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 
-Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketplaces than the one of Soaig, separated by commas. Whoever holds one of these keys can run code in your gateways.
+Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketplaces than the one of Soaig, separated by commas. Give them to every gateway before you install a plugin of another marketplace: a gateway that does not have the key refuses every new configuration. Whoever holds one of these keys can run code in your gateways.
 
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 

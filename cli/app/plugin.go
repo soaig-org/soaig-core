@@ -88,7 +88,7 @@ func pluginPack(_ context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	if !slices.Contains([]string{marketplace.AnyPlatform, "linux/amd64", "linux/arm64"}, *platform) {
+	if !slices.Contains(append([]string{marketplace.AnyPlatform}, marketplace.Platforms...), *platform) {
 		return fmt.Errorf("%q is not a platform of the gateway", *platform)
 	}
 	dir := flags.Arg(0)

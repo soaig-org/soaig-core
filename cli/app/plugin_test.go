@@ -39,6 +39,7 @@ func TestPlugin(t *testing.T) {
 	run(t, nil, "", "certs", "--dir", keys, "--host", "cp", "--data-plane", "node").want(t, 0, "")
 	writeFile(t, filepath.Join(plugin, "plugin.yaml"), "name: hello\nversion: 0.1.0\nscopes: [global]\nsoaig: \">=0.1.0\"")
 	writeFile(t, filepath.Join(plugin, "schema.json"), "{}")
+	writeFile(t, filepath.Join(plugin, "handler.lua"), "return {}")
 	market := publish(t, keys, plugin, "https://github.com/soaig-org/soaig-core")
 	public := filepath.Join(keys, "node", "signing.pub")
 
@@ -67,6 +68,8 @@ func TestPluginOfAThirdParty(t *testing.T) {
 	keys, plugin := t.TempDir(), t.TempDir()
 	run(t, nil, "", "certs", "--dir", keys, "--host", "cp", "--data-plane", "node").want(t, 0, "")
 	writeFile(t, filepath.Join(plugin, "plugin.yaml"), "name: hello\nversion: 0.1.0\nsoaig: \">=0.1.0\"")
+	writeFile(t, filepath.Join(plugin, "schema.json"), "{}")
+	writeFile(t, filepath.Join(plugin, "handler.lua"), "return {}")
 	const warning = "Soaig is not responsible for its code"
 	for repository, warned := range map[string]bool{
 		"https://github.com/soaig-org/soaig-core":    false,

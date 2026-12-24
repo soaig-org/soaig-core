@@ -615,6 +615,35 @@ func TestCatalogWithInstalledPlugins(t *testing.T) {
 	}
 }
 
+func TestConvertToAnOlderVersion(t *testing.T) {
+	version := func(option string) *config.Catalog {
+		t.Helper()
+		schema := `{"additionalProperties":false,"properties":{` + option + `"rules":{"items":{"additionalProperties":false,"properties":{` + option + `"name":{}}}}}}`
+		extended, err := catalog(t).With(map[string]config.PluginFiles{
+			"hello": {Manifest: []byte("name: hello\nscopes: [global]"), Schema: []byte(schema)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return extended
+	}
+	older, newer := version(""), version(`"shiny":{"default":{},"properties":{"level":{"default":3}}},"sharp":{},`)
+	for options, want := range map[string]string{
+		`{"shiny":{},"rules":[{"name":"a","shiny":{"level":3}}]}`: `{"rules":[{"name":"a"}]}`,
+		`{"shiny":{"level":4}}`:                                   "",
+		`{"rules":[{"shiny":{"level":4}}]}`:                       "",
+		`{"sharp":1}`:                                             "",
+	} {
+		converted, err := older.Convert(newer, []byte(`{"name":"greet","plugin":"hello","config":`+options+`}`))
+		if (err == nil) != (want != "") || !strings.Contains(string(converted), want) {
+			t.Errorf("%s: got %s, %v", options, converted, err)
+		}
+	}
+	if _, err := older.Convert(newer, []byte("{")); err == nil {
+		t.Error("invalid JSON is accepted")
+	}
+}
+
 func TestManifestsNameTheirAuthor(t *testing.T) {
 	for _, info := range catalog(t).Plugins() {
 		if info.Author != "Soaig" {

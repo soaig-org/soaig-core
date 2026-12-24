@@ -1824,7 +1824,8 @@ paths:
       summary: Install a plugin, or change its version
       description: The control plane downloads the packages, checks their signature, and gives them to the gateways,
         which check it again. An installed plugin replaces the one of the image with the same name. Refused when a
-        configuration of the plugin is not valid with this version.
+        configuration of the plugin is not valid with this version, or when the plugin has no package for a platform
+        of the gateway image. The defaults of the options that this version does not have are removed.
       requestBody:
         required: true
         content:
@@ -1863,7 +1864,7 @@ paths:
       operationId: uninstallPlugin
       summary: Uninstall a plugin
       description: The plugin of the image with the same name, if there is one, takes its place. Refused while a configuration
-        uses a plugin that would not exist any more.
+        uses a plugin that would not exist any more, or while the list of a workspace names it.
       responses:
         '204':
           description: Uninstalled.

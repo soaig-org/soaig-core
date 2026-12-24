@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -171,6 +172,55 @@ func applyDefaults(schema map[string]any, value any) {
 			for _, item := range value {
 				applyDefaults(items, item)
 			}
+		}
+	}
+}
+
+// dropUnknownDefaults removes the properties that the schema next refuses, when they hold
+// the default of the schema previous, at every level that both describe.
+func dropUnknownDefaults(previous, next map[string]any, value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		before, _ := previous["properties"].(map[string]any)
+		after, _ := next["properties"].(map[string]any)
+		for name, raw := range before {
+			current, present := value[name]
+			if !present {
+				continue
+			}
+			property, _ := raw.(map[string]any)
+			if kept, ok := after[name]; ok {
+				kept, _ := kept.(map[string]any)
+				dropUnknownDefaults(property, kept, current)
+			} else if next["additionalProperties"] == false && isDefault(property, current) {
+				delete(value, name)
+			}
+		}
+	case []any:
+		before, _ := previous["items"].(map[string]any)
+		after, _ := next["items"].(map[string]any)
+		for _, item := range value {
+			dropUnknownDefaults(before, after, item)
+		}
+	}
+}
+
+// isDefault tells whether a value is the default of its schema. Each time that a document
+// is normalized, applyDefaults may fill in one more level of it.
+func isDefault(schema map[string]any, value any) bool {
+	fallback, ok := schema["default"]
+	if !ok {
+		return false
+	}
+	filled := clone(fallback)
+	for {
+		if reflect.DeepEqual(filled, value) {
+			return true
+		}
+		before := clone(filled)
+		applyDefaults(schema, filled)
+		if reflect.DeepEqual(filled, before) {
+			return false
 		}
 	}
 }
