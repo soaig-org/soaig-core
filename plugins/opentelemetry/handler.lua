@@ -8,6 +8,9 @@ local _M = { name = "opentelemetry", version = "0.3.0", priority = 2100 }
 local SERVER, ERROR = 2, 2
 
 local function attribute(name, value)
+  if type(value) == "table" then
+    return { key = name, value = value }
+  end
   if type(value) == "number" then
     -- OTLP writes 64-bit integers as strings.
     value = value % 1 == 0 and { intValue = tostring(value) } or { doubleValue = value }
@@ -15,6 +18,12 @@ local function attribute(name, value)
     value = { stringValue = value }
   end
   return { key = name, value = value }
+end
+
+--- A duration stays a decimal number when it is 0: a store of traces gives each
+-- attribute a single type.
+local function duration(seconds)
+  return seconds and { doubleValue = seconds }
 end
 
 function _M.prepare(config)
@@ -79,7 +88,7 @@ local function model_attributes(llm)
     { "gen_ai.operation.name", llm.operation == "embeddings" and "embeddings" or "chat" },
     { "gen_ai.provider.name", llm.format },
     { "gen_ai.request.model", llm.model },
-    { "gen_ai.response.time_to_first_chunk", llm.first_chunk },
+    { "gen_ai.response.time_to_first_chunk", duration(llm.first_chunk) },
     { "gen_ai.usage.input_tokens", llm.input_tokens },
     { "gen_ai.usage.cache_read.input_tokens", llm.cached_input_tokens },
     { "gen_ai.usage.cache_creation.input_tokens", llm.cache_write_tokens },
@@ -119,7 +128,7 @@ function _M.log(conf)
     { "soaig.route", request.route },
     { "soaig.consumer", request.consumer },
     { "soaig.upstream.address", request.upstream },
-    { "soaig.upstream.duration", request.upstream_duration },
+    { "soaig.upstream.duration", duration(request.upstream_duration) },
   })
   add(attributes, model_attributes(request.llm))
   conf.queue:push({

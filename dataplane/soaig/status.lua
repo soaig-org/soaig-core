@@ -16,9 +16,9 @@ local traffic = require "soaig.traffic"
 
 local _M = {}
 
--- A request on its way to a service takes a second connection: with half of them
--- open by clients, none may be left.
-local MANY_CONNECTIONS = 0.5
+-- A request on its way to a service takes a second connection: when clients open half
+-- of them, none is left. The warning must come before.
+local MANY_CONNECTIONS = 0.4
 
 local started_at, worker_connections
 

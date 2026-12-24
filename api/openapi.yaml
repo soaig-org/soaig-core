@@ -3338,7 +3338,7 @@ components:
           properties:
             saturated:
               type: boolean
-              description: A worker is saturated, or clients hold half of `connections_limit` or more.
+              description: A worker is saturated, or clients hold 40% of `connections_limit` or more.
             connections_active:
               type: integer
               description: Connections opened by clients.

@@ -82,7 +82,11 @@ describe("http client", function()
     assert.is_true(http.post("http://api.test/", { A = "1" }, "{}"))
     assert.equal("POST", calls.request.method)
     status = 401
-    assert.same({ nil, "status 401" }, { http.post("http://api.test/", {}, "{}") })
+    assert.same({ nil, "status 401", true }, { http.post("http://api.test/", {}, "{}") })
+    for _, temporary in ipairs({ 408, 429, 503 }) do
+      status = temporary
+      assert.same({ nil, "status " .. status, false }, { http.post("http://api.test/", {}, "{}") })
+    end
     assert.same({ nil, "bad uri" }, { http.post("nothing", {}, "{}") })
   end)
 

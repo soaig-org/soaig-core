@@ -11,7 +11,7 @@ A worker of nginx uses one CPU and handles its events in turn. When it is full, 
 - The figures cover the last minute. A worker is saturated after a whole minute at 90% of a CPU, or with an average lag of 10 ms. A peak or one long event is not a saturation, but the longest lag stays visible.
 - A worker that is stuck cannot say it. The others see that it published nothing for 10 seconds, and report it.
 - The gateway decides, with the same thresholds for the portal and for Prometheus. The control plane only relays the status.
-- A gateway is also saturated when clients hold half of the connections of its workers: each request on its way to a service takes a second one.
+- A gateway is also saturated when clients hold 40% of the connections of its workers. Each request on its way to a service takes a second one, so clients are refused before they hold half of them: a threshold of 50% was never reached in a test.
 
 ## Consequences
 
