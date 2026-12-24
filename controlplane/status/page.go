@@ -94,7 +94,8 @@ func headline(services []service, w *words) string {
 func details(services []service, now time.Time, w *words) string {
 	var sentences []string
 	failing, working := inState(services, down), len(inState(services, operational))
-	if len(failing) == 1 {
+	// None yet when the clock of the database is ahead of this one.
+	if len(failing) == 1 && len(failing[0].outages) > 0 {
 		current := failing[0].outages[len(failing[0].outages)-1]
 		sentences = append(sentences, fmt.Sprintf(w.since, w.duration(now.Sub(current.from))))
 	}

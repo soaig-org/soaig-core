@@ -175,6 +175,13 @@ func TestOutages(t *testing.T) {
 	want(t, text, "2 services are down. Updated at")
 }
 
+func TestAnOutageAfterTheClock(t *testing.T) {
+	f := shop()
+	f.failures = []store.Problem{lasted("eu", "orders", -8*time.Second, 0)}
+	text, _ := read(t, f, "en")
+	want(t, text, "Payment", "The other service works.")
+}
+
 func TestOtherServices(t *testing.T) {
 	f := shop()
 	f.page.Services = append(f.page.Services, store.PublicService{Service: "private", Name: "Account"})
