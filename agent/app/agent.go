@@ -55,13 +55,20 @@ func dial(c Config) (*grpc.ClientConn, error) {
 		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
 		grpc.WithDefaultServiceConfig(anyControlPlane),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxSnapshotBytes)),
-		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.DefaultConfig, MinConnectTimeout: c.ConnectTimeout}),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: delays(c), MinConnectTimeout: c.ConnectTimeout}),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
 	}
 	if c.TokenFile != "" {
 		options = append(options, grpc.WithPerRPCCredentials(podToken(c.TokenFile)))
 	}
 	return grpc.NewClient(c.ControlPlane, options...)
+}
+
+// delays are the ones of Run: those of gRPC grow to two minutes.
+func delays(c Config) backoff.Config {
+	config := backoff.DefaultConfig
+	config.BaseDelay, config.MaxDelay = c.MinBackoff, c.MaxBackoff
+	return config
 }
 
 // Run connects to the control plane, and reconnects until ctx ends.
@@ -86,9 +93,6 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	go (&costs{agent: a}).follow(ctx)
 	backoff := c.MinBackoff
 	for {
-		// The delays are the ones of this loop, not those of gRPC, which grow to
-		// two minutes.
-		conn.ResetConnectBackoff()
 		connected, err := a.session(ctx)
 		if ctx.Err() != nil {
 			return nil
