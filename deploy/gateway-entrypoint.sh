@@ -45,7 +45,9 @@ setting() {
   setting SOAIG_HTTP_PORT "${SOAIG_HTTP_PORT:-8000}"
   setting SOAIG_STATUS_PORT "${SOAIG_STATUS_PORT:-8100}"
   case ${SOAIG_ACCESS_LOG:-on} in
-    on) echo 's|@SOAIG_ACCESS_LOG@|/dev/stdout soaig|' ;;
+    # Several lines at once: a write for each request costs a sixth of the throughput. The
+    # workers share a pipe, where a write of 4 KB at most is never cut by another one.
+    on) echo 's|@SOAIG_ACCESS_LOG@|/dev/stdout soaig buffer=4k flush=1s|' ;;
     off) echo 's|@SOAIG_ACCESS_LOG@|off|' ;;
     *) die "SOAIG_ACCESS_LOG must be on or off" ;;
   esac
