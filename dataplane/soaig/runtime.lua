@@ -1,5 +1,6 @@
 --- Entry points called by nginx.conf, one per phase.
 local activity = require "soaig.activity"
+local allocator = require "soaig.allocator"
 local balancer = require "soaig.balancer"
 local bans = require "soaig.bans"
 local body = require "soaig.body"
@@ -89,6 +90,7 @@ function _M.init()
 end
 
 function _M.init_worker()
+  allocator.reserve()
   math.randomseed(ngx.now() * 1000 + ngx.worker.pid())
   config.init_worker()
   metrics.init_worker()
