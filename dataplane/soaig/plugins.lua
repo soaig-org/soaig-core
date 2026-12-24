@@ -110,7 +110,8 @@ local function replace_modules(name, modules)
 end
 
 --- Loads a version from the folder where the agent put it. The requests in progress keep
--- the functions of the version that they started with.
+-- the functions of the version that they started with. Returns the handler and the modules
+-- that it replaced, or nil and a message.
 local function load_version(name, version, folder)
   local previous, search = modules_of(name), package.path
   replace_modules(name, {})
@@ -122,26 +123,35 @@ local function load_version(name, version, folder)
   end
   if not handler then
     replace_modules(name, previous)
+    return nil, err
   end
-  return handler, err
+  return handler, previous
 end
 
 --- Makes the plugins that come with a configuration available, before it is compiled.
 -- `packages` holds their versions by name. Returns a function that undoes it, or nil and a
 -- message.
 function _M.install(packages, folder)
-  local wanted, handlers = {}, {}
+  local wanted, handlers, replaced = {}, {}, {}
+  -- A plugin may call require later: it must find the modules of its own version.
+  local function restore_modules()
+    for name, modules in pairs(replaced) do
+      replace_modules(name, modules)
+    end
+  end
   for name, handler in pairs(own) do
     wanted[name] = handler
   end
   for name, wanted_package in pairs(accepts_installed and packages or {}) do
     local handler = installed[name]
     if not handler or handler.version ~= wanted_package.version then
-      local err
-      handler, err = load_version(name, wanted_package.version, folder)
+      local previous
+      handler, previous = load_version(name, wanted_package.version, folder)
       if not handler then
-        return nil, err
+        restore_modules()
+        return nil, previous
       end
+      replaced[name] = previous
     end
     wanted[name], handlers[name] = handler, handler
   end
@@ -149,6 +159,7 @@ function _M.install(packages, folder)
   registry, installed = wanted, handlers
   return function()
     registry, installed = before, installed_before
+    restore_modules()
   end
 end
 

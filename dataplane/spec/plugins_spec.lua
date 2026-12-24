@@ -136,6 +136,20 @@ describe("plugins.install", function()
     local undo = plugins.install({ ["t-one"] = { version = "2.0.0" } }, folder)
     undo()
     assert.equal("1.0.0", plugins.versions()["t-one"])
+    assert.equal("1.0.0", require("plugins.t-one.handler").version)
+  end)
+
+  it("undoes the first plugins when the next one cannot be loaded", function()
+    for _, name in ipairs({ "t-one", "t-two" }) do
+      local content = "return { name = '" .. name .. "', version = '2.0.0', priority = 1, access = function() end }"
+      put(name, "2.0.0", content)
+      put(name, "3.0.0", "error('broken')")
+    end
+    for broken, other in pairs({ ["t-one"] = "t-two", ["t-two"] = "t-one" }) do
+      local packages = { [broken] = { version = "3.0.0" }, [other] = { version = "2.0.0" } }
+      assert.is_nil(plugins.install(packages, folder))
+      assert.equal("1.0.0", require("plugins." .. other .. ".handler").version)
+    end
   end)
 
   it("keeps what runs when a version cannot be loaded", function()
