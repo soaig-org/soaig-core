@@ -7,7 +7,6 @@ local counters = require "soaig.counters"
 
 local _M = {}
 
-local FLUSH_SECONDS = 1
 -- The control plane receives this at each report: it must stay small.
 local MAX_ITEMS = 2000
 
@@ -36,12 +35,6 @@ function _M.flush()
       dict:set(counter, cjson.encode(use), use.resets_at - now)
     end
   end
-end
-
-function _M.init_worker()
-  assert(ngx.timer.every(FLUSH_SECONDS, function()
-    _M.flush()
-  end))
 end
 
 --- Joins a use to the configuration. Returns nil when the consumer, the plugin or the

@@ -8,7 +8,6 @@ local floor = math.floor
 
 local _M = {}
 
-local FLUSH_SECONDS = 1
 -- Answers count for the current minute and the one before, so that a service
 -- which works again soon looks like it.
 local MINUTE = 60
@@ -72,12 +71,6 @@ function _M.flush()
       dict:set("use|" .. consumer .. "|" .. service, now, KEEP_CONSUMER)
     end
   end
-end
-
-function _M.init_worker()
-  assert(ngx.timer.every(FLUSH_SECONDS, function()
-    _M.flush()
-  end))
 end
 
 local function lately(dict, key, id, minute)

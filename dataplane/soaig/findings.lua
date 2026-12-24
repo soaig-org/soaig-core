@@ -8,7 +8,6 @@ local floor = math.floor
 
 local _M = {}
 
-local FLUSH_SECONDS = 1
 local HOUR = 3600
 local HOURS = 24
 -- The oldest hour is reported until it leaves the period.
@@ -117,12 +116,6 @@ function _M.flush()
       details:set("request|" .. route .. "|" .. slot, request.at .. "|" .. cjson.encode(request), KEEP)
     end
   end
-end
-
-function _M.init_worker()
-  assert(ngx.timer.every(FLUSH_SECONDS, function()
-    _M.flush()
-  end))
 end
 
 --- The first items in this order, up to a limit.

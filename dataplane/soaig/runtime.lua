@@ -92,17 +92,27 @@ function _M.init()
   node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end
 
+-- Each of these counts in the memory of its worker, where the request path takes no lock.
+local COUNTED = { metrics, activity, budgets, costs, findings, traffic }
+local FLUSH_SECONDS = 1
+
+--- Gives what this worker counted to the dictionaries that all of them share. A failure
+-- of one must not keep the counts of the others.
+function _M.flush()
+  for _, counted in ipairs(COUNTED) do
+    local ok, err = xpcall(counted.flush, traceback)
+    if not ok then
+      ngx.log(ngx.ERR, "counts not shared: ", err)
+    end
+  end
+end
+
 function _M.init_worker()
   allocator.reserve()
   math.randomseed(ngx.now() * 1000 + ngx.worker.pid())
   config.init_worker()
-  metrics.init_worker()
-  activity.init_worker()
-  budgets.init_worker()
-  costs.init_worker()
-  findings.init_worker()
+  assert(ngx.timer.every(FLUSH_SECONDS, _M.flush))
   saturation.init_worker()
-  traffic.init_worker()
   counters.init_worker()
   bans.init_worker()
   health.init_worker(config.current)

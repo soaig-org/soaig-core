@@ -65,6 +65,35 @@ describe("runtime", function()
     assert.equal("acl", require("soaig.plugins").get("acl").name)
   end)
 
+  describe("every second", function()
+    local metrics, traffic, real_flush
+
+    before_each(function()
+      metrics, traffic = require "soaig.metrics", require "soaig.traffic"
+      real_flush = metrics.flush
+    end)
+
+    after_each(function()
+      metrics.flush = real_flush
+    end)
+
+    it("shares what the worker counted", function()
+      helpers.request()
+      traffic.count_country("shop", "FR")
+      runtime.flush()
+      assert.equal(1, #traffic.report())
+    end)
+
+    it("shares the other counts when one fails", function()
+      local request = helpers.request()
+      metrics.flush = function() error("no memory") end
+      traffic.count_country("shop", "FR")
+      runtime.flush()
+      assert.equal(1, #traffic.report())
+      assert.matches("counts not shared: .*no memory", request.logs[#request.logs].message)
+    end)
+  end)
+
   it("counts the last costs, and leaves them to the agent if there is one", function()
     local costs = require "soaig.costs"
     local folder, real_exit = nil, costs.exit_worker
