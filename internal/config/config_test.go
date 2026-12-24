@@ -465,6 +465,19 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func TestParseFileKeepsDates(t *testing.T) {
+	d, err := catalog(t).ParseFile([]byte(`
+format: soaig/v1
+plugins: [{name: v, plugin: request-transformer, config: {headers: {set: {anthropic-version: 2023-06-01}}}}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec := string(d.Entities[config.KindPlugin][0].Spec); !strings.Contains(spec, `"anthropic-version":"2023-06-01"`) {
+		t.Errorf("got %s", spec)
+	}
+}
+
 func TestParseFile(t *testing.T) {
 	d := parse(t, "workspace: team\nservices: [{name: s, host: a.b}]\nroutes:\n")
 	if d.Workspace != "team" || len(d.Entities[config.KindService]) != 1 {

@@ -32,6 +32,9 @@ const controlPlaneDir = "control-plane"
 // it, to add a node or renew certificates. It is meant for development and small
 // installations: use your own PKI otherwise.
 func Generate(dir string, hosts, dataPlanes []string) error {
+	if err := refuseReserved(dataPlanes); err != nil {
+		return err
+	}
 	now := time.Now()
 	authorityPath := filepath.Join(dir, AuthorityDir)
 	// Only a missing folder is created. Replacing a damaged authority would cut
@@ -67,6 +70,17 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 	return nil
 }
 
+// refuseReserved keeps the folders that are not the ones of a gateway: its certificate
+// would replace the one of the control plane.
+func refuseReserved(names []string) error {
+	for _, name := range names {
+		if name == AuthorityDir || name == controlPlaneDir {
+			return fmt.Errorf("%q is the name of another folder: choose another one", name)
+		}
+	}
+	return nil
+}
+
 // clusterUnit is the organizational unit of the certificates that belong to a
 // cluster. All its gateways share one.
 const clusterUnit = "cluster"
@@ -74,6 +88,9 @@ const clusterUnit = "cluster"
 // GenerateClusters writes one folder for each cluster, beside the ones of
 // Generate, which must have created the authority.
 func GenerateClusters(dir string, clusters []string) error {
+	if err := refuseReserved(clusters); err != nil {
+		return err
+	}
 	ca, err := loadAuthority(filepath.Join(dir, AuthorityDir))
 	if err != nil {
 		return fmt.Errorf("loading the authority: %w", err)

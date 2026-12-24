@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -280,16 +281,22 @@ func (b *builder) addBody(body map[string]any) error {
 	return nil
 }
 
-// jsonContent returns the schema of a JSON body, if there is one.
+// jsonContent returns the schema of a JSON body, if there is one. The most precise type
+// wins.
 func jsonContent(content map[string]any) (any, bool) {
-	for name, media := range content {
-		name, _, _ = strings.Cut(name, ";")
-		if slices.Contains([]string{"application/json", "application/*", "*/*"}, strings.TrimSpace(name)) {
-			if schema, found := object(media)["schema"]; found {
-				return schema, true
-			}
-			return true, true
+	names := slices.Sorted(maps.Keys(content))
+	for _, wanted := range []string{"application/json", "application/*", "*/*"} {
+		i := slices.IndexFunc(names, func(name string) bool {
+			name, _, _ = strings.Cut(name, ";")
+			return strings.TrimSpace(name) == wanted
+		})
+		if i < 0 {
+			continue
 		}
+		if schema, found := object(content[names[i]])["schema"]; found {
+			return schema, true
+		}
+		return true, true
 	}
 	return nil, false
 }

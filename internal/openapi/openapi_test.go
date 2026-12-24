@@ -157,10 +157,23 @@ func TestSchemas(t *testing.T) {
 func TestBodies(t *testing.T) {
 	for content, want := range map[string]string{
 		`{"*/*": {}}`: `{"body":{}}`,
-		`{application/xml: {schema: {type: string}}}`: `{}`,
+		`{application/xml: {schema: {type: string}}}`:                                                       `{}`,
+		`{"*/*": {}, "application/*": {}, application/json: {schema: {type: string}}, application/xml: {}}`: `{"body":{"type":"string"}}`,
 	} {
 		same(t, tool(t, "post", "/x", "{requestBody: {content: "+content+"}}").InputSchema["properties"], want)
 	}
+}
+
+func TestOptionalParameterWithoutSchema(t *testing.T) {
+	result := convert(t, `{"openapi": "3.0.0",
+      "paths": {"/x": {"get": {"parameters": [{"name": "q", "in": "query", "schema": {"$ref": "#/components/schemas/Bad"}}]}}},
+      "components": {"schemas": {"Bad": {"type": "string", "not": {"$ref": "#/none"}}}}}`)
+	same(t, result.Tools[0].InputSchema, `{"type": "object", "properties": {}, "additionalProperties": false}`)
+}
+
+func TestDates(t *testing.T) {
+	got := tool(t, "get", "/x", "{parameters: [{name: day, in: query, schema: {type: string, default: 2026-01-31}}]}")
+	same(t, got.InputSchema["properties"], `{"day": {"type": "string", "default": "2026-01-31"}}`)
 }
 
 func TestListsInOneValue(t *testing.T) {
