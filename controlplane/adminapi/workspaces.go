@@ -41,7 +41,7 @@ func (s *server) listWorkspaces(w http.ResponseWriter, r *http.Request) error {
 func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Name string `json:"name"`
-		store.Limits
+		store.Settings
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -49,74 +49,85 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if !config.ValidName(body.Name) {
 		return invalidField("name", "is not a valid name")
 	}
-	if err := s.validateLimits(r.Context(), body.Limits); err != nil {
+	if err := s.validateSettings(r.Context(), body.Settings); err != nil {
 		return err
 	}
-	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Limits)
+	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Settings)
 	if err != nil {
-		return err
+		return managerProblem(err)
 	}
 	reply(w, http.StatusCreated, workspace)
 	return nil
 }
 
-// limitsDocument is raw, because a missing list must not be read as the end of the
-// limit.
-type limitsDocument struct {
+// settingsDocument is raw, because a missing setting must not be read as null, which
+// removes a limit or the manager.
+type settingsDocument struct {
 	Name    string          `json:"name"`
 	Hosts   json.RawMessage `json:"hosts"`
 	Plugins json.RawMessage `json:"plugins"`
+	Manager json.RawMessage `json:"manager"`
 }
 
-// change replaces the limits that the document names, and keeps the others.
-func (d *limitsDocument) change(limits *store.Limits) error {
-	if d.Hosts != nil && json.Unmarshal(d.Hosts, &limits.Hosts) != nil {
+// change replaces the settings that the document names, and keeps the others.
+func (d *settingsDocument) change(settings *store.Settings) error {
+	if d.Hosts != nil && json.Unmarshal(d.Hosts, &settings.Hosts) != nil {
 		return invalidField("hosts", "must be a list of hosts, or null for no limit")
 	}
-	if d.Plugins != nil && json.Unmarshal(d.Plugins, &limits.Plugins) != nil {
+	if d.Plugins != nil && json.Unmarshal(d.Plugins, &settings.Plugins) != nil {
 		return invalidField("plugins", "must be a list of plugins, or null for no limit")
+	}
+	if d.Manager != nil && json.Unmarshal(d.Manager, &settings.Manager) != nil {
+		return invalidField("manager", "must be the name of a user, or null for nobody")
 	}
 	return nil
 }
 
+func managerProblem(err error) error {
+	if errors.Is(err, store.ErrNoManager) {
+		return invalidField("manager", "is not the name of a user")
+	}
+	return err
+}
+
 func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	name := r.PathValue("workspace")
-	var body limitsDocument
+	var body settingsDocument
 	if err := decode(r, &body); err != nil {
 		return err
 	}
 	if body.Name != "" && body.Name != name {
 		return invalidField("name", "does not match the URL")
 	}
-	if body.Hosts == nil && body.Plugins == nil {
-		return invalidField("hosts", "is required, unless plugins is there: a list, or null for no limit")
+	if body.Hosts == nil && body.Plugins == nil && body.Manager == nil {
+		return invalidField("hosts", "is required, unless plugins or manager is there: a list, or null for no limit")
 	}
-	var given store.Limits
+	var given store.Settings
 	if err := body.change(&given); err != nil {
 		return err
 	}
-	if err := s.validateLimits(r.Context(), given); err != nil {
+	if err := s.validateSettings(r.Context(), given); err != nil {
 		return err
 	}
-	workspace, err := s.Store.LimitWorkspace(r.Context(), name, func(limits *store.Limits) {
-		_ = body.change(limits) // it was read once already
+	workspace, err := s.Store.UpdateWorkspace(r.Context(), name, func(settings *store.Settings) {
+		_ = body.change(settings) // it was read once already
 	})
 	if err != nil {
-		return err
+		return managerProblem(err)
 	}
 	reply(w, http.StatusOK, workspace)
 	return nil
 }
 
-func (s *server) validateLimits(ctx context.Context, limits store.Limits) error {
+func (s *server) validateSettings(ctx context.Context, settings store.Settings) error {
 	catalog, err := s.Store.Catalog(ctx)
 	if err != nil {
 		return err
 	}
-	if err := catalog.ValidateHosts(limits.Hosts); err != nil {
+	if err := catalog.ValidateHosts(settings.Hosts); err != nil {
 		return err
 	}
-	return catalog.ValidatePlugins(limits.Plugins)
+	return catalog.ValidatePlugins(settings.Plugins)
 }
 
 func (s *server) getWorkspace(w http.ResponseWriter, r *http.Request) error {

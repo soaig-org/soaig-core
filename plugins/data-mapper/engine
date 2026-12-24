@@ -1,0 +1,6 @@
+#!/bin/sh
+# Starts soaig-mapper on a socket. A package has the program, and the image of the gateway
+# keeps it in its own folder.
+here=$(dirname "$0")
+export PATH="$here/bin:$PATH"
+exec soaig-mapper serve "$1"

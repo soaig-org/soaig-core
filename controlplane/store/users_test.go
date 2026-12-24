@@ -12,8 +12,8 @@ import (
 )
 
 func TestRights(t *testing.T) {
-	rights := store.Rights{Roles: map[string]store.Role{"payments": store.RoleEditor, "*": store.RoleViewer}}
-	for workspace, want := range map[string]store.Role{"payments": store.RoleEditor, "other": store.RoleViewer} {
+	rights := store.Rights{Roles: map[string]store.Role{"payments": store.RoleEditor, "payroll": store.RoleNone, "*": store.RoleViewer}}
+	for workspace, want := range map[string]store.Role{"payments": store.RoleEditor, "payroll": "", "other": store.RoleViewer} {
 		if got := rights.In(workspace); got != want {
 			t.Errorf("%s: got %q, want %q", workspace, got, want)
 		}
@@ -23,6 +23,22 @@ func TestRights(t *testing.T) {
 	}
 	if got := (store.Rights{Administrator: true}).In("payments"); got != store.RoleEditor {
 		t.Errorf("administrator: got %q", got)
+	}
+}
+
+func TestWhoReadsAllTheWorkspaces(t *testing.T) {
+	for _, c := range []struct {
+		rights store.Rights
+		want   bool
+	}{
+		{store.Rights{Administrator: true, Roles: map[string]store.Role{"payroll": store.RoleNone}}, true},
+		{roles("*", store.RoleViewer), true},
+		{roles("payments", store.RoleEditor), false},
+		{store.Rights{Roles: map[string]store.Role{"*": store.RoleEditor, "payroll": store.RoleNone}}, false},
+	} {
+		if got := c.rights.ReadsAll(); got != c.want {
+			t.Errorf("%+v: got %t", c.rights, got)
+		}
 	}
 }
 
@@ -209,7 +225,7 @@ func TestSessionsAndTokens(t *testing.T) {
 // Someone who creates a workspace again must not share it with former members.
 func TestDeletedWorkspacesTakeTheirRoles(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "team", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "team", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreateUser(ctx, "ada", store.Profile{}, roles("team", store.RoleEditor), "hash"); err != nil {
@@ -226,7 +242,7 @@ func TestDeletedWorkspacesTakeTheirRoles(t *testing.T) {
 func TestAudit(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), store.WithAuthor(t.Context(), "ada")
 	steps := []func() error{
-		func() error { _, err := s.CreateWorkspace(ctx, "team", store.Limits{}); return err },
+		func() error { _, err := s.CreateWorkspace(ctx, "team", store.Settings{}); return err },
 		func() error { _, err := s.Create(ctx, service(t, "s", "old.local")); return err },
 		func() error { _, err := s.Put(ctx, service(t, "s", "new.local")); return err },
 		func() error { return s.Delete(ctx, "default", config.KindService, "s") },
@@ -292,7 +308,7 @@ func TestAccountWritesAreAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	writes := map[string]func() error{
-		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "team", store.Limits{}); return err },
+		"CreateWorkspace": func() error { _, err := s.CreateWorkspace(ctx, "team", store.Settings{}); return err },
 		"DeleteWorkspace": func() error { return s.DeleteWorkspace(ctx, "default") },
 		"CreateUser":      func() error { _, err := s.CreateUser(ctx, "bob", store.Profile{}, store.Rights{}, "hash"); return err },
 		"UpdateUser": func() error {

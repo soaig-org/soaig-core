@@ -1,6 +1,6 @@
 # shellcheck shell=sh
 # Stops the gateway right after calls that have a price, and checks that each one is
-# in the costs of the month. Sourced by "./start.sh test", which defines compose.
+# in the costs of the month. Then checks that a budget stops the calls. Sourced by "./start.sh test", which defines compose.
 
 priced_calls() {
   compose exec -T -e SOAIG_ADMIN_TOKEN gateway sh -c \
@@ -55,5 +55,27 @@ ready gateway
 order 5
 compose up --detach --wait control-plane > /dev/null 2>&1
 costs $((before + 35)) "the calls made without control plane are counted later"
+
+# budget <calls that it pays for>. Every call so far had the same price.
+budget() {
+  {
+    cat examples/orders.yaml
+    echo "  - { name: price, plugin: pricing, route: orders, config: { price: 0.002, over_budget: block, budget: $(awk "BEGIN { print $1 * 0.002 }") } }"
+  } | soaigctl apply - > /dev/null
+  sleep 3 # the gateway applies it, and learns what is already spent
+}
+
+# This gateway restarted: only the control plane knows what the calls before cost.
+spent=$(priced_calls)
+budget $((spent + 5))
+order 5 || { echo "FAILED: calls are refused before the end of the budget" >&2; exit 1; }
+if order 1 2> /dev/null; then
+  echo "FAILED: a call passes once the budget is spent" >&2
+  exit 1
+fi
+echo "ok: the gateway refuses the calls once the budget is spent"
+budget $((spent + 100))
+order 1 || { echo "FAILED: calls are refused after the budget was raised" >&2; exit 1; }
+echo "ok: a higher budget lets the calls pass again"
 
 soaigctl apply - < examples/orders.yaml > /dev/null

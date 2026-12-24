@@ -98,7 +98,7 @@ The tests run against a false provider that follows the documentation of OpenAI 
 
 ## When a provider fails
 
-With paths, the next provider of the list that has the model takes over. On a service, `fallbacks` lists the others, tried in order. Each one is a provider that Soaig knows or a service of the workspace, which needs no route. A service that is turned off is skipped.
+The next provider of the list `providers` that has the model takes over. Each one is a provider that Soaig knows or a service of the workspace, which needs no route. A service that is turned off is skipped. Here, a service named `openai` only shortens the wait before `mistral` is tried:
 
 ```yaml
 services:
@@ -107,22 +107,19 @@ services:
 plugins:
   - name: openai
     plugin: llm-proxy
-    service: openai
+    paths: [/openai]
     config:
-      format: openai
-      secret: openai
-      aliases: { fast: a-model-of-openai }
-      fallbacks:
-        - service: mistral
-          secret: mistral
-          stream_usage: false
+      providers:
+        - provider: openai
+          models: { fast: a-model-of-openai }
+        - provider: mistral
           models: { fast: a-model-of-mistral }
 ```
 
 The next provider is tried when the one before cannot be reached, does not answer in time, or answers 401, 402, 403, 408, 429, 500, 502, 503, 504, 520 to 524 or 529. Any other answer goes to the client: the request itself is wrong, or it worked. The client receives the answer of the last provider, whatever it is.
 
 - **One format.** The gateway does not translate: a request in the format of OpenAI can only go to a service compatible with OpenAI, and one in the format of Anthropic to a service compatible with Anthropic. The table above tells which.
-- **Models.** `models` gives the model to use in place of the one that the client asked for. A model that is not in it is not tried there. Leave `models` out when the names are the same, as from OpenAI to Azure OpenAI. On a service, the list of allowed models only applies to the first provider.
+- **Models.** `models` gives the model to use in place of the one that the client asked for. A model that is not in it is not tried there.
 - **Before the answer only.** Once a stream has begun, a failure cuts it as before.
 - **Timeouts.** Every request starts with the first provider. When it accepts connections but stays silent, each request waits for its `read_timeout`, which is also the longest silence inside an answer: lower it if your models answer fast. The `retries` of a service come before the next provider.
 - **What stays with the first provider.** Embeddings, unless the model keeps its name: the vectors of two models cannot be compared. The calls of Responses that continue a stored conversation, with `previous_response_id` or `conversation`. The count of tokens and the list of the models.
@@ -131,6 +128,17 @@ The next provider is tried when the one before cannot be reached, does not answe
 A request that names something else stored at the first provider, such as a file, fails at the next one, and the client receives that error.
 
 The logs name the service that answered, and `failures` lists the ones before it with their status. The metric `soaig_http_fallbacks_total` of [`prometheus`](../prometheus) counts them, and the portal shows the state of each service. A budget counts the answer that the client receives: a provider may also bill a call that the gateway gave up after a timeout.
+
+### Replace fallbacks
+
+On a service, the option `fallbacks` lists the other providers. It is deprecated: it works as before until version 1.0, which removes it. `providers` does the same with less to write. To move:
+
+1. Give the plugin the `paths` of the route, in place of its `service`.
+2. List the first service, then the ones of `fallbacks`, in `providers`. A `secret` is only needed when its name is not the one of the provider.
+3. Write in `models`, for each provider, every name that clients use, those of `aliases` included. Another name is then refused.
+4. Remove the route and its `key-auth`: the plugin brings its own. Move the other plugins of the route or of the service to `route:` with the name of this plugin.
+
+`providers` has no equivalent for options that differ by consumer, nor for `stream_usage: false` on a service of your own. Tell us in an [issue](https://github.com/soaig-org/soaig-core/issues) if you need one.
 
 ## What passes
 

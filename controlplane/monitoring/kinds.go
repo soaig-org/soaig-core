@@ -24,19 +24,21 @@ const (
 
 // Kinds of problems.
 const (
-	ClusterDown          = "cluster_down"
-	GatewayOffline       = "gateway_offline"
-	ConfigurationRefused = "configuration_refused"
-	GatewaySaturated     = "gateway_saturated"
-	ServiceFailing       = "service_failing"
-	AttackWave           = "attack_wave"
-	AttacksNotRefused    = "attacks_not_refused"
-	ManyBans             = "many_bans"
-	WrongPasswords       = "wrong_passwords"
-	GatewayRefused       = "gateway_refused"
-	AdministratorAdded   = "administrator_added"
-	UpgradeNeeded        = "upgrade_needed"
-	BudgetNearlyUsed     = "budget_nearly_used"
+	ClusterDown           = "cluster_down"
+	GatewayOffline        = "gateway_offline"
+	ConfigurationRefused  = "configuration_refused"
+	GatewaySaturated      = "gateway_saturated"
+	ServiceFailing        = "service_failing"
+	AttackWave            = "attack_wave"
+	AttacksNotRefused     = "attacks_not_refused"
+	ManyBans              = "many_bans"
+	WrongPasswords        = "wrong_passwords"
+	GatewayRefused        = "gateway_refused"
+	AdministratorAdded    = "administrator_added"
+	UpgradeNeeded         = "upgrade_needed"
+	BudgetNearlyUsed      = "budget_nearly_used"
+	CostBudgetNearlySpent = "cost_budget_nearly_spent"
+	CostBudgetSpent       = "cost_budget_spent"
 )
 
 // confirmAfter is a bit less than a period: a problem opens when the next pass still
@@ -64,8 +66,10 @@ var kinds = map[string]kind{
 	GatewayRefused:       {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
 	AdministratorAdded:   {family: familySecurity, severity: info, confirmAfter: 0, platform: true},
 	// During an update, every gateway is late for a while.
-	UpgradeNeeded:    {family: familySecurity, severity: info, confirmAfter: time.Hour},
-	BudgetNearlyUsed: {family: familyQuota, severity: info, confirmAfter: confirmAfter},
+	UpgradeNeeded:         {family: familySecurity, severity: info, confirmAfter: time.Hour},
+	BudgetNearlyUsed:      {family: familyQuota, severity: info, confirmAfter: confirmAfter},
+	CostBudgetNearlySpent: {family: familyQuota, severity: warning, confirmAfter: confirmAfter},
+	CostBudgetSpent:       {family: familyQuota, severity: critical, confirmAfter: confirmAfter},
 }
 
 // Family groups the kinds of problems. It is empty for an unknown kind.

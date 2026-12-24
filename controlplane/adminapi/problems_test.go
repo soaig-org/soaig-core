@@ -191,6 +191,9 @@ func TestObserver(t *testing.T) {
 		findings:   []store.Report{report("", 0, attacked(at))},
 		budgets:    []store.Report{report("", 0, "["+used("ann", "95", false, -5)+"]")},
 		bans:       []store.Report{report("", 0, "["+banned("shop", "192.0.2.1", -60, 60)+"]")},
+		costBudgets: []store.CostBudget{
+			{Workspace: "shop", Name: "maps", Currency: "EUR", Budget: "10", Spent: "9.5", AlertAt: 0.8, OverBudget: "block"},
+		},
 	}, audit: []store.AuditEntry{
 		{At: now, Kind: "user", Name: "eve", After: []byte(`{"administrator":true}`)},
 		{At: now, Kind: "user", Name: "ann", Before: []byte(`{"administrator":true}`), After: []byte(`{"administrator":true}`)},
@@ -211,6 +214,9 @@ func TestObserver(t *testing.T) {
 	if len(o.Budgets) != 1 || o.Budgets[0].Used != 95 || o.WrongPasswords != 1 || !slices.Equal(o.RefusedGateways, []string{"old"}) {
 		t.Errorf("%+v", o)
 	}
+	if want := (monitoring.CostBudget{Workspace: "shop", Name: "maps", Currency: "EUR", Budget: 10, Spent: 9.5, AlertAt: 0.8, Blocks: true}); len(o.CostBudgets) != 1 || o.CostBudgets[0] != want {
+		t.Errorf("%+v", o.CostBudgets)
+	}
 	if !slices.Equal(o.Administrators, []string{"user eve", "group (name with unusual characters)"}) {
 		t.Errorf("%q", o.Administrators)
 	}
@@ -220,7 +226,7 @@ func TestObserverWithoutDatabase(t *testing.T) {
 	for _, w := range []watched{
 		{fakeStore: fakeStore{nodesError: errBroken}}, {fakeStore: fakeStore{activitiesError: errBroken}},
 		{fakeStore: fakeStore{findingsError: errBroken}}, {fakeStore: fakeStore{bansError: errBroken}},
-		{fakeStore: fakeStore{budgetsError: errBroken}}, {broken: map[string]bool{"audit": true}},
+		{fakeStore: fakeStore{budgetsError: errBroken}}, {fakeStore: fakeStore{costBudgetsError: errBroken}}, {broken: map[string]bool{"audit": true}},
 	} {
 		if _, err := observe(t, w, nil); !errors.Is(err, errBroken) {
 			t.Errorf("got %v", err)

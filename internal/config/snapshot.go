@@ -29,6 +29,8 @@ type Snapshot struct {
 	InstalledPlugins map[string]SnapshotPackage `json:"installed_plugins,omitempty"`
 	// LiftedBans are the clients that the gateways must not refuse any more.
 	LiftedBans []SnapshotLiftedBan `json:"lifted_bans,omitempty"`
+	// CostBudgets are the ones that stop the calls once they are spent.
+	CostBudgets []SnapshotCostBudget `json:"cost_budgets,omitempty"`
 	// Clusters tells the control plane what each cluster may receive. Restrict
 	// removes it.
 	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
@@ -47,6 +49,18 @@ type SnapshotLiftedBan struct {
 	Address   string `json:"address"`
 	// LiftedAt is in Unix seconds.
 	LiftedAt int64 `json:"lifted_at"`
+}
+
+// SnapshotCostBudget is what the calls of a workspace may cost in a month: all of them, or
+// those of a service, a route or a consumer, named by their identifiers.
+type SnapshotCostBudget struct {
+	ID        string  `json:"id"`
+	Workspace string  `json:"workspace"`
+	Service   string  `json:"service,omitempty"`
+	Route     string  `json:"route,omitempty"`
+	Consumer  string  `json:"consumer,omitempty"`
+	Currency  string  `json:"currency"`
+	Budget    float64 `json:"budget"`
 }
 
 // SnapshotCluster is a group of gateways that serve some workspaces.
@@ -72,6 +86,7 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 		GlobalPlugins:    s.GlobalPlugins,
 		InstalledPlugins: s.InstalledPlugins,
 		LiftedBans:       slices.DeleteFunc(slices.Clone(s.LiftedBans), func(v SnapshotLiftedBan) bool { return foreign(v.Workspace) }),
+		CostBudgets:      slices.DeleteFunc(slices.Clone(s.CostBudgets), func(v SnapshotCostBudget) bool { return foreign(v.Workspace) }),
 	}
 	for _, service := range restricted.Services {
 		if upstream, used := s.Upstreams[service.Upstream]; used {

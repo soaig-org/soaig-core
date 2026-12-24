@@ -30,6 +30,8 @@ type costsReport struct {
 	Run      string          `json:"run"`
 	Sequence uint64          `json:"sequence"`
 	Items    json.RawMessage `json:"items"`
+	// Budgets asks what every gateway spent.
+	Budgets bool `json:"budgets"`
 }
 
 // costs carries the counts of the calls that have a price to the control plane, one
@@ -39,6 +41,8 @@ type costs struct {
 	// known is the version of the last counts that the control plane saved.
 	known  string
 	failed bool
+	// answered tells whether the gateway answered the last time.
+	answered bool
 }
 
 // follow works until ctx ends.
@@ -54,10 +58,15 @@ func (c *costs) follow(ctx context.Context) {
 		if now.After(next) {
 			next = now.Add(c.ReportPeriod)
 			c.attempt(ctx, c.sendCurrent)
+			if !c.answered { // the gateway is starting
+				next = now
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-c.applied: // it may bring a budget that is already spent
+			next = time.Time{}
 		case <-ticker.C:
 		}
 	}
@@ -76,15 +85,20 @@ func (c *costs) attempt(ctx context.Context, send func(context.Context) error) b
 
 // sendCurrent asks the gateway what is new.
 func (c *costs) sendCurrent(ctx context.Context) error {
-	content, version, err := c.gateway.costs(ctx, c.known)
-	if err != nil || content == nil {
+	counted, err := c.gateway.costs(ctx, c.known)
+	c.answered = counted.answered
+	if err != nil || counted.content == nil {
 		return err
 	}
-	if err := c.send(ctx, content); err != nil {
+	budgets, err := c.send(ctx, counted.content)
+	if err != nil {
 		return err
 	}
-	c.known = version
-	return nil
+	c.known = counted.version
+	if len(budgets) == 0 {
+		return nil
+	}
+	return c.gateway.receiveBudgets(ctx, budgets)
 }
 
 // sendFiles gives what a gateway counted before it stopped.
@@ -102,36 +116,57 @@ func (c *costs) sendFile(ctx context.Context, file string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.send(ctx, content); err != nil {
+	if _, err := c.send(ctx, content); err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(file), err)
 	}
 	return os.Remove(file)
 }
 
-func (c *costs) send(ctx context.Context, content []byte) error {
+// send returns what every gateway spent of the budgets, if the report asks for it.
+func (c *costs) send(ctx context.Context, content []byte) (budgets []byte, err error) {
 	var report costsReport
 	if err := json.Unmarshal(content, &report); err != nil {
-		return err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, costsTimeout)
 	defer cancel()
-	_, err := c.client.ReportCosts(ctx, &syncpb.Costs{
-		Cluster: c.Cluster, InstanceId: c.instance.id, Run: report.Run, Sequence: report.Sequence, Items: report.Items,
+	saved, err := c.client.ReportCosts(ctx, &syncpb.Costs{
+		Cluster: c.Cluster, InstanceId: c.instance.id, Run: report.Run, Sequence: report.Sequence, Items: report.Items, Budgets: report.Budgets,
 	})
-	return err
+	return saved.GetBudgets(), err
 }
 
-// costs returns what the gateway counted and its version, or nothing when it is known.
-// A gateway that is starting or stopping has nothing to say either.
-func (g *gateway) costs(ctx context.Context, known string) (content []byte, version string, err error) {
-	response, err := g.send(ctx, http.MethodGet, "/costs?version="+url.QueryEscape(known))
+// counted is what the gateway says of its costs.
+type counted struct {
+	// answered is false for a gateway that is starting or stopping.
+	answered bool
+	// content is nil when nothing is new.
+	content []byte
+	version string
+}
+
+func (g *gateway) costs(ctx context.Context, known string) (counted, error) {
+	response, err := g.send(ctx, http.MethodGet, "/costs?version="+url.QueryEscape(known), nil)
 	if err != nil {
-		return nil, "", nil //nolint:nilerr // see above
+		return counted{}, nil //nolint:nilerr // see above
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return nil, "", nil
+		return counted{answered: true}, nil
 	}
-	content, err = io.ReadAll(io.LimitReader(response.Body, maxCostsBytes))
-	return content, response.Header.Get("X-Version"), err
+	content, err := io.ReadAll(io.LimitReader(response.Body, maxCostsBytes))
+	return counted{answered: true, content: content, version: response.Header.Get("X-Version")}, err
+}
+
+// receiveBudgets gives the gateway what every one of them spent.
+func (g *gateway) receiveBudgets(ctx context.Context, spent []byte) error {
+	response, err := g.send(ctx, http.MethodPost, "/cost-budgets", spent)
+	if err != nil {
+		return nil //nolint:nilerr // it is stopping
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("the gateway does not read the budgets: %s", response.Status)
+	}
+	return nil
 }

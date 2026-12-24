@@ -59,7 +59,7 @@ func TestCostsAddWhatIsNew(t *testing.T) {
 
 func TestCostsAreFiltered(t *testing.T) {
 	s := open(t, testdb.New(t))
-	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	last := time.Now().UTC().AddDate(0, 0, -time.Now().UTC().Day()).Format("2006-01")
@@ -92,7 +92,7 @@ func TestCostsAreFiltered(t *testing.T) {
 func TestCostsOfAClusterStayInItsWorkspaces(t *testing.T) {
 	s := open(t, testdb.New(t))
 	for _, name := range []string{"shop", "bank"} {
-		if _, err := s.CreateWorkspace(t.Context(), name, store.Limits{}); err != nil {
+		if _, err := s.CreateWorkspace(t.Context(), name, store.Settings{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -143,5 +143,64 @@ func TestForgottenReportsAreNotCountedAgain(t *testing.T) {
 	saveCosts(t, s, "a", "old", 2, counted(longAgo, "default", "ann", "1", 2))
 	if got := costs(t, s, longAgo, ""); got != "" {
 		t.Errorf("got %s", got)
+	}
+}
+
+// A budget counts every call of its scope, whatever its price came from.
+func TestCostBudgets(t *testing.T) {
+	s := open(t, testdb.New(t))
+	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	const plugins = `
+format: soaig/v1
+workspace: shop
+services: [{name: orders, host: a.b}, {name: other, host: a.b}]
+routes: [{name: read, service: orders, paths: [/read]}]
+consumers: [{name: ann}]
+plugins:
+  - {name: a-all, plugin: pricing, config: {price: 1, budget: 0.50, over_budget: block}}
+  - {name: b-other, plugin: pricing, service: other, config: {price: 1, budget: 5}}
+  - {name: c-route, plugin: pricing, route: read, config: {price: 1, budget: 5, alert_at: 0.5}}
+  - {name: d-ann, plugin: pricing, service: orders, consumer: ann, config: {price: 1, budget: 5}}
+  - {name: e-dollars, plugin: pricing, route: read, consumer: ann, config: {price: 1, budget: 5, currency: USD}}
+  - {name: f-off, plugin: pricing, consumer: ann, enabled: false, config: {price: 1, budget: 5}}
+  - {name: g-price, plugin: pricing, service: other, consumer: ann, config: {price: 1}}
+`
+	declaration, err := catalog(t).ParseFile([]byte(plugins))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apply(t.Context(), declaration, false); err != nil {
+		t.Fatal(err)
+	}
+	saveCosts(t, s, "a", "r1", 1, counted(thisMonth, "shop", "ann", "0.1", 3), counted(thisMonth, "shop", "", "2", 1),
+		counted("2020-01", "shop", "ann", "9", 9), counted(thisMonth, "default", "ann", "9", 9))
+	if _, err := s.PutCluster(t.Context(), "payments", config.SnapshotCluster{Workspaces: []string{"default"}}); err != nil {
+		t.Fatal(err)
+	}
+	for cluster, want := range map[string]string{
+		"":         "a-all 2.3/0.5 EUR 0.8 block, b-other 0/5 EUR 0.8 alert, c-route 2.3/5 EUR 0.5 alert, d-ann 0.3/5 EUR 0.8 alert, e-dollars 0/5 USD 0.8 alert",
+		"payments": "",
+	} {
+		budgets, err := s.CostBudgets(t.Context(), thisMonth, cluster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := make([]string, 0, len(budgets))
+		for _, b := range budgets {
+			lines = append(lines, fmt.Sprintf("%s %s/%s %s %v %s", b.Name, b.Spent, b.Budget, b.Currency, b.AlertAt, b.OverBudget))
+		}
+		if got := strings.Join(lines, ", "); got != want {
+			t.Errorf("%q: got  %s\nwant %s", cluster, got, want)
+		}
+	}
+}
+
+func TestCostBudgetsWithoutDatabase(t *testing.T) {
+	s := open(t, testdb.New(t))
+	s.Close()
+	if _, err := s.CostBudgets(t.Context(), thisMonth, ""); err == nil {
+		t.Error("no error")
 	}
 }

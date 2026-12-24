@@ -28,11 +28,14 @@ func checkNewPassword(field, value string) error {
 func (s *server) checkRoles(ctx context.Context, roles map[string]store.Role) error {
 	for workspace, role := range roles {
 		field := "roles." + workspace
-		if role != store.RoleEditor && role != store.RoleViewer {
-			return invalidField(field, "must be editor or viewer")
-		}
 		if workspace == store.EveryWorkspace {
+			if role != store.RoleEditor && role != store.RoleViewer {
+				return invalidField(field, "must be editor or viewer")
+			}
 			continue
+		}
+		if role != store.RoleEditor && role != store.RoleViewer && role != store.RoleNone {
+			return invalidField(field, "must be editor, viewer or none")
 		}
 		_, err := s.Store.Workspace(ctx, workspace)
 		if errors.Is(err, store.ErrNotFound) {

@@ -29,8 +29,8 @@ type Store interface {
 	UninstallPlugin(ctx context.Context, name string) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
-	CreateWorkspace(ctx context.Context, name string, limits store.Limits) (store.Workspace, error)
-	LimitWorkspace(ctx context.Context, name string, change func(*store.Limits)) (store.Workspace, error)
+	CreateWorkspace(ctx context.Context, name string, settings store.Settings) (store.Workspace, error)
+	UpdateWorkspace(ctx context.Context, name string, change func(*store.Settings)) (store.Workspace, error)
 	DeleteWorkspace(context.Context, string) error
 	List(ctx context.Context, workspace string, kind config.Kind, after string, limit int) ([]config.Entity, error)
 	Provided(ctx context.Context, workspace string) ([]config.Entity, error)
@@ -49,6 +49,7 @@ type Store interface {
 	LiftBan(ctx context.Context, workspace, address string) error
 	Countries(context.Context) ([]store.Report, error)
 	Costs(ctx context.Context, month, workspace string) ([]store.Cost, error)
+	CostBudgets(ctx context.Context, month, cluster string) ([]store.CostBudget, error)
 	CostMonths(context.Context) ([]store.CostMonth, error)
 
 	Clusters(context.Context) ([]store.Cluster, error)
@@ -179,6 +180,7 @@ func (s *server) fleetRoutes() []route {
 		{"GET /v1/bans", signedIn, s.listBans},
 		{"GET /v1/traffic/countries", signedIn, s.listCountries},
 		{"GET /v1/costs", signedIn, s.getCosts},
+		{"GET /v1/cost-budgets", signedIn, s.listCostBudgets},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/problems", signedIn, s.listProblems},
 

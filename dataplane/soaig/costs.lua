@@ -2,6 +2,8 @@
 -- counts in its own memory and flushes to the shared dictionary every second: the
 -- request path takes no lock. The dictionary holds totals since nginx started, and the
 -- control plane adds what is new in them: a report that is lost costs nothing.
+local cost_budgets = require "soaig.cost_budgets"
+local ledger = require "soaig.ledger"
 local random = require "resty.random"
 local to_hex = require("resty.string").to_hex
 
@@ -9,9 +11,6 @@ local _M = {}
 
 local FLUSH_SECONDS = 1
 local RUN_BYTES = 8
--- A month, then a week for a control plane that is away. The control plane remembers
--- its last report longer than that, see controlplane/store/costs.go.
-local KEEP = 38 * 86400
 -- What the last worker waits for the agent, when the gateway stops.
 local LAST_REPORT_SECONDS = 3
 local POLL_SECONDS = 0.1
@@ -37,22 +36,6 @@ function _M.record(route, consumer, price, currency)
   call.count = call.count + 1
 end
 
---- Adds to a total. A full dictionary never forgets another one: this is money.
-local function add(dict, key, count)
-  local total, err = dict:incr(key, count)
-  if not total then
-    local added
-    added, err = dict:safe_add(key, count, KEEP)
-    if not added and err == "exists" then -- another worker was faster
-      total, err = dict:incr(key, count)
-    end
-    total = total or added
-  end
-  if not total then
-    ngx.log(ngx.ERR, count, " calls are missing from the costs: ", err)
-  end
-end
-
 function _M.flush()
   if not next(calls) then
     return
@@ -62,28 +45,47 @@ function _M.flush()
   calls = {}
   local month = os.date("!%Y-%m", ngx.time())
   for _, call in pairs(new_calls) do
-    add(dict, '{"month":"' .. month .. '",' .. call.description, call.count)
+    local total, err = ledger.add('{"month":"' .. month .. '",' .. call.description, call.count)
+    if not total then
+      ngx.log(ngx.ERR, call.count, " calls are missing from the costs: ", err)
+    end
   end
   -- After the totals: a report may hold more than its version says, never less.
   dict:incr(SEQUENCE, 1, 0)
+  cost_budgets.flush()
 end
 
---- Returns what was counted since the start, and its version. Nothing when no call has
--- a price, or when `known` is already this version.
-function _M.report(known)
+--- Everything that was counted since the start, as a JSON list.
+local function totals()
   local dict, items = ngx.shared.soaig_costs, {}
-  local sequence = dict:get(SEQUENCE)
-  local version = sequence and dict:get(RUN) .. "." .. sequence
-  if not version or version == known then
-    return nil
-  end
   for _, key in ipairs(dict:get_keys(0)) do
     local count = key:sub(1, 1) == "{" and dict:get(key)
     if count then
       items[#items + 1] = key .. (',"calls":%d}'):format(count)
     end
   end
-  return ('{"run":"%s","sequence":%d,"items":[%s]}'):format(dict:get(RUN), sequence, table.concat(items, ",")), version
+  return "[" .. table.concat(items, ",") .. "]"
+end
+
+--- Returns what was counted since the start, and its version. Nothing when no call has
+-- a price, or when `known` is already this version. With `budgets`, the ones that may
+-- stop calls, the report always asks what is spent.
+function _M.report(known, budgets)
+  if budgets then
+    cost_budgets.mark(budgets)
+  end
+  local dict = ngx.shared.soaig_costs
+  local run, sequence = dict:get(RUN), dict:get(SEQUENCE)
+  local version = sequence and run .. "." .. sequence
+  if version and version ~= known then
+    local report = '{"run":"%s","sequence":%d,"items":%s,"budgets":%s}'
+    return report:format(run, sequence, totals(), tostring(budgets ~= nil)), version
+  end
+  if budgets then
+    -- The control plane ignores the counts of a report 0.
+    return ('{"run":"%s","sequence":0,"items":[],"budgets":true}'):format(run), version
+  end
+  return nil
 end
 
 --- Runs in the master process, which keeps its dictionaries when it reads its

@@ -50,3 +50,8 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0044](0044-status-pages.md) | Publish a status page by workspace, on the port of the Admin API |
 | [0045](0045-under-attack.md) | Slow down the clients without a key during an attack, with a plugin that stops by itself |
 | [0046](0046-installed-plugins.md) | Install plugins with the control plane, and load them without a restart |
+| [0047](0047-closed-workspaces.md) | Close one workspace to a user who reads all the others |
+| [0048](0048-managers-of-workspaces.md) | Show who manages a workspace to everyone who reads it |
+| [0049](0049-one-list-of-providers.md) | Keep one list of providers in `llm-proxy`, and give up `fallbacks` in version 1.0 |
+| [0050](0050-cost-budgets.md) | Stop the calls over a budget with the totals of the control plane |
+| [0051](0051-programs-of-plugins.md) | Let a plugin bring the program that it runs |

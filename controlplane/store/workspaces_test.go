@@ -20,12 +20,12 @@ func refused(t *testing.T, err error, reason string) {
 	}
 }
 
-func limitHosts(list []string) func(*store.Limits) {
-	return func(limits *store.Limits) { limits.Hosts = list }
+func limitHosts(list []string) func(*store.Settings) {
+	return func(limits *store.Settings) { limits.Hosts = list }
 }
 
-func limitPlugins(list []string) func(*store.Limits) {
-	return func(limits *store.Limits) { limits.Plugins = list }
+func limitPlugins(list []string) func(*store.Settings) {
+	return func(limits *store.Settings) { limits.Plugins = list }
 }
 
 func TestWorkspaceHosts(t *testing.T) {
@@ -33,7 +33,7 @@ func TestWorkspaceHosts(t *testing.T) {
 	route := func(workspace, name, host string) config.Entity {
 		return entity(t, workspace, config.KindRoute, `{"name":"`+name+`","service":"s","hosts":["`+host+`"]}`)
 	}
-	shop, err := s.CreateWorkspace(ctx, "shop", store.Limits{Hosts: []string{"shop.example.com"}})
+	shop, err := s.CreateWorkspace(ctx, "shop", store.Settings{Hosts: []string{"shop.example.com"}})
 	if err != nil || !slices.Equal(shop.Hosts, []string{"shop.example.com"}) {
 		t.Fatalf("%+v, %v", shop, err)
 	}
@@ -60,26 +60,26 @@ func TestWorkspaceHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := latest(t, s)
-	_, err = s.LimitWorkspace(ctx, "shop", limitHosts([]string{"*.example.com"}))
+	_, err = s.UpdateWorkspace(ctx, "shop", limitHosts([]string{"*.example.com"}))
 	refused(t, err, `"default" may not serve api.example.com`)
-	_, err = s.LimitWorkspace(ctx, "shop", limitHosts([]string{}))
+	_, err = s.UpdateWorkspace(ctx, "shop", limitHosts([]string{}))
 	refused(t, err, `"shop" may not serve shop.example.com`)
-	_, err = s.CreateWorkspace(ctx, "new", store.Limits{Hosts: []string{"api.example.com"}})
+	_, err = s.CreateWorkspace(ctx, "new", store.Settings{Hosts: []string{"api.example.com"}})
 	refused(t, err, `"default" may not serve api.example.com`)
 	if kept, err := s.Workspace(ctx, "shop"); err != nil || !slices.Equal(kept.Hosts, shop.Hosts) {
 		t.Errorf("%+v, %v", kept, err)
 	}
 
-	if free, err := s.LimitWorkspace(ctx, "shop", limitHosts(nil)); err != nil || free.Hosts != nil {
+	if free, err := s.UpdateWorkspace(ctx, "shop", limitHosts(nil)); err != nil || free.Hosts != nil {
 		t.Errorf("%+v, %v", free, err)
 	}
 	if after, _ := latest(t, s); after.Version != before.Version {
 		t.Error("the gateways receive a limit that does not concern them")
 	}
-	if closed, err := s.CreateWorkspace(ctx, "closed", store.Limits{Hosts: []string{}}); err != nil || closed.Hosts == nil {
+	if closed, err := s.CreateWorkspace(ctx, "closed", store.Settings{Hosts: []string{}}); err != nil || closed.Hosts == nil {
 		t.Errorf("an empty list became no limit: %+v, %v", closed, err)
 	}
-	if _, err := s.LimitWorkspace(ctx, "none", limitHosts(nil)); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.UpdateWorkspace(ctx, "none", limitHosts(nil)); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
 
@@ -87,7 +87,7 @@ func TestWorkspaceHosts(t *testing.T) {
 	if err != nil || len(log) != 2 {
 		t.Fatalf("%+v, %v", log, err)
 	}
-	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"hosts": ["shop.example.com"], "plugins": null}` || string(log[0].After) != `{"hosts": null, "plugins": null}` {
+	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"hosts": ["shop.example.com"], "manager": null, "plugins": null}` || string(log[0].After) != `{"hosts": null, "manager": null, "plugins": null}` {
 		t.Errorf("%s: %s, %s", log[0].Action, log[0].Before, log[0].After)
 	}
 }
@@ -103,7 +103,7 @@ func TestRoutesFollowTheirWorkspace(t *testing.T) {
 	}
 	published, _ := latest(t, s)
 	for _, hosts := range [][]string{{"shop.example.com"}, {"*.example.com", "example.org"}, nil} {
-		if _, err := s.LimitWorkspace(ctx, "default", limitHosts(hosts)); err != nil {
+		if _, err := s.UpdateWorkspace(ctx, "default", limitHosts(hosts)); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, body := latest(t, s)
@@ -112,7 +112,7 @@ func TestRoutesFollowTheirWorkspace(t *testing.T) {
 		}
 		published = snapshot
 	}
-	_, err := s.LimitWorkspace(ctx, "default", limitHosts([]string{}))
+	_, err := s.UpdateWorkspace(ctx, "default", limitHosts([]string{}))
 	refused(t, err, `an administrator gave no host to the workspace "default"`)
 
 	// Its document stays without host, or it would stop following.
@@ -126,7 +126,7 @@ func TestWorkspacePlugins(t *testing.T) {
 	plugin := func(name, plugin string) config.Entity {
 		return entity(t, "shop", config.KindPlugin, `{"name":"`+name+`","plugin":"`+plugin+`","enabled":false}`)
 	}
-	shop, err := s.CreateWorkspace(ctx, "shop", store.Limits{Hosts: []string{"shop.example.com"}, Plugins: []string{"key-auth"}})
+	shop, err := s.CreateWorkspace(ctx, "shop", store.Settings{Hosts: []string{"shop.example.com"}, Plugins: []string{"key-auth"}})
 	if err != nil || !slices.Equal(shop.Plugins, []string{"key-auth"}) {
 		t.Fatalf("%+v, %v", shop, err)
 	}
@@ -142,19 +142,19 @@ func TestWorkspacePlugins(t *testing.T) {
 	refused(t, err, `may not use the plugin correlation-id`)
 
 	// A plugin that is in use never disappears: it may be what protects a route.
-	_, err = s.LimitWorkspace(ctx, "shop", limitPlugins([]string{"correlation-id"}))
+	_, err = s.UpdateWorkspace(ctx, "shop", limitPlugins([]string{"correlation-id"}))
 	refused(t, err, `plugin/auth: plugin: the workspace "shop" may not use the plugin key-auth`)
-	_, err = s.LimitWorkspace(ctx, "shop", limitPlugins([]string{}))
+	_, err = s.UpdateWorkspace(ctx, "shop", limitPlugins([]string{}))
 	refused(t, err, `may not use the plugin key-auth`)
 
-	free, err := s.LimitWorkspace(ctx, "shop", limitPlugins(nil))
+	free, err := s.UpdateWorkspace(ctx, "shop", limitPlugins(nil))
 	if err != nil || free.Plugins != nil || !slices.Equal(free.Hosts, shop.Hosts) {
 		t.Errorf("%+v, %v", free, err)
 	}
 	if _, err := s.Create(ctx, plugin("cross", "correlation-id")); err != nil {
 		t.Error(err)
 	}
-	if closed, err := s.CreateWorkspace(ctx, "closed", store.Limits{Plugins: []string{}}); err != nil || closed.Plugins == nil {
+	if closed, err := s.CreateWorkspace(ctx, "closed", store.Settings{Plugins: []string{}}); err != nil || closed.Plugins == nil {
 		t.Errorf("an empty list became no limit: %+v, %v", closed, err)
 	}
 }
@@ -170,7 +170,7 @@ func TestWorkspaceHostsFail(t *testing.T) {
 			url := testdb.New(t)
 			s := open(t, url)
 			execute(t, url, statement)
-			if _, err := s.LimitWorkspace(t.Context(), "default", limitHosts([]string{"example.com"})); err == nil {
+			if _, err := s.UpdateWorkspace(t.Context(), "default", limitHosts([]string{"example.com"})); err == nil {
 				t.Error("the failure is hidden")
 			}
 			execute(t, url, "DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM workspaces WHERE hosts IS NOT NULL); END $$")
@@ -181,5 +181,48 @@ func TestWorkspaceHostsFail(t *testing.T) {
 	execute(t, url, "ALTER TABLE workspaces RENAME COLUMN created_at TO made_at")
 	if _, err := s.Create(t.Context(), service(t, "s", "s")); err == nil {
 		t.Error("a change is saved without checking the limits")
+	}
+}
+
+func setManager(name *string) func(*store.Settings) {
+	return func(settings *store.Settings) { settings.Manager = name }
+}
+
+func TestWorkspaceManager(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	ada := store.Profile{FirstName: "Ada", LastName: "Lovelace", Email: "ada@example.com"}
+	if _, err := s.CreateUser(ctx, "ada", ada, store.Rights{}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	name, nobody := "ada", "nobody"
+	shop, err := s.CreateWorkspace(ctx, "shop", store.Settings{Hosts: []string{"shop.example.com"}, Manager: &name})
+	if err != nil || shop.ManagerProfile == nil || *shop.ManagerProfile != ada {
+		t.Fatalf("%+v, %v", shop, err)
+	}
+	before, _ := latest(t, s)
+	saved, err := s.UpdateWorkspace(ctx, "default", setManager(&name))
+	if err != nil || saved.ManagerProfile == nil || *saved.ManagerProfile != ada {
+		t.Errorf("%+v, %v", saved, err)
+	}
+	if after, _ := latest(t, s); after.Version != before.Version {
+		t.Error("the gateways receive a manager, which does not concern them")
+	}
+	if _, err := s.UpdateWorkspace(ctx, "default", setManager(&nobody)); !errors.Is(err, store.ErrNoManager) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := s.CreateWorkspace(ctx, "other", store.Settings{Manager: &nobody}); !errors.Is(err, store.ErrNoManager) {
+		t.Errorf("got %v", err)
+	}
+	if free, err := s.UpdateWorkspace(ctx, "default", setManager(nil)); err != nil || free.Manager != nil || free.ManagerProfile != nil {
+		t.Errorf("%+v, %v", free, err)
+	}
+
+	// The workspace outlives its manager, and keeps its limits.
+	if err := s.DeleteUser(ctx, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	left, err := s.Workspace(ctx, "shop")
+	if err != nil || left.Manager != nil || left.ManagerProfile != nil || !slices.Equal(left.Hosts, shop.Hosts) {
+		t.Errorf("%+v, %v", left, err)
 	}
 }

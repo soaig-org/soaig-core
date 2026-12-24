@@ -341,6 +341,9 @@ type fakeStore struct {
 	costs  []store.Cost
 	months []store.CostMonth
 
+	costBudgets      []store.CostBudget
+	costBudgetsError error
+
 	nodes                                          []store.DataPlane
 	activities, findings, budgets, bans, countries []store.Report
 	lifted                                         []config.SnapshotLiftedBan
@@ -405,6 +408,10 @@ func (f fakeStore) Costs(_ context.Context, month, workspace string) ([]store.Co
 		return []store.Cost{}, f.costsError
 	}
 	return slices.DeleteFunc(slices.Clone(f.costs), func(c store.Cost) bool { return workspace != "" && c.Workspace != workspace }), f.costsError
+}
+
+func (f fakeStore) CostBudgets(context.Context, string, string) ([]store.CostBudget, error) {
+	return slices.Clone(f.costBudgets), f.costBudgetsError
 }
 
 func (f fakeStore) CostMonths(context.Context) ([]store.CostMonth, error) {

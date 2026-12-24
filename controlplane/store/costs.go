@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/soaig-org/soaig-core/internal/config"
 )
 
 // CostReport holds the calls that a gateway counted since it started.
@@ -100,4 +102,46 @@ func (s *Store) CostMonths(ctx context.Context) ([]CostMonth, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[CostMonth])
+}
+
+// CostBudget is what the calls of a workspace may cost in a month: all of them, or those
+// of a service, a route or a consumer.
+type CostBudget struct {
+	ID        string `json:"plugin_id"`
+	Workspace string `json:"workspace"`
+	// Name is the one of the plugin that sets the budget.
+	Name     string      `json:"name"`
+	Service  string      `json:"service,omitempty"`
+	Route    string      `json:"route,omitempty"`
+	Consumer string      `json:"consumer,omitempty"`
+	Currency string      `json:"currency"`
+	Budget   json.Number `json:"budget"`
+	Spent    json.Number `json:"spent"`
+	AlertAt  float64     `json:"alert_at"`
+	// OverBudget is "alert" or "block".
+	OverBudget string `json:"over_budget"`
+}
+
+// CostBudgets lists the budgets and what was spent of them in a month. A cluster only
+// knows those of the workspaces that it serves. An empty name accepts everything.
+func (s *Store) CostBudgets(ctx context.Context, month, cluster string) ([]CostBudget, error) {
+	rows, err := s.pool.Query(ctx, `WITH budgets AS (
+			SELECT id::text, workspace, name, COALESCE(spec->>'service', '') AS service, COALESCE(spec->>'route', '') AS route,
+				COALESCE(spec->>'consumer', '') AS consumer, spec->'config'->>'currency' AS currency,
+				(spec->'config'->>'budget')::numeric AS budget, (spec->'config'->>'alert_at')::float8 AS alert_at,
+				spec->'config'->>'over_budget' AS over_budget
+			FROM entities
+			WHERE kind = $2 AND spec->>'plugin' = $3 AND (spec->>'enabled')::boolean IS NOT FALSE AND spec->'config' ? 'budget'
+				AND ($4 = '' OR workspace IN (SELECT workspace FROM cluster_workspaces WHERE cluster = $4)))
+		SELECT id, workspace, name, service, route, consumer, currency, trim_scale(budget)::text, trim_scale(spent)::text, alert_at, over_budget
+		FROM budgets b CROSS JOIN LATERAL (
+			SELECT COALESCE(sum(price * calls), 0) AS spent FROM costs c
+			WHERE c.month = $1 AND c.workspace = b.workspace AND c.currency = b.currency
+				AND b.service IN ('', c.service) AND b.route IN ('', c.route) AND b.consumer IN ('', c.consumer)) AS costs
+		ORDER BY workspace, name`,
+		month, config.KindPlugin, config.PluginPricing, cluster)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[CostBudget])
 }

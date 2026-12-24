@@ -81,9 +81,15 @@ message Costs {
   uint64 sequence = 4;
   // JSON list, written by dataplane/soaig/costs.lua.
   bytes items = 5;
+  // Asks what is spent of the budgets that stop calls. A gateway without any does not.
+  bool budgets = 6;
 }
 
-message CostsSaved {}
+message CostsSaved {
+  // JSON document, read by dataplane/soaig/cost_budgets.lua: what every gateway spent this
+  // month, by identifier of budget. Empty when the gateway did not ask.
+  bytes budgets = 1;
+}
 
 message PackageRequest {
   string plugin = 1;

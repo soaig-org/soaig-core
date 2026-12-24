@@ -17,7 +17,7 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
-The plugin `pricing` counts the calls that have a price in [`costs.lua`](../dataplane/soaig/costs.lua). Their history is kept: the agent sends the counts with [`costs.go`](../agent/app/costs.go), and [`store/costs.go`](../controlplane/store/costs.go) adds what is new to the month.
+The plugin `pricing` counts the calls that have a price in [`costs.lua`](../dataplane/soaig/costs.lua). Their history is kept: the agent sends the counts with [`costs.go`](../agent/app/costs.go), and [`store/costs.go`](../controlplane/store/costs.go) adds what is new to the month. The answer tells the gateway what is spent of the budgets, and [`cost_budgets.lua`](../dataplane/soaig/cost_budgets.lua) refuses the calls over them.
 
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
@@ -30,6 +30,8 @@ Apart from the requests, each worker measures how full it is, in [`saturation.lu
 The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
 
 The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the same program, through [`internal/jq`](../internal/jq).
+
+Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
@@ -121,7 +123,9 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 | Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
 | Counters or answers in common between gateways | `shared` |
 
-Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted.
+Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
+
+**Give a program to a plugin.** Add an executable file `engine` to its folder, which answers on the Unix socket that it receives. Call `soaig.start_engine(_M)` in `prepare`: it returns this socket. [ADR 0051](adr/0051-programs-of-plugins.md) says how packages hold it.
 
 **Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 

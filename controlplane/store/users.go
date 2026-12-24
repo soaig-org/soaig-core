@@ -19,6 +19,8 @@ type Role string
 const (
 	RoleEditor Role = "editor"
 	RoleViewer Role = "viewer"
+	// RoleNone closes a workspace to a user whose general role opens the others.
+	RoleNone Role = "none"
 )
 
 // EveryWorkspace is the name that stands for all the workspaces in the roles.
@@ -30,17 +32,43 @@ type Rights struct {
 	Roles         map[string]Role `json:"roles"`
 }
 
-func (r Rights) none() bool { return !r.Administrator && len(r.Roles) == 0 }
+// none tells whether these rights open nothing.
+func (r Rights) none() bool {
+	for _, role := range r.Roles {
+		if role != RoleNone {
+			return false
+		}
+	}
+	return !r.Administrator
+}
 
-// In returns the role in a workspace, empty when there is none.
+// ReadsAll tells whether no workspace is closed, the next ones included.
+func (r Rights) ReadsAll() bool {
+	if r.Administrator {
+		return true
+	}
+	for _, role := range r.Roles {
+		if role == RoleNone {
+			return false
+		}
+	}
+	return r.Roles[EveryWorkspace] != ""
+}
+
+// In returns the role in a workspace, empty when there is none. The one of the
+// workspace itself replaces the general one, of EveryWorkspace.
 func (r Rights) In(workspace string) Role {
 	if r.Administrator {
 		return RoleEditor
 	}
-	if role, found := r.Roles[workspace]; found {
-		return role
+	role, found := r.Roles[workspace]
+	if !found {
+		role = r.Roles[EveryWorkspace]
 	}
-	return r.Roles[EveryWorkspace]
+	if role == RoleNone {
+		return ""
+	}
+	return role
 }
 
 // Profile says who a user is, to the people who manage the accounts.

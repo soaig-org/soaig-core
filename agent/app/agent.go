@@ -35,6 +35,8 @@ type agent struct {
 	key      ed25519.PublicKey
 	gateway  *gateway
 	instance instance
+	// applied tells that the gateway has a new snapshot.
+	applied chan struct{}
 }
 
 // dial prepares the connection. The agent proves who it is with the token of its
@@ -86,7 +88,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	}
 
 	client := syncpb.NewConfigSyncClient(conn)
-	a := &agent{Config: c, logger: logger, client: client, key: key, gateway: newGateway(c.ControlSocket), instance: self}
+	a := &agent{Config: c, logger: logger, client: client, key: key, gateway: newGateway(c.ControlSocket), instance: self, applied: make(chan struct{}, 1)}
 	go (&costs{agent: a}).follow(ctx)
 	backoff := c.MinBackoff
 	for {

@@ -26,6 +26,7 @@ func TestRightsOfGroupsAddUp(t *testing.T) {
 	putGroup(t, s, "readers", roles("*", store.RoleViewer))
 	putGroup(t, s, "payments", store.Rights{Roles: map[string]store.Role{"payments": store.RoleEditor, "orders": store.RoleViewer}})
 	putGroup(t, s, "writers", store.Rights{Roles: map[string]store.Role{"*": store.RoleEditor, "payments": store.RoleViewer}})
+	putGroup(t, s, "staff", store.Rights{Roles: map[string]store.Role{"*": store.RoleViewer, "payments": store.RoleNone}})
 	putGroup(t, s, "admins", store.Rights{Administrator: true})
 	for i, c := range []struct {
 		groups        []string
@@ -35,10 +36,12 @@ func TestRightsOfGroupsAddUp(t *testing.T) {
 		{[]string{"readers", "payments", "unknown"}, false, map[string]store.Role{"*": "viewer", "payments": "editor", "orders": "viewer"}},
 		{[]string{"writers", "payments"}, false, map[string]store.Role{"*": "editor", "payments": "editor", "orders": "editor"}},
 		{[]string{"writers", "readers"}, false, map[string]store.Role{"*": "editor", "payments": "viewer"}},
+		{[]string{"staff"}, false, map[string]store.Role{"*": "viewer", "payments": "none"}},
+		{[]string{"staff", "payments"}, false, map[string]store.Role{"*": "viewer", "payments": "editor", "orders": "viewer"}},
 		{[]string{"admins"}, true, map[string]store.Role{}},
 	} {
 		// The same person each time, under a name that the provider changed.
-		person := store.ExternalUser{Subject: "issuer 1", Name: []string{"ada", "ada.l", "countess", "x"}[i], Groups: c.groups}
+		person := store.ExternalUser{Subject: "issuer 1", Name: []string{"ada", "ada.l", "countess", "x", "y", "z"}[i], Groups: c.groups}
 		if err := s.AcceptExternalUser(ctx, person, code(person.Name)); err != nil {
 			t.Fatal(err)
 		}
@@ -47,8 +50,17 @@ func TestRightsOfGroupsAddUp(t *testing.T) {
 			t.Errorf("%v: %+v, %v", c.groups, got, err)
 		}
 	}
-	if entries, err := s.Audit(ctx, store.AuditFilter{Kind: "user", Author: "ada", Limit: 10}); err != nil || len(entries) != 4 {
+	if entries, err := s.Audit(ctx, store.AuditFilter{Kind: "user", Author: "ada", Limit: 10}); err != nil || len(entries) != 6 {
 		t.Errorf("%+v, %v", entries, err)
+	}
+}
+
+func TestGroupsThatOnlyCloseGiveNoRight(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	putGroup(t, s, "outside", roles("payments", store.RoleNone))
+	person := store.ExternalUser{Subject: "issuer 1", Name: "ada", Groups: []string{"outside"}}
+	if err := s.AcceptExternalUser(ctx, person, code("ada")); !errors.Is(err, store.ErrNoRole) {
+		t.Errorf("got %v", err)
 	}
 }
 
@@ -161,7 +173,7 @@ func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
 
 func TestDeletedWorkspaceLeavesGroups(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
-	if _, err := s.CreateWorkspace(ctx, "payments", store.Limits{}); err != nil {
+	if _, err := s.CreateWorkspace(ctx, "payments", store.Settings{}); err != nil {
 		t.Fatal(err)
 	}
 	putGroup(t, s, "team", roles("payments", store.RoleEditor))

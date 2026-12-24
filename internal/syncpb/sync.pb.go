@@ -450,7 +450,9 @@ type Costs struct {
 	// Grows with the counts. The control plane ignores a message that comes late.
 	Sequence uint64 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	// JSON list, written by dataplane/soaig/costs.lua.
-	Items         []byte `protobuf:"bytes,5,opt,name=items,proto3" json:"items,omitempty"`
+	Items []byte `protobuf:"bytes,5,opt,name=items,proto3" json:"items,omitempty"`
+	// Asks what is spent of the budgets that stop calls. A gateway without any does not.
+	Budgets       bool `protobuf:"varint,6,opt,name=budgets,proto3" json:"budgets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -520,8 +522,18 @@ func (x *Costs) GetItems() []byte {
 	return nil
 }
 
+func (x *Costs) GetBudgets() bool {
+	if x != nil {
+		return x.Budgets
+	}
+	return false
+}
+
 type CostsSaved struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// JSON document, read by dataplane/soaig/cost_budgets.lua: what every gateway spent this
+	// month, by identifier of budget. Empty when the gateway did not ask.
+	Budgets       []byte `protobuf:"bytes,1,opt,name=budgets,proto3" json:"budgets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -554,6 +566,13 @@ func (x *CostsSaved) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CostsSaved.ProtoReflect.Descriptor instead.
 func (*CostsSaved) Descriptor() ([]byte, []int) {
 	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CostsSaved) GetBudgets() []byte {
+	if x != nil {
+		return x.Budgets
+	}
+	return nil
 }
 
 type PackageRequest struct {
@@ -692,16 +711,18 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\x06Report\x123\n" +
 	"\asent_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12)\n" +
 	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\fR\x06status\"\x86\x01\n" +
+	"\x06status\x18\x03 \x01(\fR\x06status\"\xa0\x01\n" +
 	"\x05Costs\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
 	"instanceId\x12\x10\n" +
 	"\x03run\x18\x03 \x01(\tR\x03run\x12\x1a\n" +
 	"\bsequence\x18\x04 \x01(\x04R\bsequence\x12\x14\n" +
-	"\x05items\x18\x05 \x01(\fR\x05items\"\f\n" +
+	"\x05items\x18\x05 \x01(\fR\x05items\x12\x18\n" +
+	"\abudgets\x18\x06 \x01(\bR\abudgets\"&\n" +
 	"\n" +
-	"CostsSaved\"@\n" +
+	"CostsSaved\x12\x18\n" +
+	"\abudgets\x18\x01 \x01(\fR\abudgets\"@\n" +
 	"\x0ePackageRequest\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"A\n" +
