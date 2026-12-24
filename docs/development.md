@@ -21,7 +21,7 @@ The plugin `pricing` counts the calls that have a price in [`costs.lua`](../data
 
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
-The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads. [`traffic.lua`](../dataplane/soaig/traffic.lua) counts the requests by country, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
+The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads. The package of the plugin brings its own. [`traffic.lua`](../dataplane/soaig/traffic.lua) counts the requests by country, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
 
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 

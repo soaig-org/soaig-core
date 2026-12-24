@@ -60,8 +60,15 @@ describe("runtime", function()
     config.current = real_current
     local request = helpers.request()
     request.worker = { id = function() return 0 end, pid = function() return 1 end, count = function() return 1 end }
+    local writer = dofile("dataplane/spec/mmdb_file.lua")
+    local database = helpers.write(writer.build({ { writer.ipv4("0"), 0 } }, writer.encode({ country_code = "FR" })))
+    local getenv = os.getenv
+    rawset(os, "getenv", function(name) return name == "SOAIG_GEOIP_DATABASE" and database or nil end)
     runtime.init()
     runtime.init_worker()
+    rawset(os, "getenv", getenv)
+    os.remove(database)
+    assert.equal("FR", require("soaig.countries").of("\10\0\0\1"))
     assert.equal("acl", require("soaig.plugins").get("acl").name)
   end)
 

@@ -25,6 +25,11 @@ function _M.glob(pattern)
   return found
 end
 
+function _M.exists(name)
+  local file = io.open(name, "rb")
+  return file ~= nil and file:close()
+end
+
 --- Returns the content of a file, or nil and a message.
 function _M.read(name)
   local file, err = io.open(name, "rb")

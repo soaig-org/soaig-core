@@ -19,6 +19,9 @@ done
 # This one comes with its program.
 docker build --quiet --file docker/gateway.Dockerfile --target package-waf --output "$market/waf" .
 set_version "$market/waf" 9.0.0
+# And this one with its database.
+docker build --quiet --file docker/gateway.Dockerfile --target package-geoip --output "$market/geoip" .
+set_version "$market/geoip" 9.0.0
 echo 'error("this version does not start")' > "$market/9.1.0/handler.lua"
 chmod -R a+rwX "$market"
 # The key of the snapshots plays the one of the marketplace.
@@ -34,7 +37,9 @@ cat > "$market/marketplace.json" <<EOF
   "versions": [{"version": "9.1.0", "soaig": ">=0.6.0", "packages": [$(pack 9.1.0)]},
     {"version": "9.0.0", "soaig": ">=0.6.0", "packages": [$(pack 9.0.0)]}]},
   {"name": "waf", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
-    "packages": [$(pack waf linux/amd64), $(pack waf linux/arm64)]}]}]}
+    "packages": [$(pack waf linux/amd64), $(pack waf linux/arm64)]}]},
+  {"name": "geoip", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
+    "packages": [$(pack geoip)]}]}]}
 EOF
 
 runs() {
@@ -130,5 +135,31 @@ install waf 9.0.0
 wait_for_engine '/tmp/soaig/waf-9.0.0.sock /var/lib/soaig/[^;]*/rules'
 echo "ok: a plugin runs the program of its package, and the previous one stops"
 admin_call DELETE /v1/installed-plugins/waf '' > /dev/null
+
+# After a restart, the gateway reads the database at once instead of within a minute.
+# loads_countries <folder>
+loads_countries() {
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  compose restart gateway
+  attempts=30
+  until compose logs --no-log-prefix --since "$since" gateway | grep -q "countries loaded from $1"; do
+    attempts=$((attempts - 1))
+    if [ "$attempts" -le 0 ]; then
+      echo "FAILED: the gateway does not read the countries of $1" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+install geoip 9.0.0
+attempts=30
+until compose exec -T gateway wget -qO - http://127.0.0.1:8100/status 2> /dev/null | grep -q '"geoip":"9.0.0"'; do
+  attempts=$((attempts - 1))
+  [ "$attempts" -gt 0 ] || { echo "FAILED: the gateway does not run the installed geoip" >&2; exit 1; }
+  sleep 1
+done
+loads_countries '/var/lib/soaig/[^,]*geoip-9.0.0/'
+admin_call DELETE /v1/installed-plugins/geoip '' > /dev/null
+echo "ok: the gateway reads the countries of an installed package"
 unset SOAIG_MARKETPLACE SOAIG_MARKETPLACE_KEYS
 start gateway control-plane
