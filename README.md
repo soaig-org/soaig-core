@@ -355,4 +355,4 @@ To write a plugin, start from [soaig-plugin-template](https://github.com/soaig-o
 
 ## License
 
-[Apache 2.0](LICENSE). The image of the gateway also holds the database [user-country](https://github.com/sapics/ip-location-db), in the [public domain](https://opendatacommons.org/licenses/pddl/1-0/).
+[Apache 2.0](LICENSE). [`THIRD_PARTY.md`](THIRD_PARTY.md) lists the dependencies and their licenses, all compatible with it.

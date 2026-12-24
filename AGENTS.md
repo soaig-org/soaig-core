@@ -18,6 +18,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
 | `tests/`, `bench/` | Integration, resilience and endurance tests, benchmark |
+| `licenses/` | `list.sh` writes `THIRD_PARTY.md`, `collect.sh` puts the texts in the images |
 | `docker/`, `deploy/` | Images, development stack, public demonstration (`deploy/demo/`) |
 
 ## Commands
@@ -39,6 +40,7 @@ golangci-lint run --build-tags=integration
 - The contract in `api/` changes in the same commit as the code.
 - A published database migration never changes: add a new one.
 - `docs/protocol.md` changes with the agent and with `controlplane/syncserver`.
+- After a change of the dependencies, run `licenses/list.sh`. A license that is not in `licenses/allowed.txt` needs a decision first.
 - Do not edit `internal/syncpb`, it is generated.
 
 ## Rules of every Soaig repository
