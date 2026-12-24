@@ -130,7 +130,9 @@ func gatewayFaults(c container) []fault {
 	// Time also stops for the timeouts: they have all passed when the gateway wakes up.
 	asleep := lost(c, []int{broken, late, http.StatusServiceUnavailable, http.StatusGatewayTimeout})
 	crash := stopped(c)
-	crash.excuse = lost(c, []int{broken, late})
+	// A gateway that starts serves before its engines do: they refuse for an instant.
+	gone, starting := lost(c, []int{broken, late}), lost(c, unavailable, "inspected", "attack", "mapped")
+	crash.excuse = func(r result) bool { return gone(r) || starting(r) }
 	return []fault{
 		crash,
 		{name: c.service + " freezes", place: c.service, begin: func() error { return c.do("pause") }, end: func() error { return c.do("unpause") }, excuse: asleep},
