@@ -73,7 +73,8 @@
     },
     "fallbacks": {
       "x-soaig-scopes": ["service", "route", "consumer"],
-      "description": "Other providers of the same format, tried in order while the one before is down, slow or overloaded, or refuses the key of the gateway.",
+      "deprecated": true,
+      "description": "Deprecated: version 1.0 removes this option. Use `providers`, on paths of the plugin, in its place. Other providers of the same format, tried in order while the one before is down, slow or overloaded, or refuses the key of the gateway.",
       "type": "array",
       "maxItems": 4,
       "default": [],
