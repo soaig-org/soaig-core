@@ -9,7 +9,7 @@ nginx reads the code of the plugins when it starts. Reloading nginx would start 
 ## Decision
 
 - An administrator installs a plugin through the Admin API. The control plane downloads the packages of every platform, checks them and keeps them in PostgreSQL. It is the only one that needs the marketplace.
-- The snapshot lists the installed plugins. The agent downloads the missing ones from the control plane before it changes the file of the gateway.
+- The snapshot lists the installed plugins. The agent downloads the missing ones from the control plane before it gives the snapshot to the gateway.
 - The agent checks the signature of the marketplace too. Whoever takes the control plane can change the configuration, but cannot run code of their own in the gateways.
 - Each worker loads the plugins while it loads the snapshot. A request in progress keeps the functions of the version that it started with. A plugin that fails to load refuses the whole snapshot, as an invalid configuration does.
 - One version of a plugin at a time, for all the workspaces: they share the gateways. What a workspace may use stays its own setting ([0031](0031-plugins-by-workspace.md)).

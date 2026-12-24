@@ -8,9 +8,9 @@ Gateways need their configuration within seconds, over an authenticated channel.
 
 A small Go process, `soaig-agent`, runs in the gateway container. It opens one gRPC stream to the control plane over mutual TLS. The common name of its certificate is the identity of the node.
 
-The control plane sends complete snapshots, never differences. A snapshot is a JSON document signed with Ed25519. The agent checks the signature, replaces the local file and asks the gateway to load it, over a Unix socket private to the container.
+The control plane sends complete snapshots, never differences. A snapshot is a JSON document signed with Ed25519. The agent checks the signature, writes it beside the active one and asks the gateway to load it, over a Unix socket private to the container.
 
-One worker validates the file before any worker uses it. If it is refused, the previous file comes back and the error is reported.
+One worker validates the file before any worker uses it. It only replaces the previous file once it is accepted. If it is refused, the error is reported.
 
 ## Consequences
 

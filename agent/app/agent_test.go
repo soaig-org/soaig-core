@@ -29,7 +29,7 @@ import (
 
 var logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// gateway plays nginx: it loads the snapshot file, unless it holds "refuse".
+// gateway plays nginx: it keeps the new snapshot if it is good.
 type gateway struct {
 	mu       sync.Mutex
 	snapshot string
@@ -54,13 +54,14 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/reload" {
-		content, _ := os.ReadFile(g.snapshot)
+		content, _ := os.ReadFile(g.snapshot + ".next")
 		var document struct{ Version uint64 }
 		if json.Unmarshal(content, &document) != nil {
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			_, _ = io.WriteString(w, "bad snapshot")
 			return
 		}
+		_ = os.Rename(g.snapshot+".next", g.snapshot)
 		g.version = document.Version
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"snapshot": map[string]any{"version": g.version}})
@@ -190,14 +191,15 @@ func (c connection) hello(t *testing.T) *syncpb.Hello {
 // push sends a snapshot and returns the acknowledgement.
 func (c connection) push(t *testing.T, body string, key ed25519.PrivateKey) *syncpb.Ack {
 	t.Helper()
+	c.sendSnapshot(t, body, key)
+	return c.ack(t)
+}
+
+func (c connection) sendSnapshot(t *testing.T, body string, key ed25519.PrivateKey) {
+	t.Helper()
 	snapshot := &syncpb.Snapshot{Version: 9, Body: []byte(body), Signature: ed25519.Sign(key, []byte(body))}
 	if err := c.stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}); err != nil {
 		t.Fatal(err)
-	}
-	for {
-		if ack := c.next(t).GetAck(); ack != nil {
-			return ack
-		}
 	}
 }
 
@@ -319,6 +321,42 @@ func TestPassingFailuresAreRetried(t *testing.T) {
 	}
 }
 
+// Whatever stops the gateway before it accepts a snapshot, it starts again with the last good one.
+func TestTheFileWaitsForTheGateway(t *testing.T) {
+	f := setup(t)
+	const running = `{"version":9}`
+	if err := os.WriteFile(f.config.Snapshot, []byte(running), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	c.sendSnapshot(t, "broken", f.key)
+	f.waitForCandidate(t)
+	if got := f.file(t); got != running {
+		t.Errorf("a gateway that starts now finds %q", got)
+	}
+	f.startGateway(t)
+	if ack := c.ack(t); !strings.Contains(ack.GetError(), "bad snapshot") || f.file(t) != running {
+		t.Errorf("%v, file %q", ack, f.file(t))
+	}
+	if _, err := os.Stat(f.config.Snapshot + ".next"); !os.IsNotExist(err) {
+		t.Errorf("the refused snapshot is still there: %v", err)
+	}
+}
+
+func (f fixture) waitForCandidate(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(f.config.Snapshot + ".next"); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the agent does not write the snapshot")
+		}
+	}
+}
+
 func TestGatewayStartsAfterTheAgent(t *testing.T) {
 	f := setup(t)
 	f.startAgent(t)
@@ -357,14 +395,8 @@ func TestStopWhileTheGatewayIsDown(t *testing.T) {
 	f.startAgent(t)
 	c := f.accept(t)
 	c.hello(t)
-	const body = `{"version":9}`
-	snapshot := &syncpb.Snapshot{Version: 9, Body: []byte(body), Signature: ed25519.Sign(f.key, []byte(body))}
-	if err := c.stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}); err != nil {
-		t.Fatal(err)
-	}
-	for f.file(t) == "" {
-		time.Sleep(time.Millisecond)
-	}
+	c.sendSnapshot(t, `{"version":9}`, f.key)
+	f.waitForCandidate(t)
 }
 
 func TestUnwritableFolder(t *testing.T) {
@@ -377,7 +409,7 @@ func TestUnwritableFolder(t *testing.T) {
 	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() == "" {
 		t.Error("the failure is not reported")
 	}
-	if err := os.MkdirAll(f.config.Snapshot, 0o755); err != nil {
+	if err := os.MkdirAll(f.config.Snapshot+".next", 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if ack := c.push(t, `{"version":9}`, f.key); ack.GetError() == "" {

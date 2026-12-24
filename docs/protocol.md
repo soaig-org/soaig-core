@@ -68,6 +68,8 @@ Versions increase, but they are compared for equality only: after the restoratio
 
 A gateway that is slow does not receive the versions in between, only the latest.
 
+The agent writes a new snapshot in `snapshot.json.next`, beside the active one, then asks for the reload. The gateway checks it, and only then renames it to `snapshot.json`. A gateway that stops at any time, even during a refusal, starts again with the last configuration that it accepted.
+
 ## Costs
 
 The calls that the plugin `pricing` counts take another way, `ReportCosts`: a request with an answer, on the same connection. The control plane adds them to a history, so the agent must know what was saved. A gateway without this plugin never sends one.
@@ -91,7 +93,7 @@ The calls that the plugin `pricing` counts take another way, `ReportCosts`: a re
 A snapshot lists the plugins that an administrator installed, with their version and the SHA-256 of their package for each platform. The agent downloads the missing ones with `GetPackage`, a request with an answer, on the same connection.
 
 - The agent checks the signature of the marketplace, with the key of Soaig or those of `SOAIG_MARKETPLACE_KEYS`. The signature of the snapshot is not enough: the control plane chooses the plugins, but cannot write one.
-- Each version has its own folder, `plugins/<name>-<version>`, beside the snapshot. The file changes once every plugin is there.
+- Each version has its own folder, `plugins/<name>-<version>`, beside the snapshot. The snapshot is written once every plugin is there.
 - The gateway loads the plugins with the snapshot, in each worker, without restarting nginx. A plugin that cannot be loaded refuses the snapshot, and the previous version keeps running.
 - Once the snapshot runs, the agent removes the versions that it does not need. A gateway that restarts finds its plugins on the disk: keep its folder on a volume.
 - `NOT_FOUND` means that another version was just installed: its snapshot follows.
@@ -103,7 +105,7 @@ A snapshot lists the plugins that an administrator installed, with their version
 | The control plane or its database stops | The gateway serves its last configuration, and can restart with it. The agent reconnects after a random delay that grows to 10 seconds |
 | The signature is wrong | `Ack` with an error. The file is not touched |
 | A plugin cannot be downloaded, or its signature is wrong | `Ack` with an error. The file is not touched, and the agent tries again every 10 seconds |
-| The gateway refuses the snapshot | `Ack` with an error, and the previous file comes back. The next publication or connection brings another snapshot |
+| The gateway refuses the snapshot | `Ack` with an error, and `snapshot.json` is not touched. The next publication or connection brings another snapshot |
 | The disk is full, nginx does not answer, or some workers are late | `Ack` with an error. The agent tries the same snapshot every 10 seconds, until it works or a newer one arrives |
 | A notification of the database is lost | Each instance of the control plane reads the latest version every 30 seconds |
 | The network drops without closing the connection | Both sides send a keepalive after 20 seconds of silence, and give up 10 seconds later |

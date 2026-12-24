@@ -35,9 +35,6 @@ type agent struct {
 	key      ed25519.PublicKey
 	gateway  *gateway
 	instance instance
-	// restore puts back the last file that the gateway loaded, while a newer one
-	// waits for another attempt.
-	restore func() error
 }
 
 // dial prepares the connection. The agent proves who it is with the token of its

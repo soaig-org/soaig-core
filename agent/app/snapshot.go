@@ -18,9 +18,12 @@ func isFinal(err error) bool {
 	return errors.Is(err, errSignature) || errors.As(err, &refused)
 }
 
-// apply verifies a snapshot, installs its plugins, replaces the file of the gateway and asks for a
-// reload. The previous file comes back when the gateway refuses the new one, so
-// that a restart never loads a bad configuration.
+// candidateSuffix follows the name of the snapshot. dataplane/soaig/config.lua knows it too.
+const candidateSuffix = ".next"
+
+// apply verifies a snapshot, installs its plugins, writes it beside the file of the
+// gateway and asks for a reload. The gateway replaces its file itself, once it knows
+// that the new one is good: whenever it restarts, it finds a configuration that works.
 func (a *agent) apply(ctx context.Context, s *syncpb.Snapshot) error {
 	if !ed25519.Verify(a.key, s.GetBody(), s.GetSignature()) {
 		return errSignature
@@ -29,40 +32,20 @@ func (a *agent) apply(ctx context.Context, s *syncpb.Snapshot) error {
 	if err := a.fetch(ctx, needed); err != nil {
 		return err
 	}
-	// After a failure that may pass, the file is already the new one: what to put
-	// back is what the first attempt replaced.
-	if a.restore == nil {
-		restore, err := restorer(a.Snapshot)
-		if err != nil {
-			return err
+	candidate := a.Snapshot + candidateSuffix
+	if err := writeAtomic(candidate, s.GetBody()); err != nil {
+		return err
+	}
+	if err := a.gateway.reload(ctx); err != nil {
+		if isFinal(err) {
+			err = errors.Join(err, os.Remove(candidate))
 		}
-		a.restore = restore
-	}
-	if err := writeAtomic(a.Snapshot, s.GetBody()); err != nil {
 		return err
 	}
-	err := a.gateway.reload(ctx)
-	if isFinal(err) {
-		err = errors.Join(err, a.restore())
-		a.restore = nil
-	}
-	if err != nil {
-		return err
-	}
-	a.restore = nil
 	if err := a.forget(needed); err != nil {
 		a.logger.Warn("cannot remove the plugins that are not used any more", "error", err)
 	}
 	return a.instance.settle(filepath.Dir(a.Snapshot), a.Cluster)
-}
-
-// restorer returns what brings a file back to its present state.
-func restorer(name string) (func() error, error) {
-	previous, err := os.ReadFile(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return func() error { return os.Remove(name) }, nil
-	}
-	return func() error { return writeAtomic(name, previous) }, err
 }
 
 // writeAtomic never leaves a partial file, even after a power loss.
