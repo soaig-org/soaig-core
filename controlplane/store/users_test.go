@@ -12,8 +12,8 @@ import (
 )
 
 func TestRights(t *testing.T) {
-	rights := store.Rights{Roles: map[string]store.Role{"payments": store.RoleEditor, "*": store.RoleViewer}}
-	for workspace, want := range map[string]store.Role{"payments": store.RoleEditor, "other": store.RoleViewer} {
+	rights := store.Rights{Roles: map[string]store.Role{"payments": store.RoleEditor, "payroll": store.RoleNone, "*": store.RoleViewer}}
+	for workspace, want := range map[string]store.Role{"payments": store.RoleEditor, "payroll": "", "other": store.RoleViewer} {
 		if got := rights.In(workspace); got != want {
 			t.Errorf("%s: got %q, want %q", workspace, got, want)
 		}
@@ -23,6 +23,22 @@ func TestRights(t *testing.T) {
 	}
 	if got := (store.Rights{Administrator: true}).In("payments"); got != store.RoleEditor {
 		t.Errorf("administrator: got %q", got)
+	}
+}
+
+func TestWhoReadsAllTheWorkspaces(t *testing.T) {
+	for _, c := range []struct {
+		rights store.Rights
+		want   bool
+	}{
+		{store.Rights{Administrator: true, Roles: map[string]store.Role{"payroll": store.RoleNone}}, true},
+		{roles("*", store.RoleViewer), true},
+		{roles("payments", store.RoleEditor), false},
+		{store.Rights{Roles: map[string]store.Role{"*": store.RoleEditor, "payroll": store.RoleNone}}, false},
+	} {
+		if got := c.rights.ReadsAll(); got != c.want {
+			t.Errorf("%+v: got %t", c.rights, got)
+		}
 	}
 }
 

@@ -136,6 +136,10 @@ func sum(groups []Group) Rights {
 				total.Roles[workspace] = role
 			}
 		}
+		if total.Roles[workspace] == "" {
+			// Closed by the groups that name it: the "*" of the total must not open it.
+			total.Roles[workspace] = RoleNone
+		}
 	}
 	return total
 }
