@@ -42,43 +42,44 @@ func TestRoles(t *testing.T) {
 		admin.signIn("viewer", `"roles":{"payments":"viewer"}`),
 		admin.signIn("reader", `"roles":{"*":"viewer"}`),
 		admin.signIn("nobody", `"roles":{}`),
+		admin.signIn("excluded", `"roles":{"*":"editor","payments":"none"}`),
 	}
 	const document = `{"name":"c"}`
 	for _, c := range []struct {
 		method, path, body string
-		want               [5]int // root, editor, viewer, reader, nobody
+		want               [6]int // root, editor, viewer, reader, nobody, excluded
 	}{
-		{"GET", "/v1/workspaces/payments", "", [5]int{200, 200, 200, 200, 404}},
-		{"GET", "/v1/workspaces/other", "", [5]int{200, 404, 404, 200, 404}},
-		{"GET", "/v1/workspaces/payments/consumers", "", [5]int{200, 200, 200, 200, 404}},
-		{"GET", "/v1/workspaces/payments/consumers/seed", "", [5]int{200, 200, 200, 200, 404}},
-		{"PUT", "/v1/workspaces/payments/consumers/c", document, [5]int{200, 200, 403, 403, 404}},
-		{"POST", "/v1/workspaces/payments/consumers", document, [5]int{409, 409, 403, 403, 404}},
-		{"PUT", "/v1/workspaces/payments/config", "format: soaig/v1\nworkspace: payments\n", [5]int{200, 200, 403, 403, 404}},
-		{"PUT", "/v1/workspaces/other/consumers/c", document, [5]int{200, 404, 404, 403, 404}},
-		{"DELETE", "/v1/workspaces/payments/consumers/none", "", [5]int{404, 404, 403, 403, 404}},
-		{"POST", "/v1/workspaces", `{"name":"payments"}`, [5]int{409, 403, 403, 403, 403}},
-		{"PUT", "/v1/workspaces/payments", `{"hosts":null}`, [5]int{200, 403, 403, 403, 403}},
-		{"DELETE", "/v1/workspaces/default", "", [5]int{409, 403, 403, 403, 403}},
-		{"GET", "/v1/users", "", [5]int{200, 403, 403, 403, 403}},
-		{"GET", "/v1/users/root", "", [5]int{200, 403, 403, 403, 403}},
-		{"DELETE", "/v1/users/none", "", [5]int{404, 403, 403, 403, 403}},
-		{"GET", "/v1/data-planes", "", [5]int{200, 200, 200, 200, 200}},
-		{"GET", "/v1/snapshot", "", [5]int{200, 200, 200, 200, 200}},
-		{"GET", "/v1/plugins", "", [5]int{200, 200, 200, 200, 200}},
-		{"POST", "/v1/mcp/tools", "openapi: 3.1.0", [5]int{200, 200, 200, 200, 200}},
-		{"POST", "/v1/filters/preview", "[]", [5]int{422, 422, 422, 422, 422}},
-		{"GET", "/v1/me", "", [5]int{200, 200, 200, 200, 200}},
-		{"GET", "/v1/audit", "", [5]int{200, 403, 403, 200, 403}},
-		{"GET", "/v1/audit?workspace=payments", "", [5]int{200, 200, 200, 200, 404}},
-		{"GET", "/v1/audit?workspace=other", "", [5]int{200, 404, 404, 200, 404}},
+		{"GET", "/v1/workspaces/payments", "", [6]int{200, 200, 200, 200, 404, 404}},
+		{"GET", "/v1/workspaces/other", "", [6]int{200, 404, 404, 200, 404, 200}},
+		{"GET", "/v1/workspaces/payments/consumers", "", [6]int{200, 200, 200, 200, 404, 404}},
+		{"GET", "/v1/workspaces/payments/consumers/seed", "", [6]int{200, 200, 200, 200, 404, 404}},
+		{"PUT", "/v1/workspaces/payments/consumers/c", document, [6]int{200, 200, 403, 403, 404, 404}},
+		{"POST", "/v1/workspaces/payments/consumers", document, [6]int{409, 409, 403, 403, 404, 404}},
+		{"PUT", "/v1/workspaces/payments/config", "format: soaig/v1\nworkspace: payments\n", [6]int{200, 200, 403, 403, 404, 404}},
+		{"PUT", "/v1/workspaces/other/consumers/c", document, [6]int{200, 404, 404, 403, 404, 200}},
+		{"DELETE", "/v1/workspaces/payments/consumers/none", "", [6]int{404, 404, 403, 403, 404, 404}},
+		{"POST", "/v1/workspaces", `{"name":"payments"}`, [6]int{409, 403, 403, 403, 403, 403}},
+		{"PUT", "/v1/workspaces/payments", `{"hosts":null}`, [6]int{200, 403, 403, 403, 403, 403}},
+		{"DELETE", "/v1/workspaces/default", "", [6]int{409, 403, 403, 403, 403, 403}},
+		{"GET", "/v1/users", "", [6]int{200, 403, 403, 403, 403, 403}},
+		{"GET", "/v1/users/root", "", [6]int{200, 403, 403, 403, 403, 403}},
+		{"DELETE", "/v1/users/none", "", [6]int{404, 403, 403, 403, 403, 403}},
+		{"GET", "/v1/data-planes", "", [6]int{200, 200, 200, 200, 200, 200}},
+		{"GET", "/v1/snapshot", "", [6]int{200, 200, 200, 200, 200, 200}},
+		{"GET", "/v1/plugins", "", [6]int{200, 200, 200, 200, 200, 200}},
+		{"POST", "/v1/mcp/tools", "openapi: 3.1.0", [6]int{200, 200, 200, 200, 200, 200}},
+		{"POST", "/v1/filters/preview", "[]", [6]int{422, 422, 422, 422, 422, 422}},
+		{"GET", "/v1/me", "", [6]int{200, 200, 200, 200, 200, 200}},
+		{"GET", "/v1/audit", "", [6]int{200, 403, 403, 200, 403, 403}},
+		{"GET", "/v1/audit?workspace=payments", "", [6]int{200, 200, 200, 200, 404, 404}},
+		{"GET", "/v1/audit?workspace=other", "", [6]int{200, 404, 404, 200, 404, 200}},
 	} {
 		for i, caller := range callers {
 			caller.do(c.method, c.path, c.body, c.want[i])
 		}
 	}
 
-	for i, want := range [][]string{{"default", "other", "payments"}, {"payments"}, {"payments"}, {"default", "other", "payments"}, nil} {
+	for i, want := range [][]string{{"default", "other", "payments"}, {"payments"}, {"payments"}, {"default", "other", "payments"}, nil, {"default", "other"}} {
 		if got := names(callers[i].do("GET", "/v1/workspaces", "", http.StatusOK)); !slices.Equal(got, want) {
 			t.Errorf("caller %d sees %v, want %v", i, got, want)
 		}
@@ -191,6 +192,7 @@ func TestUsers(t *testing.T) {
 		fmt.Sprintf(`{"name":"x","password":%q,"admin":true}`, goodPassword),
 		fmt.Sprintf(`{"name":"x","password":%q,"roles":{"default":"owner"}}`, goodPassword),
 		fmt.Sprintf(`{"name":"x","password":%q,"roles":{"none":"viewer"}}`, goodPassword),
+		fmt.Sprintf(`{"name":"x","password":%q,"roles":{"*":"none"}}`, goodPassword),
 	} {
 		c.do("POST", "/v1/users", body, http.StatusUnprocessableEntity)
 	}

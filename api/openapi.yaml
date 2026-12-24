@@ -2457,7 +2457,7 @@ paths:
       parameters:
       - name: workspace
         in: query
-        description: Only this workspace. Required from users who may not read all of them.
+        description: Only this workspace. Required from users who may not read all of them, or to whom one is closed.
         schema:
           type: string
       - name: kind
@@ -2811,17 +2811,24 @@ components:
         new:
           $ref: '#/components/schemas/Password'
     Role:
-      description: An editor changes the configuration of a workspace, a viewer reads it.
+      description: An editor changes the configuration of a workspace, a viewer reads it. `none` closes a workspace that the role of `*` opens.
       enum:
       - editor
       - viewer
+      - none
     Roles:
-      description: Role by workspace. `*` stands for every workspace, and a workspace of its own comes first.
+      description: Role by workspace. The one of `*` applies to every workspace, the next ones included. The one of a workspace replaces it there. `*` cannot be `none`.
       type: object
+      properties:
+        '*':
+          enum:
+          - editor
+          - viewer
       additionalProperties:
         $ref: '#/components/schemas/Role'
       example:
         payments: editor
+        payroll: none
         '*': viewer
     Me:
       description: Who is calling. The name is `admin-token` for SOAIG_ADMIN_TOKEN.
