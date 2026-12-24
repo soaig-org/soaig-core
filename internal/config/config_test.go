@@ -398,7 +398,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},
 		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","XK","XX"]}}`, `{"config":{"allow":["FR","XK","XX"]},"enabled":true,"name":"p","plugin":"geoip"}`},
-		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":0.00001}}`, `{"config":{"currency":"EUR","price":0.00001},"enabled":true,"name":"p","plugin":"pricing"}`},
+		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":0.00001}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0.00001},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"geoip"}`, `{"config":{},"enabled":true,"name":"p","plugin":"geoip"}`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},

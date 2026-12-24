@@ -85,3 +85,20 @@ func writeCosts(w http.ResponseWriter, month string, costs []store.Cost) {
 	}
 	lines.Flush() // the client may be gone
 }
+
+// listCostBudgets tells what is spent of the budgets this month.
+func (s *server) listCostBudgets(w http.ResponseWriter, r *http.Request) error {
+	now, workspace := s.Now().UTC(), r.URL.Query().Get("workspace")
+	budgets, err := s.Store.CostBudgets(r.Context(), now.Format(monthLayout), "")
+	if err != nil {
+		return err
+	}
+	c := callerOf(r)
+	budgets = slices.DeleteFunc(budgets, func(b store.CostBudget) bool {
+		return c.In(b.Workspace) == "" || workspace != "" && b.Workspace != workspace
+	})
+	reply(w, http.StatusOK, map[string]any{
+		"month": now.Format(monthLayout), "resets_at": time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC), "items": budgets,
+	})
+	return nil
+}

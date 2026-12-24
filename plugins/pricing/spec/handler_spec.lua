@@ -36,4 +36,25 @@ describe("pricing", function()
     assert.is_nil(call({ status = 401, refused = true }))
     assert.is_nil(call({ status = 200, refused = true }))
   end)
+
+  it("refuses a call once the budget is spent, and gives back a failure", function()
+    local conf = { price = 1, currency = "EUR" }
+    local function run(status)
+      local request = helpers.context({ status = status })
+      local ctx = request.ctx.soaig
+      ctx.route.service = ctx.service
+      ctx.route.cost_budgets = { { id = "b1", workspace = "default", currency = "EUR", budget = 2 } }
+      plugin.access(conf)
+      ctx.accepted = not request.exited
+      plugin.log(conf)
+      return request
+    end
+    for _, status in ipairs({ 200, 503, 200 }) do
+      assert.is_nil(run(status).exited)
+    end
+    local refused = run(200)
+    assert.equal(429, refused.exited)
+    assert.equal("budget_exceeded", cjson.decode(refused.body()).error.code)
+    assert.is_true(refused.header["Retry-After"] > 0)
+  end)
 end)

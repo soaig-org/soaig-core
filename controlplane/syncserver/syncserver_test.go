@@ -43,6 +43,9 @@ type fakeStore struct {
 	costs      []store.CostReport
 	// lostCosts is the answer of SaveCosts.
 	lostCosts error
+	// spent is what CostBudgets says of the budget b1, unless it fails.
+	spent       json.Number
+	lostBudgets error
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -87,6 +90,12 @@ func (f *fakeStore) SaveCosts(_ context.Context, r store.CostReport) error {
 	defer f.mu.Unlock()
 	f.costs = append(f.costs, r)
 	return f.lostCosts
+}
+
+func (f *fakeStore) CostBudgets(_ context.Context, _, cluster string) ([]store.CostBudget, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return []store.CostBudget{{ID: "b1", Name: cluster, Spent: f.spent}}, f.lostBudgets
 }
 
 func (f *fakeStore) ForgetCostReports(context.Context) error {

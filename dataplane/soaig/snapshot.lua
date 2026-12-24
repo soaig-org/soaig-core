@@ -2,6 +2,7 @@
 -- Building never touches the active configuration, so a rejected snapshot has
 -- no effect on traffic.
 local bans = require "soaig.bans"
+local cost_budgets = require "soaig.cost_budgets"
 local plugins = require "soaig.plugins"
 local router = require "soaig.router"
 
@@ -155,6 +156,7 @@ local function compile_routes(document, services, prepared)
     if err then
       return nil, err
     end
+    routes[i].cost_budgets = cost_budgets.of_route(document.cost_budgets, routes[i])
   end
   return routes
 end
@@ -250,6 +252,7 @@ function _M.build(document)
     lifted_bans = index_lifted_bans(document.lifted_bans),
     plugins = prepared,
     secrets = index_secrets(document, prepared),
+    cost_budgets = document.cost_budgets,
   }
 end
 

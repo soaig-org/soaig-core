@@ -305,6 +305,10 @@ http {
         location = /reload { content_by_lua_block { require("soaig.status").reload() } }
         location = /status { content_by_lua_block { require("soaig.status").report() } }
         location = /costs { content_by_lua_block { require("soaig.status").costs() } }
+        location = /cost-budgets {
+            client_body_buffer_size 1m;
+            content_by_lua_block { require("soaig.status").cost_budgets() }
+        }
         # Lua cannot speak HTTP/2: soaig/health.lua asks nginx to call the target.
         location = /grpc.health.v1.Health/Check {
             grpc_set_header Host $http_host;
