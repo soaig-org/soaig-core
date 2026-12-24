@@ -15,6 +15,8 @@ Usage: ./start.sh [command]
   test [part]          run every test, or a part: lua, go, waf, mapper, stack, images
                        or demo
   test endurance [s]   load the stack for that many seconds, 120 by default
+  test chaos [n] [s]   break everything around two gateways, n times each way, in the
+                       order given by the seed s, 1 time and at random by default
   stop                 stop everything and keep the data
   reset                stop everything and delete the data
 EOF
@@ -181,6 +183,12 @@ test_endurance() {
   . tests/endurance.sh
 }
 
+test_chaos() {
+  say "== Chaos"
+  # shellcheck source=tests/chaos.sh
+  . tests/chaos.sh
+}
+
 # Tests the images named by SOAIG_GATEWAY_IMAGE and SOAIG_CONTROL_PLANE_IMAGE.
 test_images() {
   say "== Production images"
@@ -267,6 +275,7 @@ case ${1:-} in
       images) test_images ;;
       demo) test_demo ;;
       endurance) test_endurance "${3:-}" ;;
+      chaos) test_chaos "${3:-}" "${4:-}" ;;
       *) usage >&2; exit 2 ;;
     esac
     say "Tests passed."

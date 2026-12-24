@@ -76,8 +76,22 @@ A commit is checked for secrets, format and message, a push for everything that 
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
 | `./start.sh test demo` | What a visitor can do with the [public demonstration](../deploy/demo) | Docker |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
+| `./start.sh test chaos` | Two gateways, while everything breaks at random. About 10 minutes | Docker |
 
 A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) and [`mapper/`](../mapper) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
+
+### Chaos
+
+`./start.sh test chaos` runs two gateways and sends them seven kinds of requests. The gateways reach the control plane, Valkey, the services and the receiver of the logs through the container of the test, which slows, cuts or loses what passes. It also crashes and freezes the containers and the processes of the gateways, fills their disk and floods them. One to three faults happen at once.
+
+The test fails when:
+
+- a client gets an error that the faults of the moment do not explain. [`faults_test.go`](../tests/chaos/faults_test.go) says which ones each fault may cause: most of them, none;
+- a client gets what is never acceptable: a request without key that passes, an attack that reaches the service, a hidden field, an answer that was cut and looks complete, a write sent twice;
+- 45 seconds after the repair, a request still fails or a gateway does not have the last configuration;
+- a gateway takes more than 768 MB, or its log shows an error of the code.
+
+The log begins with a seed. `./start.sh test chaos 1 <seed>` plays the same faults again, in the same order and with the same delays. `SOAIG_CHAOS_ONLY=firewall` keeps the faults with this word in their name, to look for the cause of a failure.
 
 ## Write
 
@@ -115,4 +129,4 @@ Once a version of Soaig has an option, its name and its values stay: a saved con
 
 **Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes. The previous version runs beside the new one during a deployment: a migration adds, it does not remove or rename what that version uses.
 
-**Publish a version.** Write its number in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test, publishes the very images that passed them, for amd64 and arm64, signs them and attaches `soaigctl`. Every day, [`published-images.yml`](../.github/workflows/published-images.yml) scans the last version: when it opens an issue, fix the cause and publish a new version.
+**Publish a version.** Start the workflow [`chaos.yml`](../.github/workflows/chaos.yml) on `main`, and fix what it finds. Write the number of the version in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test and the chaos again, publishes the very images that passed them, for amd64 and arm64, signs them and attaches `soaigctl`. Every day, [`published-images.yml`](../.github/workflows/published-images.yml) scans the last version: when it opens an issue, fix the cause and publish a new version.

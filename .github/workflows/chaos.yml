@@ -1,0 +1,43 @@
+# Breaks two gateways and everything around them, at random, while clients check every
+# answer. release.yml runs it before it publishes. Start it by hand on "main" before the
+# tag. The log gives the seed that plays the same faults again.
+name: Chaos
+
+on:
+  workflow_call:
+    inputs:
+      rounds:
+        type: string
+        default: "1"
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: How many times each fault happens
+        default: "2"
+      seed:
+        description: Seed of a former run, to play it again
+        default: ""
+  # Only when the test itself changes.
+  pull_request:
+    paths: [.github/workflows/chaos.yml, tests/chaos.sh, tests/compose.chaos.yml, "tests/chaos/**"]
+
+permissions: {}
+
+jobs:
+  chaos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Faults
+        run: ./start.sh test chaos "$ROUNDS" "$SEED"
+        env:
+          ROUNDS: ${{ inputs.rounds || '1' }}
+          SEED: ${{ inputs.seed }}
+      - name: Logs of the stack
+        if: failure()
+        run: docker compose --env-file deploy/dev/.env -f deploy/docker-compose.dev.yml -f tests/compose.chaos.yml logs --tail 200
