@@ -21,5 +21,5 @@ A plugin of the gateway cannot do it: a gateway that is down says nothing, and t
 
 - A crash between the answer of the server and the end of the work sends an email twice, with the same identifier. The other order would lose it.
 - When the server refuses the emails, only the logs of the control plane say it.
-- An editor of a workspace can make Soaig write to any address. The text is fixed, there are 20 addresses at most, and the audit log keeps who added them.
+- An editor of a workspace can make Soaig write to any address. The text is fixed, there are 20 addresses at most, and the audit log keeps who changed the list. It holds the number of addresses, not the addresses: it is never deleted.
 - When the control plane is down, no email leaves. Watch it from elsewhere, as [0039](0039-monitoring.md) says.

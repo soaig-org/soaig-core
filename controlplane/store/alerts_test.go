@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -50,6 +51,12 @@ func TestAlertsOfAWorkspace(t *testing.T) {
 	entries, err := s.Audit(ctx, store.AuditFilter{Kind: "alerts", Limit: 10})
 	if err != nil || len(entries) != 3 || entries[0].Workspace != nil || *entries[1].Workspace != "shop" || entries[1].Action != "update" {
 		t.Errorf("%+v, %v", entries, err)
+	}
+	// The log is never deleted, and more people read it than the addresses.
+	for _, entry := range entries {
+		if strings.Contains(string(entry.Before)+string(entry.After), "@") || !strings.Contains(string(entry.After), `"addresses_changed": true`) {
+			t.Errorf("before %s, after %s", entry.Before, entry.After)
+		}
 	}
 	if err := s.DeleteWorkspace(ctx, "shop"); err != nil {
 		t.Error(err)

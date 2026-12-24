@@ -84,14 +84,15 @@ func (s *Store) PutAlerts(ctx context.Context, wanted Alerts, welcome *Email) er
 		if err != nil {
 			return err
 		}
-		entry := AuditEntry{Action: config.ActionCreate, Kind: kindAlerts, Name: "alerts", After: describeAlerts(wanted)}
+		entry := AuditEntry{Action: config.ActionCreate, Kind: kindAlerts, Name: "alerts"}
 		if wanted.Workspace != "" {
 			entry.Workspace = &wanted.Workspace
 		}
 		var known []string
 		if before != nil {
-			entry.Action, entry.Before, known = config.ActionUpdate, describeAlerts(*before), before.Addresses
+			entry.Action, entry.Before, known = config.ActionUpdate, describeAlerts(*before, false), before.Addresses
 		}
+		entry.After = describeAlerts(wanted, !slices.Equal(known, wanted.Addresses))
 		batch := &pgx.Batch{}
 		batch.Queue(`INSERT INTO alerts (workspace, addresses, min_severity) VALUES (nullif($1, ''), $2, $3)
 			ON CONFLICT (coalesce(workspace, '')) DO UPDATE SET addresses = $2, min_severity = $3`,
@@ -112,8 +113,13 @@ func (s *Store) PutAlerts(ctx context.Context, wanted Alerts, welcome *Email) er
 	return err
 }
 
-func describeAlerts(a Alerts) json.RawMessage {
-	document, _ := json.Marshal(a) // strings only
+// describeAlerts tells how many people receive the problems, not who: see changes.
+func describeAlerts(a Alerts, changed bool) json.RawMessage {
+	document, _ := json.Marshal(struct { // numbers, strings and booleans always encode
+		Recipients  int    `json:"recipients"`
+		Changed     bool   `json:"addresses_changed,omitempty"`
+		MinSeverity string `json:"min_severity"`
+	}{len(a.Addresses), changed, a.MinSeverity})
 	return document
 }
 
