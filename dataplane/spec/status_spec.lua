@@ -54,11 +54,11 @@ describe("status", function()
       local _, document = answer("status", { var = { connections_active = connections } })
       return document
     end
-    local document = describe_node("99")
+    local document = describe_node("79")
     assert.same(load, document.worker_load)
     assert.equal(200, document.connections_limit)
     assert.is_false(document.saturated)
-    assert.is_true(describe_node("100").saturated)
+    assert.is_true(describe_node("80").saturated)
     load[1].saturated = true
     assert.is_true(describe_node("1").saturated)
   end)
