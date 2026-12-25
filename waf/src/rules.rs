@@ -3,30 +3,56 @@ use std::{
     time::{Duration, Instant},
 };
 
-use regex::Regex;
 use serde::Deserialize;
 use zentinel_modsec::{
-    parser::{VariableSpec, XmlArgsMode},
+    parser::XmlArgsMode,
     variables::{RequestData, ResponseData, TxCollection, VariableResolver},
 };
 
 use crate::{
+    condition::{CompiledCondition, Condition, Operator},
     engine::{Match, describe},
-    field::Field,
     limits::Readable,
-    pattern,
     request::{Kind, Request},
 };
 
-/// Written by the administrator, beside the rules of OWASP. It matches when the pattern
-/// is found in one of the values of the field, and then adds its score.
-#[derive(Clone, Debug, Default, Deserialize, Eq, Hash, PartialEq)]
+/// Written by the administrator, beside the rules of OWASP. It adds its score when all its
+/// conditions are true.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "WrittenRule")]
 pub struct Rule {
     pub name: String,
-    pub field: String,
-    pub pattern: String,
-    #[serde(default)]
+    pub conditions: Vec<Condition>,
     pub score: i64,
+}
+
+/// A rule as the configuration has it: a field and a pattern stand for a single condition.
+#[derive(Deserialize)]
+struct WrittenRule {
+    name: String,
+    #[serde(default)]
+    field: String,
+    #[serde(default)]
+    pattern: String,
+    #[serde(default)]
+    conditions: Vec<Condition>,
+    #[serde(default)]
+    score: i64,
+}
+
+impl From<WrittenRule> for Rule {
+    fn from(rule: WrittenRule) -> Self {
+        let mut conditions = rule.conditions;
+        if conditions.is_empty() {
+            conditions.push(Condition {
+                field: rule.field,
+                operator: Operator::Matches,
+                values: vec![rule.pattern],
+                not: false,
+            });
+        }
+        Self { name: rule.name, conditions, score: rule.score }
+    }
 }
 
 /// How long the rules of a route may take for one request. The engine is shared by all
@@ -34,44 +60,33 @@ pub struct Rule {
 const BUDGET: Duration = Duration::from_secs(1);
 
 /// A rule that is ready to use.
-pub struct AddedRule {
-    name: String,
-    score: i64,
-    target: VariableSpec,
-    pattern: Regex,
-}
-
-impl AddedRule {
-    pub fn compile(rule: &Rule) -> Result<Self, String> {
-        let explain = |error| format!("rule {:?}: {error}", rule.name);
-        Ok(Self {
-            name: rule.name.clone(),
-            score: rule.score,
-            target: Field::parse(&rule.field).map_err(explain)?.target(),
-            pattern: pattern::compile(&rule.pattern).map_err(explain)?,
-        })
-    }
+pub struct CompiledRule<'a> {
+    pub name: &'a str,
+    pub score: i64,
+    pub conditions: Vec<Arc<CompiledCondition>>,
 }
 
 /// The rules that match, and the sum of their scores. The request is read again: a
 /// transaction of zentinel-modsec does not show the values that it holds.
-pub fn find(rules: &[Arc<AddedRule>], request: &Request, readable: &Readable) -> Result<(Vec<Match>, i64), String> {
+pub fn find(rules: &[CompiledRule], request: &Request, readable: &Readable) -> Result<(Vec<Match>, i64), String> {
+    let client = request.client.parse().ok();
     let request = read(request, readable);
     let (response, variables) = (ResponseData::new(), TxCollection::new());
     let resolver = VariableResolver::new(&request, &response, &variables, None, &[], &[]);
     let started = Instant::now();
     let mut found = Vec::new();
     let mut score = 0;
-    for rule in rules {
-        if started.elapsed() > BUDGET {
-            return Err(format!("the rules of this route take more than {BUDGET:?}"));
+    'rules: for rule in rules {
+        let mut fields = Vec::new();
+        for condition in &rule.conditions {
+            if started.elapsed() > BUDGET {
+                return Err(format!("the rules of this route take more than {BUDGET:?}"));
+            }
+            let Some(names) = condition.find(&resolver, client) else { continue 'rules };
+            fields.extend(names);
         }
-        let values = resolver.resolve(&rule.target).into_iter();
-        let fields = describe(values.filter(|(_, value)| rule.pattern.is_match(value)).map(|(name, _)| name));
-        if !fields.is_empty() {
-            score += rule.score;
-            found.push(Match { name: rule.name.clone(), fields, ..Match::default() });
-        }
+        score += rule.score;
+        found.push(Match { name: rule.name.to_owned(), fields: describe(fields.into_iter()), ..Match::default() });
     }
     Ok((found, score))
 }

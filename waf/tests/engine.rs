@@ -1,6 +1,7 @@
 //! The cases of `../engine_test.go`, on the engine in Rust. `rules.sh crs` gives the rules.
 use std::{path::Path, sync::LazyLock, time::Instant};
 
+use serde_json::{Value, json};
 use soaig_waf::{Engine, Exception, Request, Rule, Settings, Verdict};
 
 static ENGINE: LazyLock<Engine> = LazyLock::new(|| Engine::new(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/crs"))));
@@ -17,6 +18,7 @@ fn request(method: &str, target: &str, kind: &str, body: &str) -> Request {
         method: method.into(),
         target: target.into(),
         path: target.split('?').next().unwrap().into(),
+        client: "192.0.2.7".into(),
         protocol: "HTTP/1.1".into(),
         headers: headers.into_iter().map(|(name, value)| (name.into(), value.into())).collect(),
         body: body.into(),
@@ -31,8 +33,12 @@ fn with_rules(rules: Vec<Rule>) -> Settings {
     Settings { rules, ..settings() }
 }
 
+fn read_rule(rule: &Value) -> Rule {
+    serde_json::from_value(rule.clone()).unwrap()
+}
+
 fn rule(name: &str, field: &str, pattern: &str, score: i64) -> Rule {
-    Rule { name: name.into(), field: field.into(), pattern: pattern.into(), score }
+    read_rule(&json!({"name": name, "field": field, "pattern": pattern, "score": score}))
 }
 
 fn inspect(request: &Request, settings: &Settings) -> Verdict {
@@ -188,6 +194,51 @@ fn reads_the_path_that_chose_the_route() {
 }
 
 #[test]
+fn a_rule_matches_when_all_its_conditions_are_true() {
+    let order = request("POST", "/admin/orders?coupon=FREE-1&note=a", JSON, r#"{"note":"wire"}"#);
+    let path = json!({"field": "REQUEST_FILENAME", "operator": "starts_with", "values": ["/admin"]});
+    for (condition, fields) in [
+        (json!({"field": "REQUEST_METHOD", "operator": "equals", "values": ["PUT", "POST"]}), &["REQUEST_METHOD"][..]),
+        (json!({"field": "REQUEST_METHOD", "operator": "equals", "values": ["POS"]}), &[]),
+        (json!({"field": "ARGS", "operator": "contains", "values": ["REE", "ir"]}), &["ARGS:coupon", "ARGS:json.note"]),
+        (json!({"field": "ARGS:coupon", "operator": "ends_with", "values": ["-1"]}), &["ARGS:coupon"]),
+        (json!({"field": "ARGS:coupon", "operator": "starts_with", "values": ["free"]}), &[]),
+        (json!({"field": "ARGS:coupon", "operator": "matches", "values": ["(?i)^free"]}), &["ARGS:coupon"]),
+        (json!({"field": "ARGS:coupon", "operator": "contains", "values": ["REE"], "not": true}), &[]),
+        (json!({"field": "ARGS:coupon", "operator": "contains", "values": ["paid"], "not": true}), &["ARGS:coupon"]),
+        (
+            json!({"field": "REQUEST_HEADERS:x-csrf", "operator": "matches", "values": ["."], "not": true}),
+            &["REQUEST_HEADERS:x-csrf"],
+        ),
+        (
+            json!({"field": "CLIENT_IP", "operator": "in_range", "values": ["10.0.0.0/8", "192.0.2.0/24"]}),
+            &["CLIENT_IP"],
+        ),
+        (json!({"field": "CLIENT_IP", "operator": "in_range", "values": ["192.0.2.0/24"], "not": true}), &[]),
+        (json!({"field": "CLIENT_IP", "operator": "in_range", "values": ["10.0.0.0/8"], "not": true}), &["CLIENT_IP"]),
+    ] {
+        let rule = json!({"name": "mine", "score": 5, "conditions": [path, condition]});
+        let verdict = inspect(&order, &with_rules(vec![read_rule(&rule)]));
+        assert_eq!(verdict.status, if fields.is_empty() { 0 } else { 403 }, "{condition}: {verdict:?}");
+        let found: Vec<_> = verdict.rules.iter().flat_map(|rule| rule.fields.iter().skip(1)).collect();
+        assert_eq!(found, fields, "{condition}: {verdict:?}");
+    }
+}
+
+/// An address that cannot be read is in no range.
+#[test]
+fn a_range_needs_an_address() {
+    let mut unknown = request("GET", "/", "", "");
+    unknown.client = "unix:".into();
+    for (not, status) in [(false, 0), (true, 403)] {
+        let condition =
+            json!({"field": "CLIENT_IP", "operator": "in_range", "values": ["0.0.0.0/0", "::/0"], "not": not});
+        let rule = json!({"name": "mine", "score": 5, "conditions": [condition]});
+        assert_eq!(inspect(&unknown, &with_rules(vec![read_rule(&rule)])).status, status);
+    }
+}
+
+#[test]
 fn adds_the_scores() {
     let settings = with_rules(vec![rule("coupon", "ARGS:coupon", "^FREE", 2), rule("note", "ARGS:note", "wire", 3)]);
     for (target, status, score) in [
@@ -200,7 +251,8 @@ fn adds_the_scores() {
         assert_eq!((verdict.status, verdict.score), (status, score), "{target}");
     }
     assert_eq!(inspect(&request("POST", "/?coupon=FREE&note=wire", JSON, r#"{"a":"#), &settings).status, 400);
-    for bad in [rule("a", "NOTHING", "a", 5), rule("a", "ARGS", "(", 5)] {
+    let range = json!({"name": "a", "conditions": [{"field": "CLIENT_IP", "operator": "in_range", "values": ["a"]}]});
+    for bad in [rule("a", "NOTHING", "a", 5), rule("a", "ARGS", "(", 5), read_rule(&range)] {
         assert!(ENGINE.inspect(&request("GET", "/", "", ""), &with_rules(vec![bad])).is_err());
     }
 }
@@ -260,6 +312,15 @@ fn knows_the_fields_of_the_schema() {
         let exceptions = vec![Exception { rule: 942_100, field: field.clone() }];
         let settings = Settings { exceptions, ..with_rules(vec![rule("any", &field, "a", 5)]) };
         ENGINE.inspect(&request("GET", "/", "", ""), &settings).unwrap();
+    }
+    // The fields and the operators of the conditions.
+    let schema: Value = serde_json::from_str(schema).unwrap();
+    let condition = &schema["properties"]["rules"]["items"]["properties"]["conditions"]["items"]["properties"];
+    assert!(condition["field"]["pattern"].as_str().unwrap().contains(&format!("({names})")));
+    for operator in condition["operator"]["enum"].as_array().unwrap() {
+        let field = if operator == "in_range" { "CLIENT_IP" } else { "REQUEST_METHOD" };
+        let rule = json!({"name": "any", "conditions": [{"field": field, "operator": operator, "values": ["::1"]}]});
+        inspect(&request("GET", "/", "", ""), &with_rules(vec![read_rule(&rule)]));
     }
 }
 

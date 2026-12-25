@@ -69,6 +69,7 @@ describe("waf", function()
     assert.equal("/tmp/soaig/waf.sock", sent.socket)
     assert.equal(2000, sent.timeout)
     assert.equal("/orders", sent.headers["Soaig-Path"])
+    assert.equal("192.0.2.1", sent.headers["Soaig-Client"])
     assert.near(ngx.now(), tonumber(sent.headers["Soaig-Sent"]), 1)
     assert.same(
       { paranoia_level = 1, threshold = 5, timeout = 2000, exceptions = { { rule = 942100, field = "ARGS:a" } } },

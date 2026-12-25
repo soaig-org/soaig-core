@@ -50,13 +50,16 @@
       "default": []
     },
     "rules": {
-      "description": "Your own rules, beside the ones of OWASP. A rule adds its score when it finds its pattern in a field.",
+      "description": "Your own rules, beside the ones of OWASP. A rule adds its score when it finds its `pattern` in its `field`, or when all its `conditions` are true.",
       "type": "array",
       "maxItems": 50,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "field", "pattern"],
+        "required": ["name"],
+        "if": { "required": ["conditions"] },
+        "then": { "properties": { "field": { "not": {} }, "pattern": { "not": {} } } },
+        "else": { "required": ["field", "pattern"] },
         "properties": {
           "name": {
             "description": "Name of the rule in the logs.",
@@ -76,6 +79,53 @@
             "format": "bounded-regex",
             "minLength": 1,
             "maxLength": 1000
+          },
+          "conditions": {
+            "description": "What the request has to be, in place of `field` and `pattern`. The rule matches when all the conditions are true.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "operator", "values"],
+              "properties": {
+                "field": {
+                  "description": "Where to look: a field such as the ones above, `REQUEST_METHOD`, or `CLIENT_IP` with the operator `in_range`.",
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^(CLIENT_IP|REQUEST_METHOD|(ARGS|ARGS_GET|ARGS_POST|ARGS_NAMES|FILES|FILES_NAMES|QUERY_STRING|REQUEST_BASENAME|REQUEST_BODY|REQUEST_COOKIES|REQUEST_COOKIES_NAMES|REQUEST_FILENAME|REQUEST_HEADERS|REQUEST_HEADERS_NAMES|REQUEST_LINE|REQUEST_URI|REQUEST_URI_RAW|XML)(:[^\\x00-\\x1f\\x7f]+)?)$"
+                },
+                "operator": {
+                  "description": "How to compare the field with the values. Capital letters count. `matches` takes one regular expression, and `in_range` addresses such as 10.0.0.0/8.",
+                  "enum": ["equals", "contains", "starts_with", "ends_with", "matches", "in_range"]
+                },
+                "values": {
+                  "description": "What to compare with. One of the values is enough.",
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+                },
+                "not": {
+                  "description": "The condition is true when none of the values is found, or when the field is absent.",
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "allOf": [
+                {
+                  "if": { "properties": { "operator": { "const": "matches" } } },
+                  "then": { "properties": { "values": { "maxItems": 1, "items": { "format": "bounded-regex" } } } },
+                  "else": { "properties": { "values": { "items": { "maxLength": 100 } } } }
+                },
+                {
+                  "if": { "properties": { "operator": { "const": "in_range" } } },
+                  "then": { "properties": { "field": { "const": "CLIENT_IP" }, "values": { "items": { "format": "cidr" } } } },
+                  "else": { "properties": { "field": { "not": { "const": "CLIENT_IP" } } } }
+                }
+              ]
+            }
           },
           "score": {
             "description": "Points added to the score of the request. With the default threshold, 5 is enough to make it an attack.",

@@ -21,7 +21,7 @@ routes:
 plugins:
   - {name: countries, plugin: geoip}
   - {name: detect, plugin: waf, route: detect}
-  - {name: block, plugin: waf, route: block, config: {mode: block, max_body_size: 1000, rules: [{name: no-legacy, field: REQUEST_FILENAME, pattern: "/legacy"}, {name: no-private, field: REQUEST_FILENAME, pattern: "^/block/private"}]}}
+  - {name: block, plugin: waf, route: block, config: {mode: block, max_body_size: 1000, rules: [{name: no-legacy, field: REQUEST_FILENAME, pattern: "/legacy"}, {name: no-private, field: REQUEST_FILENAME, pattern: "^/block/private"}, {name: office, conditions: [{field: REQUEST_FILENAME, operator: starts_with, values: [/block/admin]}, {field: CLIENT_IP, operator: in_range, values: [192.0.2.0/24], not: true}]}, {name: inside, conditions: [{field: REQUEST_FILENAME, operator: starts_with, values: [/block/inside]}, {field: CLIENT_IP, operator: in_range, values: ["0.0.0.0/0", "::/0"], not: true}]}]}}
   - name: except
     plugin: waf
     route: except
@@ -48,6 +48,8 @@ func TestFirewall(t *testing.T) {
 		{"GET", "/block/legacy", "", 403, "request_blocked"},
 		{"GET", "/block/private", "", 403, "request_blocked"},
 		{"GET", "//block/./private", "", 403, "request_blocked"},
+		{"GET", "/block/admin", "", 403, "request_blocked"},
+		{"GET", "/block/inside", "", 200, ""},
 		{"GET", "/detect/orders" + query, "", 200, ""},
 		{"POST", "/except/orders", harmful, 200, ""},
 		{"GET", "/except/orders" + query, "", 403, "request_blocked"},
