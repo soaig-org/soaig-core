@@ -11,9 +11,10 @@ function _M.reset()
   wanted = {}
 end
 
---- Asks for the program of a version of a plugin. Returns its socket.
+--- Asks for the program of a version of a plugin. Returns its socket. The image and a package
+-- may hold the same version: each folder has its own program, for the day one of them leaves.
 function _M.want(name, version, folder)
-  local id = name .. "-" .. version
+  local id = ("%s-%s-%08x"):format(name, version, ngx.crc32_short(folder))
   wanted[id] = folder
   return FOLDER .. "/" .. id .. ".sock"
 end

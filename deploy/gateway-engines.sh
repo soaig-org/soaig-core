@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the programs of the plugins beside nginx. Each line of the standard input lists the
-# ones of the active configuration: "<plugin>-<version> <folder>", again and again. The
+# ones of the active configuration: "<identifier> <folder>", again and again. The
 # others take no memory.
 #
 #   soaig-engines FOLDER    where the sockets go

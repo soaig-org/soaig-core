@@ -8,7 +8,7 @@
 
 - A plugin that needs a program has an executable file, `engine`, in its folder. The gateway calls it with one argument, the Unix socket where it must answer. It may be the program, or a script that starts it.
 - A package holds the program for its platform, with the texts of the licenses of what is linked in it. The stages `package-waf` and `package-data-mapper` of the image of the gateway make the folder of such a package.
-- The plugin calls `soaig.start_engine` in `prepare`, with its handler, and receives the path of the socket. The name and the version of the plugin are in this path: two versions never share a socket.
+- The plugin calls `soaig.start_engine` in `prepare`, with its handler, and receives the path of the socket. The name and the version of the plugin are in this path, with a hash of its folder: two versions never share a socket, nor do a package and the image that hold the same one.
 - Once a configuration is known to be good, the gateway gives the list of the programs that it needs to `soaig-engines`, a shell script beside nginx. It starts the missing ones, and starts again the ones that end. A configuration that is refused starts nothing.
 - It stops the ones that the list does not name after 30 seconds without a new configuration. Until then, the workers change configuration and end their requests.
 - The control plane keeps `soaig-mapper` in its image, to check the filters. It runs no program of a package.
