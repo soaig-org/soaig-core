@@ -484,6 +484,21 @@ func execute(t *testing.T, url, statement string) {
 	}
 }
 
+// number returns the only value of a query.
+func number(t *testing.T, url, query string) int {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	var value int
+	if err := conn.QueryRow(t.Context(), query).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
 func TestFailedMigrations(t *testing.T) {
 	for name, statement := range map[string]string{
 		"a script fails":             "CREATE TABLE workspaces (x int)",

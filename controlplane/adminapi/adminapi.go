@@ -66,6 +66,14 @@ type Store interface {
 	CreateToken(ctx context.Context, user, hash string, wanted store.Token) (store.Token, error)
 	DeleteToken(ctx context.Context, user, name string) error
 
+	SecondFactor(context.Context) (store.SecondFactor, error)
+	PutSecondFactor(ctx context.Context, methods []store.Factor, keptSession string) error
+	UserFactors(ctx context.Context, user string) (store.UserFactors, error)
+	OpenChallenge(context.Context, store.Challenge) error
+	AnswerChallenge(context.Context, store.Answer, store.Session) (recovery []string, err error)
+	ReplaceAuthenticator(ctx context.Context, user string, answer store.Answer) (recovery []string, err error)
+	ResetAuthenticator(ctx context.Context, name string) error
+
 	Users(ctx context.Context, after string, limit int) ([]store.User, error)
 	User(ctx context.Context, name string) (store.User, error)
 	Credentials(ctx context.Context, login string) (store.Credentials, error)
@@ -176,6 +184,8 @@ func (s *server) accountRoutes() []route {
 		{"DELETE /v1/session", signedIn, s.closeSession},
 		{"GET /v1/me", signedIn, s.getMe},
 		{"PUT /v1/me/password", localUser, s.changePassword},
+		{"POST /v1/me/authenticator", localSession, s.beginAuthenticator},
+		{"PUT /v1/me/authenticator", localSession, s.finishAuthenticator},
 		{"GET /v1/me/tokens", localUser, s.listTokens},
 		{"POST /v1/me/tokens", localUser, s.createToken},
 		{"DELETE /v1/me/tokens/{name}", localUser, s.deleteToken},
@@ -185,6 +195,9 @@ func (s *server) accountRoutes() []route {
 		{"GET /v1/users/{name}", administrator, s.getUser},
 		{"PUT /v1/users/{name}", administrator, s.updateUser},
 		{"DELETE /v1/users/{name}", administrator, s.deleteUser},
+		{"DELETE /v1/users/{name}/authenticator", administrator, s.resetAuthenticator},
+		{"GET /v1/second-factor", administrator, s.getSecondFactor},
+		{"PUT /v1/second-factor", administrator, s.putSecondFactor},
 		{"GET /v1/groups", administrator, s.listGroups},
 		{"GET /v1/groups/{name}", administrator, s.getGroup},
 		{"PUT /v1/groups/{name}", administrator, s.putGroup},
@@ -276,6 +289,7 @@ func New(options Options) http.Handler {
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
 	root.Handle("POST /v1/session", s.handler(s.openSession))
 	root.Handle("POST /v1/session/admin-link", s.handler(s.useAdminLink))
+	root.Handle("POST /v1/session/second-factor", s.handler(s.answerChallenge))
 	root.Handle("GET /v1/session/methods", s.handler(s.listMethods))
 	root.Handle("GET /v1/session/oidc", s.handler(s.beginSignIn))
 	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))

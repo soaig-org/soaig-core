@@ -32,7 +32,7 @@ func (s *Store) AdminLinkWorks(ctx context.Context, hash string) (bool, error) {
 }
 
 // UseAdminLink creates an administrator, or gives a new password and all the rights to the
-// user who has this name. It returns ErrNotFound when the link does not work any more.
+// user who has this name, whose authenticator application is removed. It returns ErrNotFound when the link does not work any more.
 func (s *Store) UseAdminLink(ctx context.Context, hash, name, passwordHash string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		used, err := tx.Exec(ctx, "DELETE FROM admin_link WHERE hash = $1 AND expires_at > now()", hash)
@@ -64,10 +64,14 @@ func restoreAdministrator(ctx context.Context, tx pgx.Tx, user User, passwordHas
 	if err := replacePassword(ctx, tx, user.Name, passwordHash, ""); err != nil {
 		return err
 	}
+	// They may have lost the application too.
+	if err := resetAuthenticator(ctx, tx, user.Name); err != nil {
+		return err
+	}
 	after := Rights{Administrator: true, Roles: user.Roles}
 	return record(ctx, tx, AuditEntry{
 		Action: config.ActionUpdate, Kind: kindUser, Name: user.Name,
-		Before: describe(user.Rights, changes{}), After: describe(after, changes{Password: true}),
+		Before: describe(user.Rights, changes{}), After: describe(after, changes{Password: true, Authenticator: user.Authenticator}),
 	})
 }
 

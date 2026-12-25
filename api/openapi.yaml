@@ -2189,8 +2189,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+        '202':
+          description: The password is right, and a second factor is required. Answer with `POST /v1/session/second-factor`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: A second factor is required, and the user has none that works.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -2254,6 +2266,50 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '422':
           $ref: '#/components/responses/Invalid'
+  /v1/session/second-factor:
+    post:
+      tags:
+      - Session
+      operationId: answerChallenge
+      summary: Give the second factor
+      description: The last step of a sign in that answered 202. After five wrong codes in a row, the user waits a minute, then
+        twice as long after each one, an hour at most.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeAnswer'
+      responses:
+        '201':
+          description: The session. Its token is never shown again.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - token
+                - expires_at
+                properties:
+                  token:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+                  recovery_codes:
+                    $ref: '#/components/schemas/RecoveryCodes'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /v1/session/methods:
     get:
       tags:
@@ -2451,12 +2507,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+        '202':
+          description: The password is right, and a second factor is required. Answer with `POST /v1/session/second-factor`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
         '401':
           description: The code is wrong, was used, or has expired.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           description: Nobody may sign up.
           content:
@@ -2540,6 +2604,87 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+  /v1/me/authenticator:
+    post:
+      tags:
+      - Session
+      operationId: beginAuthenticator
+      summary: Prepare another authenticator application
+      description: The current one keeps working until the new one gives a code. A wrong password answers 422, with `password`
+        in the problems. A token is not enough, only a session is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - password
+              properties:
+                password:
+                  type: string
+                  writeOnly: true
+      responses:
+        '201':
+          description: What the application needs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The administrator does not accept the applications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+    put:
+      tags:
+      - Session
+      operationId: finishAuthenticator
+      summary: Replace the authenticator application
+      description: With a code of the new one. The previous application and its recovery codes stop working.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeAnswer'
+      responses:
+        '200':
+          description: The application is replaced.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - recovery_codes
+                properties:
+                  recovery_codes:
+                    $ref: '#/components/schemas/RecoveryCodes'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -2743,6 +2888,78 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /v1/users/{name}/authenticator:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    delete:
+      tags:
+      - Users
+      operationId: resetAuthenticator
+      summary: Remove the authenticator application that a user lost
+      description: It closes the sessions of the user, and forgets the wrong codes. They sign in with their password, then with
+        an email if it is accepted, or add another application.
+      responses:
+        '204':
+          description: Removed. The user may have had none.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/second-factor:
+    get:
+      tags:
+      - Users
+      operationId: getSecondFactor
+      summary: Read the second factor that the sign in requires
+      responses:
+        '200':
+          description: What is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecondFactor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - Users
+      operationId: putSecondFactor
+      summary: Choose the second factor that the sign in requires
+      description: From everyone who has a password. The people of the identity provider keep the one of this provider, and
+        the tokens do not change. The other sessions of the people who have a password are closed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - methods
+              properties:
+                methods:
+                  $ref: '#/components/schemas/Factors'
+      responses:
+        '200':
+          description: What is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecondFactor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/groups:
     get:
       tags:
@@ -3103,7 +3320,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     TooManyAttempts:
-      description: Too many wrong passwords. Try again in a minute.
+      description: Too many wrong passwords or codes, or too many codes sent. Wait before you try again.
       content:
         application/json:
           schema:
@@ -3219,6 +3436,89 @@ components:
         payments: editor
         payroll: none
         '*': viewer
+    Factors:
+      type: array
+      description: The accepted ones. `app` is a code of an authenticator application (TOTP, RFC 6238), `email` is a code sent
+        to the address of the user. With both, an email replaces the application of those who have none. Empty when the password is enough.
+      items:
+        type: string
+        enum:
+        - app
+        - email
+    SecondFactor:
+      type: object
+      additionalProperties: false
+      required:
+      - methods
+      - available
+      - users_without_email
+      properties:
+        methods:
+          $ref: '#/components/schemas/Factors'
+        available:
+          description: The ones that this control plane can check. `app` needs its `encryption.key`, `email` needs `SOAIG_SMTP_SERVER`.
+          type: array
+          items:
+            type: string
+        users_without_email:
+          type: integer
+          description: How many users with a password have no address to receive a code.
+    Challenge:
+      type: object
+      description: What a second factor answers, within ten minutes.
+      additionalProperties: false
+      required:
+      - challenge
+      - method
+      - expires_at
+      properties:
+        challenge:
+          type: string
+          description: To send back with the code. It opens nothing alone.
+        method:
+          type: string
+          enum:
+          - app
+          - email
+        sent_to:
+          type: string
+          description: A part of the address that received the code.
+        setup:
+          type: object
+          description: The application to add. Absent when the user already has one.
+          additionalProperties: false
+          required:
+          - secret
+          - uri
+          properties:
+            secret:
+              type: string
+              description: To type in the application.
+            uri:
+              type: string
+              description: The same, for a QR code.
+        expires_at:
+          type: string
+          format: date-time
+    ChallengeAnswer:
+      type: object
+      additionalProperties: false
+      required:
+      - challenge
+      - code
+      properties:
+        challenge:
+          type: string
+          writeOnly: true
+        code:
+          type: string
+          writeOnly: true
+          description: The six digits, or a recovery code when the application is lost.
+    RecoveryCodes:
+      type: array
+      description: Each one replaces a code of the application, once. Only given when an application is added, and never shown again.
+      items:
+        type: string
     Me:
       description: Who is calling. The name is `admin-token` for SOAIG_ADMIN_TOKEN.
       type: object
@@ -3246,6 +3546,20 @@ components:
           description: May do everything, in every workspace. `roles` is then not used.
         roles:
           $ref: '#/components/schemas/Roles'
+        authenticator:
+          type: object
+          description: The authenticator application of the user. Absent when they cannot use one.
+          additionalProperties: false
+          required:
+          - active
+          - recovery_codes
+          properties:
+            active:
+              type: boolean
+              description: Whether they added it.
+            recovery_codes:
+              type: integer
+              description: How many are left.
         expires_at:
           type: string
           format: date-time
@@ -3294,6 +3608,7 @@ components:
       - administrator
       - roles
       - external
+      - authenticator
       - created_at
       - updated_at
       properties:
@@ -3313,6 +3628,9 @@ components:
           type: boolean
         roles:
           $ref: '#/components/schemas/Roles'
+        authenticator:
+          type: boolean
+          description: Whether the user added an authenticator application.
         created_at:
           type: string
           format: date-time
@@ -3481,6 +3799,7 @@ components:
           - status_page
           - installed_plugin
           - sign_up
+          - second_factor
         name:
           type: string
         before:

@@ -177,7 +177,7 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 | `tls.crt`, `tls.key` | Its certificate | Its certificate, not needed with a token |
 | `signing.key` | Signs the snapshots and the certificates | |
 | `signing.pub` | | Checks them |
-| `encryption.key` | Encrypts the private keys of the workspaces in the database. Optional: without it, workspaces have no certificate | |
+| `encryption.key` | Encrypts the private keys of the workspaces and the authenticator applications of the users in the database. Optional: without it, there are none | |
 | `crl.pem` | Revoked certificates, optional, signed by an authority of `ca.crt` | |
 
 A new `tls.crt` is used at the next connection, without restart. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run. A gateway knows one signing key: to replace it, replace `signing.pub` on every gateway at the same time as `signing.key`.

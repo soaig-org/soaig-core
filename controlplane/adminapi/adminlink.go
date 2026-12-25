@@ -43,12 +43,8 @@ func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	token, session, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), body.Name, session, expiresAt); err != nil {
-		return err
-	}
-	replySession(w, token, expiresAt)
-	return nil
+	// Whoever runs the command holds the machine: a second factor would protect nothing.
+	return s.startSession(w, r, body.Name)
 }
 
 // wrongAdminLink is the answer to a code that opens nothing, unless something else failed.

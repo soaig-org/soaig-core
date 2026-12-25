@@ -213,12 +213,10 @@ func (s *server) acceptSignUp(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return signUpProblem(err)
 	}
-	token, session, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), user, session, expiresAt); err != nil {
-		return err
+	if body.Verifier != "" {
+		return s.startSession(w, r, user)
 	}
-	replySession(w, token, expiresAt)
-	return nil
+	return s.enter(w, r, user, true)
 }
 
 func (s *server) createExternalAccount(ctx context.Context, account newAccount) (user string, err error) {

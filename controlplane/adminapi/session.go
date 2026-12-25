@@ -69,12 +69,7 @@ func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
 	if name == "" {
 		return &apiError{http.StatusUnauthorized, "unauthorized", "The name or the password is wrong."}
 	}
-	token, hash, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), name, hash, expiresAt); err != nil {
-		return err
-	}
-	replySession(w, token, expiresAt)
-	return nil
+	return s.enter(w, r, name, false)
 }
 
 func (s *server) newSession() (token, hash string, expiresAt time.Time) {
@@ -99,13 +94,18 @@ func (s *server) closeSession(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) getMe(w http.ResponseWriter, r *http.Request) error {
 	c := callerOf(r)
+	app, err := s.authenticatorOf(r.Context(), c)
+	if err != nil {
+		return err
+	}
 	document := struct {
 		Name string `json:"name"`
 		store.Profile
 		store.Rights
-		External  bool       `json:"external"`
-		ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External}
+		External      bool           `json:"external"`
+		Authenticator *authenticator `json:"authenticator,omitempty"`
+		ExpiresAt     *time.Time     `json:"expires_at,omitempty"`
+	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External, Authenticator: app}
 	if document.Roles == nil {
 		document.Roles = map[string]store.Role{}
 	}
