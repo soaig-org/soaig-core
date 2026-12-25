@@ -1,4 +1,4 @@
-# 0060. Create the first administrator from a link
+# 0061. Create the first administrator from a link
 
 ## Context
 

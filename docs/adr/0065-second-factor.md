@@ -13,7 +13,7 @@ A password that leaks opens the Admin API, and with it every gateway ([0008](000
 - An application brings ten recovery codes, each one for one sign in. To replace the application, a person who is signed in gives their password again.
 - The secret of an application must be read to check a code, so it is encrypted with `encryption.key`, like the private keys ([0052](0052-certificates-of-workspaces.md)), and bound to its user. The recovery codes are random enough for a simple hash. The hash of an emailed code also covers its challenge, which the database does not hold.
 - Wrong codes are counted for each user in the database, across the sign ins and the instances. After five in a row, the user waits a minute, then twice as long each time, an hour at most.
-- An administrator removes the application that somebody lost. The command `admin-link` ([0060](0060-first-administrator.md)) does it too, and opens its session without second factor: who runs it holds the machine. So does the link of a sign-up ([0058](0058-self-service-sign-up.md)) when an email is what is required.
+- An administrator removes the application that somebody lost. The command `admin-link` ([0061](0061-first-administrator.md)) does it too, and opens its session without second factor: who runs it holds the machine. So does the link of a sign-up ([0058](0058-self-service-sign-up.md)) when an email is what is required.
 - The tokens and `SOAIG_ADMIN_TOKEN` need no second factor: a script cannot answer. A token cannot change the application of its user.
 - Any change of what is required closes the sessions of the people who have a password, except the one that makes the change.
 
