@@ -1,4 +1,4 @@
-# 0052. Keep what only one plugin needs in that plugin
+# 0054. Keep what only one plugin needs in that plugin
 
 ## Context
 

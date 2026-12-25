@@ -55,4 +55,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0049](0049-one-list-of-providers.md) | Keep one list of providers in `llm-proxy`, and give up `fallbacks` in version 1.0 |
 | [0050](0050-cost-budgets.md) | Stop the calls over a budget with the totals of the control plane |
 | [0051](0051-programs-of-plugins.md) | Let a plugin bring the program that it runs |
-| [0052](0052-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |
+| [0054](0054-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |
