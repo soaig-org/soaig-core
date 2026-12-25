@@ -141,19 +141,33 @@ func (s *Store) Credentials(ctx context.Context, login string) (Credentials, err
 // CreateUser adds a user.
 func (s *Store) CreateUser(ctx context.Context, name string, profile Profile, rights Rights, passwordHash string) (User, error) {
 	var user User
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `INSERT INTO users (name, password_hash, administrator, roles, first_name, last_name, email)
-			VALUES ($1, $2, $3, COALESCE($4::jsonb, '{}'), $5, $6, $7) RETURNING `+userColumns,
-			name, passwordHash, rights.Administrator, rights.Roles, profile.FirstName, profile.LastName, profile.Email)
-		if err != nil {
-			return err
-		}
-		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
-			return err
-		}
-		return record(ctx, tx, AuditEntry{Action: config.ActionCreate, Kind: kindUser, Name: name, After: describe(user.Rights, changes{})})
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		user, err = insertUser(ctx, tx, newUser{name, profile, rights, passwordHash})
+		return err
 	})
 	return user, userConflict(err)
+}
+
+// newUser is a user who has a password.
+type newUser struct {
+	name         string
+	profile      Profile
+	rights       Rights
+	passwordHash string
+}
+
+func insertUser(ctx context.Context, tx pgx.Tx, u newUser) (User, error) {
+	rows, err := tx.Query(ctx, `INSERT INTO users (name, password_hash, administrator, roles, first_name, last_name, email)
+		VALUES ($1, $2, $3, COALESCE($4::jsonb, '{}'), $5, $6, $7) RETURNING `+userColumns,
+		u.name, u.passwordHash, u.rights.Administrator, u.rights.Roles, u.profile.FirstName, u.profile.LastName, u.profile.Email)
+	if err != nil {
+		return User{}, err
+	}
+	user, err := pgx.CollectExactlyOneRow(rows, scanUser)
+	if err != nil {
+		return User{}, err
+	}
+	return user, record(ctx, tx, AuditEntry{Action: config.ActionCreate, Kind: kindUser, Name: u.name, After: describe(user.Rights, changes{})})
 }
 
 // userConflict tells which value belongs to another user.

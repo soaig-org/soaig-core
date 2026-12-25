@@ -2274,6 +2274,7 @@ paths:
                 required:
                 - password
                 - oidc
+                - sign_up
                 properties:
                   password:
                     type: boolean
@@ -2290,13 +2291,185 @@ paths:
                       name:
                         type: string
                         description: What people call it.
+                  sign_up:
+                    description: Who may create an account. Null when nobody may.
+                    type:
+                    - object
+                    - 'null'
+                    additionalProperties: false
+                    required:
+                    - email_domains
+                    - host_domain
+                    - emails
+                    properties:
+                      emails:
+                        type: boolean
+                        description: False when nobody receives a link by email. People then sign up with the identity provider.
+                      email_domains:
+                        $ref: '#/components/schemas/EmailDomains'
+                      host_domain:
+                        type: string
+                        description: The workspace `shop` serves `shop.<host_domain>`.
+  /v1/sign-up:
+    get:
+      tags:
+      - Users
+      operationId: getSignUp
+      summary: Read who may create their own account and workspace
+      responses:
+        '200':
+          description: Who may sign up, and what they get.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignUp'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - Users
+      operationId: putSignUp
+      summary: Choose who may create their own account and workspace
+      description: Closed by default. It opens for the addresses of some domains, when the control plane has `SOAIG_PUBLIC_URL`,
+        and `SOAIG_SMTP_SERVER` or an identity provider. A missing field takes its default. The accounts and the workspaces
+        that exist do not change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignUpDocument'
+      responses:
+        '200':
+          description: Who may sign up, and what they get.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignUp'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/sign-up/requests:
+    post:
+      tags:
+      - Session
+      operationId: requestSignUp
+      summary: Ask for the link that creates an account
+      description: Sends an email to the address, once in five minutes. An address that already has an account receives an
+        email that says so. The answer is the same.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+      responses:
+        '204':
+          description: The email leaves soon.
+        '404':
+          description: Nobody may sign up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '429':
+          description: Too many people are signing up. Try again in an hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/sign-up/accounts:
+    post:
+      tags:
+      - Session
+      operationId: signUp
+      summary: Create an account and its workspace, with the code of a link or of the identity provider
+      description: The user is the editor and the manager of the workspace, which has their name after a link. It only serves
+        the host `<name>.<host_domain>`. The code works once, for an hour. A name that is taken, or whose host is, answers 422 and keeps the code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - code
+              - name
+              properties:
+                code:
+                  type: string
+                  description: What follows `#sign-up=` in the link, or `#new-workspace=` when the person comes back from the identity provider.
+                verifier:
+                  type: string
+                  description: Required after the identity provider, the text whose hash was the `challenge` of the sign in. The provider
+                    then gives the name of the user, the password and the other names are not used.
+                name:
+                  type: string
+                  pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                password:
+                  type: string
+                  description: Required with the code of a link.
+                  format: password
+                  minLength: 12
+                  maxLength: 128
+                first_name:
+                  type: string
+                  maxLength: 100
+                last_name:
+                  type: string
+                  maxLength: 100
+      responses:
+        '201':
+          description: The session of the new user. Its token is never shown again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: The code is wrong, was used, or has expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Nobody may sign up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/session/oidc:
     get:
       tags:
       - Session
       operationId: beginSignIn
       summary: Sign in with the identity provider
-      description: 'To open in a browser. The person comes back to `/portal/#code=…`, or to `/portal/#error=…` with `provider_refused`, `no_role`, `name_taken` or `expired`. The code opens a session once, within a minute, with `POST /v1/session`.'
+      description: 'To open in a browser. The person comes back to `/portal/#code=…`, or to `/portal/#error=…` with `provider_refused`, `no_role`, `name_taken` or `expired`. The code opens a session once, within a minute, with `POST /v1/session`. A person without right who may sign up comes back to `/portal/#new-workspace=…`, for `POST /v1/sign-up/accounts`.'
       security: []
       parameters:
       - name: challenge
@@ -3301,6 +3474,7 @@ components:
           - alerts
           - status_page
           - installed_plugin
+          - sign_up
         name:
           type: string
         before:
@@ -4081,6 +4255,74 @@ components:
           - critical
           - warning
           - info
+    EmailDomains:
+      type: array
+      description: The domains whose email addresses may sign up. The subdomains are other domains.
+      items:
+        type: string
+      examples:
+      - - example.com
+    SignUpDocument:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          default: false
+        email_domains:
+          $ref: '#/components/schemas/EmailDomains'
+        host_domain:
+          type: string
+          default: ''
+          description: The workspace `shop` serves `shop.<host_domain>`. Required when it is open.
+        plugins:
+          description: The only plugins that the new workspaces may use. Null when there is no limit.
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+        cluster:
+          description: The cluster that serves the new workspaces. Null for none, the gateways without cluster serve them.
+          type:
+          - string
+          - 'null'
+    SignUp:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      - enabled
+      - email_domains
+      - host_domain
+      - plugins
+      - cluster
+      properties:
+        available:
+          type: boolean
+          description: False when the control plane lacks the portal, `SOAIG_PUBLIC_URL`, or both `SOAIG_SMTP_SERVER` and an identity provider.
+            Nobody may sign up then.
+        enabled:
+          type: boolean
+          default: false
+        email_domains:
+          $ref: '#/components/schemas/EmailDomains'
+        host_domain:
+          type: string
+          default: ''
+          description: The workspace `shop` serves `shop.<host_domain>`. Required when it is open.
+        plugins:
+          description: The only plugins that the new workspaces may use. Null when there is no limit.
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+        cluster:
+          description: The cluster that serves the new workspaces. Null for none, the gateways without cluster serve them.
+          type:
+          - string
+          - 'null'
     Problem:
       type: object
       required:
