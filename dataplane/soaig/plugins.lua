@@ -156,6 +156,13 @@ local function load_version(name, version, folder)
   return handler, previous
 end
 
+--- Tells whether the control plane sends a version that calls what left the SDK, when
+-- the image has one that works. Refusing it would refuse the whole configuration, and a
+-- gateway that restarts after its update would serve nothing.
+local function is_left_behind(name, version)
+  return OLDEST[name] ~= nil and own[name] ~= nil and is_older(version, OLDEST[name])
+end
+
 --- Makes the plugins that come with a configuration available, before it is compiled.
 -- `packages` holds their versions by name. Returns a function that undoes it, or nil and a
 -- message.
@@ -173,7 +180,11 @@ function _M.install(packages, folder)
   end
   for name, wanted_package in pairs(accepts_installed and packages or {}) do
     local handler = installed[name]
-    if not handler or handler.version ~= wanted_package.version then
+    if is_left_behind(name, wanted_package.version) then
+      ngx.log(ngx.WARN, "the installed plugin ", name, " ", wanted_package.version,
+        " is too old for this gateway, which uses its own: install ", OLDEST[name], " or later")
+      handler = own[name]
+    elseif not handler or handler.version ~= wanted_package.version then
       local previous
       handler, previous = load_version(name, wanted_package.version, folder)
       if not handler then
