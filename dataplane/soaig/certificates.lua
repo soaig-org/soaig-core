@@ -22,6 +22,8 @@ local loaded = {}
 local by_name = {}
 -- The same for the ones of the control plane.
 local received_by_name = {}
+-- Thumbprint of the account that asks for the certificate of a host. Nil when there is none.
+local challenges
 -- Content of the file that they come from.
 local received
 
@@ -147,8 +149,16 @@ function _M.receive(path)
     ngx.log(ngx.ERR, "certificates of the control plane not read: ", err)
     return
   end
-  received, received_by_name = content, index(document.certificates)
+  received, received_by_name, challenges = content, index(document.certificates), document.challenges
   ngx.log(ngx.NOTICE, #document.certificates, " certificates received from the control plane")
+end
+
+--- What an authority must read at this path, before it signs a certificate for the host
+-- (HTTP-01, RFC 8555). Nil for any other request.
+function _M.proof(host, path)
+  local thumbprint = challenges and challenges[host]
+  local token = thumbprint and path:match("^/%.well%-known/acme%-challenge/([%w_-]+)$")
+  return token and token .. "." .. thumbprint
 end
 
 local function find(certificates, name)

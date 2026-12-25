@@ -130,6 +130,17 @@ describe("runtime", function()
     assert.equal("/data", folder)
   end)
 
+  it("answers the authority that signs the certificates before any plugin", function()
+    local certificates = require "soaig.certificates"
+    local real = certificates.proof
+    certificates.proof = function(host, path) return host .. path end
+    snapshot.global_plan = { step("key-auth", function() soaig.response.exit(401) end) }
+    local request = call("/.well-known/acme-challenge/x")
+    certificates.proof = real
+    assert.equal(200, request.exited)
+    assert.equal("api.com/.well-known/acme-challenge/x\n", request.body())
+  end)
+
   it("proxies to the service", function()
     local request = call("/orders/1?a=b", { var = { host = "API.com", args = "a=b" } })
     assert.is_nil(request.exited)
