@@ -569,7 +569,8 @@ function soaig.consumer.find(custom_id)
   return consumers and custom_id ~= nil and public(consumers[custom_id]) or nil
 end
 
---- Attaches a consumer to the request. Later plugins and the upstream see it.
+--- Attaches a consumer to the request. Later plugins and the upstream see it. For
+-- `credential`, see soaig.credentials.accept.
 function soaig.consumer.authenticate(consumer_id, credential)
   local ctx = context()
   local consumer = ctx.snapshot.consumers[consumer_id]
@@ -604,7 +605,10 @@ function soaig.credentials.is_valid(kind, identifier)
 end
 
 --- Tells the later plugins that this one verified the credential of the client, when no
--- consumer has it. The upstream does not see it.
+-- consumer has it. The upstream does not see it. `credential` holds:
+--   name   name of the plugin
+--   proof  what the client presented, when the consumer is not enough to tell the
+--          clients apart
 function soaig.credentials.accept(credential)
   context().credential = credential
 end
@@ -614,6 +618,13 @@ end
 function soaig.credentials.accepted()
   local ctx = context()
   return ctx.consumer ~= nil or ctx.credential ~= nil
+end
+
+--- What the client presented to the plugin that verified it, even when the request does not
+-- hold it any more, or nil. Never to be shown.
+function soaig.credentials.proof()
+  local credential = context().credential
+  return credential and credential.proof
 end
 
 --- Value of a secret of the workspace, see soaig.secrets. Read it for each
