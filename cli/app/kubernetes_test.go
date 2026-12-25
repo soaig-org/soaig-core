@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/base64"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -28,7 +29,7 @@ func TestKubernetesCerts(t *testing.T) {
 	certsInCluster(t, api).want(t, 0, "")
 	first := api.Data("secrets/x-control-plane-tls")
 	trust := api.Data("configmaps/x-gateway-trust")
-	if len(first) != 4 || len(trust) != 2 || !strings.Contains(trust["signing.pub"].(string), "PUBLIC KEY") {
+	if len(first) != 5 || len(trust) != 2 || !strings.Contains(trust["signing.pub"].(string), "PUBLIC KEY") {
 		t.Fatalf("control plane: %d files, gateways: %v", len(first), trust)
 	}
 
@@ -61,6 +62,29 @@ func TestKubernetesCertsPublishTheRevokedOnes(t *testing.T) {
 	certsInCluster(t, api).want(t, 0, "")
 	if got := api.Data("secrets/x-control-plane-tls"); got["crl.pem"] != authority["crl.pem"] {
 		t.Errorf("got %v", got["crl.pem"])
+	}
+}
+
+// The authority of an older chart has no key to encrypt the database.
+func TestKubernetesCertsAddTheEncryptionKey(t *testing.T) {
+	const authority, controlPlane = "secrets/x-authority", "secrets/x-control-plane-tls"
+	api := testkube.New(t)
+	certsInCluster(t, api).want(t, 0, "")
+	older := maps.Clone(api.Data(authority))
+	delete(older, "encryption.key")
+	api.Put(authority, older)
+	certsInCluster(t, api).want(t, 0, "")
+	saved := api.Data(authority)["encryption.key"]
+	if saved == nil || api.Data(controlPlane)["encryption.key"] != saved || api.Data(authority)["ca.key"] != older["ca.key"] {
+		t.Errorf("%v", api.Data(authority))
+	}
+
+	api.Put(authority, older)
+	api.Protect(authority)
+	got := certsInCluster(t, api)
+	got.want(t, 0, "encryption.key is not saved")
+	if api.Data(controlPlane)["encryption.key"] != nil {
+		t.Error("the control plane uses a key that is not saved")
 	}
 }
 

@@ -20,6 +20,8 @@ const (
 	KeyFile       = "tls.key"
 	SigningFile   = "signing.key"
 	VerifyingFile = "signing.pub"
+	// EncryptionFile protects the private keys that the database holds, see internal/keyring.
+	EncryptionFile = "encryption.key"
 )
 
 // AuthorityDir holds the keys that issue everything else. Keep it offline.
@@ -50,15 +52,7 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 	}
 
 	if len(hosts) > 0 {
-		cert, key, err := ca.issue(pkix.Name{CommonName: "soaig-control-plane"}, x509.ExtKeyUsageServerAuth, hosts, now)
-		if err != nil {
-			return err
-		}
-		files := map[string][]byte{CAFile: ca.pem, CertFile: cert, KeyFile: key, SigningFile: ca.signing}
-		if ca.revoked != nil {
-			files[RevokedFile] = ca.revoked
-		}
-		if err := writeAll(filepath.Join(dir, controlPlaneDir), files); err != nil {
+		if err := ca.issueControlPlane(filepath.Join(dir, controlPlaneDir), authorityPath, hosts, now); err != nil {
 			return err
 		}
 	}
@@ -68,6 +62,26 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 		}
 	}
 	return nil
+}
+
+// issueControlPlane writes the folder of the control plane. authorityPath keeps the key
+// that encrypts its database.
+func (a *authority) issueControlPlane(dir, authorityPath string, hosts []string, now time.Time) error {
+	encryption, err := encryptionKey(authorityPath)
+	if err != nil {
+		return err
+	}
+	cert, key, err := a.issue(pkix.Name{CommonName: "soaig-control-plane"}, x509.ExtKeyUsageServerAuth, hosts, now)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{
+		CAFile: a.pem, CertFile: cert, KeyFile: key, SigningFile: a.signing, EncryptionFile: encryption,
+	}
+	if a.revoked != nil {
+		files[RevokedFile] = a.revoked
+	}
+	return writeAll(dir, files)
 }
 
 // refuseReserved keeps the folders that are not the ones of a gateway: its certificate
@@ -128,7 +142,7 @@ func writeAll(dir string, files map[string][]byte) error {
 	}
 	for name, content := range files {
 		mode := os.FileMode(0o644)
-		if name == KeyFile || name == SigningFile || name == authorityKeyFile {
+		if slices.Contains([]string{KeyFile, SigningFile, EncryptionFile, authorityKeyFile}, name) {
 			mode = 0o600
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), content, mode); err != nil {
