@@ -28,6 +28,8 @@ type API struct {
 	objects map[string]map[string]any
 	// Reviews are the "status" documents of TokenReview, by token.
 	reviews map[string]string
+	// protected are the objects that nobody may change.
+	protected map[string]bool
 	// failure answers instead of the API when it is not nil.
 	failure http.HandlerFunc
 }
@@ -35,7 +37,7 @@ type API struct {
 // New starts a cluster that stops with the test.
 func New(t testing.TB) *API {
 	t.Helper()
-	api := &API{AccountDir: t.TempDir(), objects: map[string]map[string]any{}, reviews: map[string]string{}}
+	api := &API{AccountDir: t.TempDir(), objects: map[string]map[string]any{}, reviews: map[string]string{}, protected: map[string]bool{}}
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	api.Server = server.Listener.Addr().String()
@@ -60,6 +62,13 @@ func (a *API) Fail(answer http.HandlerFunc) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.failure = answer
+}
+
+// Protect refuses the changes of an object that exists, such as "secrets/name".
+func (a *API) Protect(object string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.protected[object] = true
 }
 
 // Data returns the data of an object such as "secrets/name", nil if there is none.
@@ -124,6 +133,9 @@ func (a *API) object(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.Method == http.MethodPost && found != nil:
 		reply(w, http.StatusConflict, map[string]any{"message": path + " already exists"})
+		return
+	case r.Method != http.MethodGet && a.protected[path]:
+		reply(w, http.StatusForbidden, map[string]any{"message": "forbidden"})
 		return
 	case r.Method != http.MethodGet:
 		a.objects[path] = body

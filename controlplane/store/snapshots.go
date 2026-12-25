@@ -12,7 +12,7 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
-// Channel is the PostgreSQL notification sent when a snapshot is published.
+// Channel is the PostgreSQL notification sent when the gateways must receive something.
 const Channel = "soaig_snapshot"
 
 const keptSnapshots = 100
@@ -53,6 +53,13 @@ func (s *Store) publish(ctx context.Context, tx pgx.Tx, snapshot *config.Snapsho
 	batch.Queue("DELETE FROM snapshots WHERE version NOT IN (SELECT version FROM snapshots ORDER BY version DESC LIMIT $1)", keptSnapshots)
 	batch.Queue("SELECT pg_notify($1, $2)", Channel, fmt.Sprint(snapshot.Version))
 	return tx.SendBatch(ctx, batch).Close()
+}
+
+// wake tells every instance of the control plane that the certificates of the gateways may
+// have changed, without a new snapshot.
+func wake(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", Channel)
+	return err
 }
 
 // Listen calls notify after each publication, by any instance. It returns when

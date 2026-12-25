@@ -72,6 +72,21 @@ describe("runtime", function()
     assert.equal("acl", require("soaig.plugins").get("acl").name)
   end)
 
+  it("reads the certificates of the control plane when it serves HTTPS", function()
+    local getenv = os.getenv
+    local settings = { SOAIG_SNAPSHOT = "/data/snapshot.json", SOAIG_HTTPS = "on" }
+    rawset(os, "getenv", function(name) return settings[name] end)
+    local alone = runtime.received_certificates()
+    settings.SOAIG_CONTROL_PLANE = "a:1"
+    local linked = runtime.received_certificates()
+    settings.SOAIG_HTTPS = "off"
+    local without_https = runtime.received_certificates()
+    rawset(os, "getenv", getenv)
+    assert.is_nil(alone)
+    assert.equal("/data/certificates.json", linked)
+    assert.is_nil(without_https)
+  end)
+
   describe("every second", function()
     local metrics, plugins, real_flush, real_every_second, called
 

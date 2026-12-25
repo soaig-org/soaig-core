@@ -64,6 +64,8 @@ func toAPIError(err error) *apiError {
 		return &apiError{http.StatusConflict, "not_empty", "The workspace has content, or a cluster serves it."}
 	case errors.Is(err, store.ErrInUse):
 		return &apiError{http.StatusConflict, "in_use", "Gateways of this cluster reported in the last hour. Stop them first."}
+	case errors.Is(err, store.ErrNoEncryptionKey):
+		return &apiError{http.StatusConflict, "no_encryption_key", "The control plane has no encryption.key to protect a private key. Run soaigctl certs again, and restart it."}
 	case errors.Is(err, store.ErrExternal):
 		return &apiError{http.StatusConflict, "external", "The identity provider manages this user. Change the rights of their groups."}
 	default:

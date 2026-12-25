@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"os"
@@ -122,11 +123,35 @@ func TestSigningKeys(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "node", pki.SigningFile)); err == nil {
 		t.Error("a data plane must not receive the signing key")
 	}
-	for _, file := range []string{"control-plane/tls.key", "control-plane/signing.key", "authority/ca.key", "node/tls.key"} {
+	for _, file := range []string{"control-plane/tls.key", "control-plane/signing.key", "control-plane/encryption.key", "authority/encryption.key", "authority/ca.key", "node/tls.key"} {
 		info, err := os.Stat(filepath.Join(dir, file))
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v, %v", file, info.Mode(), err)
 		}
+	}
+}
+
+func TestEncryptionKey(t *testing.T) {
+	dir := t.TempDir()
+	generate(t, dir, nil, []string{"node"})
+	authority, copied := filepath.Join(dir, "authority", pki.EncryptionFile), filepath.Join(dir, "control-plane", pki.EncryptionFile)
+	if _, err := os.Stat(authority); err == nil {
+		t.Error("a key is drawn before a control plane needs it")
+	}
+	generate(t, dir, []string{"cp"}, nil)
+	first, err := os.ReadFile(copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generate(t, dir, []string{"cp"}, nil)
+	if second, _ := os.ReadFile(copied); string(first) != string(second) {
+		t.Error("the key changed: what the database holds is lost")
+	}
+	if err := errors.Join(os.Remove(authority), os.Mkdir(authority, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.Generate(dir, []string{"cp"}, nil); err == nil {
+		t.Error("a key that cannot be read is replaced")
 	}
 }
 

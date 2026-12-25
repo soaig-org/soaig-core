@@ -131,6 +131,9 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 		if err := record(ctx, tx, entry); err != nil {
 			return err
 		}
+		if err := wake(ctx, tx); err != nil { // a certificate serves the hosts of its workspace
+			return err
+		}
 		catalog, err := s.readCatalog(ctx, tx)
 		if err != nil {
 			return err
@@ -180,6 +183,9 @@ func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE groups SET roles = roles - $1::text WHERE roles ? $1", name); err != nil {
+			return err
+		}
+		if err := wake(ctx, tx); err != nil { // its certificates are gone
 			return err
 		}
 		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Workspace: &name, Kind: kindWorkspace, Name: name})

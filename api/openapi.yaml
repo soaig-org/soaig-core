@@ -1609,6 +1609,101 @@ paths:
                       $ref: '#/components/schemas/Ban'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/workspaces/{workspace}/certificates:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Workspaces
+      operationId: listCertificates
+      summary: List the certificates of a workspace
+      description: The certificates that the gateways use for the HTTPS of its hosts. A private key is never shown.
+      responses:
+        '200':
+          description: The certificates, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - available
+                - items
+                properties:
+                  available:
+                    type: boolean
+                    description: False when the control plane has no `encryption.key`. It then accepts no certificate.
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Certificate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/workspaces/{workspace}/certificates/{name}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - name: name
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Name'
+      example: main
+    put:
+      tags:
+      - Workspaces
+      operationId: putCertificate
+      summary: Add or replace a certificate of a workspace
+      description: Only an administrator may do this. The gateways that serve the workspace use it within seconds, for the
+        hosts of the workspace that it names. The private key is encrypted in the database. Send it on HTTPS or
+        to localhost, it is refused otherwise. Behind a proxy with HTTPS, set `SOAIG_ADMIN_TRUSTED_PROXIES`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateDocument'
+      responses:
+        '200':
+          description: The certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Certificate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The control plane has no `encryption.key`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Workspaces
+      operationId: deleteCertificate
+      summary: Delete a certificate of a workspace
+      description: Only an administrator may do this. The gateways then use another certificate that names the host, or
+        their default one.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/workspaces/{workspace}/bans/{address}:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -3130,6 +3225,7 @@ components:
           - cluster
           - group
           - ban
+          - certificate
           - alerts
           - status_page
           - installed_plugin
@@ -3506,6 +3602,61 @@ components:
             email:
               type: string
         created_at:
+          $ref: '#/components/schemas/Time'
+    CertificateDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - certificate
+      - private_key
+      properties:
+        certificate:
+          type: string
+          description: The certificate in PEM, followed by the ones of its authority. It names a host of the workspace, at
+            least.
+        private_key:
+          type: string
+          writeOnly: true
+          description: Its private key in PEM, without a password.
+    Certificate:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - names
+      - hosts
+      - issuer
+      - fingerprint
+      - not_before
+      - not_after
+      - readable
+      - updated_at
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        names:
+          type: array
+          description: The hosts that the certificate names.
+          items:
+            type: string
+        hosts:
+          type: array
+          description: The hosts of the workspace that the gateways serve with it. Empty when the workspace gave them up.
+          items:
+            type: string
+        issuer:
+          type: string
+        fingerprint:
+          type: string
+          description: SHA-256 of the certificate, in hexadecimal.
+        not_before:
+          $ref: '#/components/schemas/Time'
+        not_after:
+          $ref: '#/components/schemas/Time'
+        readable:
+          type: boolean
+          description: False when `encryption.key` lost the key that encrypted the private key. Add the certificate again.
+        updated_at:
           $ref: '#/components/schemas/Time'
     Declaration:
       type: object

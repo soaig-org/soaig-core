@@ -30,6 +30,7 @@ message AgentMessage {
 message ControlMessage {
   oneof message {
     Snapshot snapshot = 1;
+    Certificates certificates = 2;
   }
 }
 
@@ -54,10 +55,20 @@ message Snapshot {
   bytes signature = 3;
 }
 
+// Every public certificate that the gateway needs from the control plane. Apart from the
+// snapshots, which stay in the database in clear.
+message Certificates {
+  // JSON document read by the gateway. It holds private keys.
+  bytes body = 1;
+  // Ed25519 signature of "soaig certificates\n" followed by body.
+  bytes signature = 2;
+}
+
 // Result of the last snapshot received.
 message Ack {
   uint64 version = 1;
-  // Empty when the snapshot is active on every worker.
+  // Empty when the snapshot is active on every worker. Also tells why certificates are
+  // not saved.
   string error = 2;
 }
 

@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/soaig-org/soaig-core/internal/keyring"
 )
 
 const (
@@ -88,6 +90,17 @@ func loadAuthority(dir string) (*authority, error) {
 		return nil, err
 	}
 	return a, nil
+}
+
+// encryptionKey reads the key, or creates it: the authorities of the first versions of
+// Soaig have none. Losing it would make the private keys of the database unreadable.
+func encryptionKey(dir string) ([]byte, error) {
+	key, err := os.ReadFile(filepath.Join(dir, EncryptionFile))
+	if !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	key = keyring.Generate()
+	return key, writeAll(dir, map[string][]byte{EncryptionFile: key})
 }
 
 // issue returns a certificate and its key, in PEM.

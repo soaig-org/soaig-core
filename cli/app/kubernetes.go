@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -43,11 +44,21 @@ func kubernetesCerts(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	return publishCerts(ctx, client, *name, dir, hosts)
+	return publication{client: client, name: *name, dir: dir, warnings: env.Stderr}.publish(ctx, hosts)
 }
 
-// publishCerts uses dir as a workspace.
-func publishCerts(ctx context.Context, client *kubernetes.Client, name, dir string, hosts []string) error {
+// publication writes the certificates of a control plane in the cluster.
+type publication struct {
+	client *kubernetes.Client
+	// name is the prefix of the objects.
+	name string
+	// dir is a folder to work in.
+	dir      string
+	warnings io.Writer
+}
+
+func (p publication) publish(ctx context.Context, hosts []string) error {
+	client, name, dir := p.client, p.name, p.dir
 	authority, err := client.Secret(ctx, name+authoritySecret)
 	if err != nil {
 		return fmt.Errorf("reading the authority: %w", err)
@@ -73,6 +84,13 @@ func publishCerts(ctx context.Context, client *kubernetes.Client, name, dir stri
 	controlPlane, err := readFiles(filepath.Join(dir, "control-plane"))
 	if err != nil {
 		return err
+	}
+	if authority != nil && authority[pki.EncryptionFile] == nil {
+		// Another run would draw another key: one that is not saved must not be used.
+		if err := client.ApplySecret(ctx, name+authoritySecret, created); err != nil {
+			delete(controlPlane, pki.EncryptionFile)
+			_, _ = fmt.Fprintf(p.warnings, "%s is not saved, workspaces cannot have certificates: %v\n", pki.EncryptionFile, err)
+		}
 	}
 	trust := map[string]string{
 		pki.CAFile:        string(created[pki.CAFile]),

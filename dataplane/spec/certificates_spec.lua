@@ -1,3 +1,4 @@
+local cjson = require "cjson.safe"
 local pkey = require "resty.openssl.pkey"
 local x509 = require "resty.openssl.x509"
 local altname = require "resty.openssl.x509.altname"
@@ -118,6 +119,58 @@ describe("certificates", function()
     os.execute("rm -r " .. root .. "/a")
     tick(false)
     assert.is_nil(chosen("api.test"))
+  end)
+
+  it("uses the certificates of the control plane", function()
+    local path = root .. "/certificates.json"
+    local function receive(content)
+      os.execute("mkdir -p " .. root)
+      local handle = assert(io.open(path, "w"))
+      handle:write(type(content) == "table" and cjson.encode({ certificates = content }) or content)
+      handle:close()
+      certificates.receive(path)
+    end
+    local function item(hosts, names)
+      local cert, key = certificate(names or hosts)
+      return { hosts = hosts, chain = cert, key = key }
+    end
+
+    certificates.init(nil, path)
+    assert.is_nil(chosen("shop.test"))
+    receive({ item({ "shop.test", "*.shop.test" }, { "shop.test", "*.shop.test", "other.test" }), item({ "shop.test" }) })
+    local first = chosen("shop.test")
+    assert.is_not_nil(first)
+    assert.equal(first, chosen("A.shop.test"))
+    assert.is_nil(chosen("other.test")) -- the certificate names it, the workspace does not have it
+
+    -- The same content changes nothing, and a damaged file neither.
+    certificates.init_worker(nil, path)
+    request.timer.callback(false)
+    receive("{")
+    assert.matches("not read", request.logs[#request.logs].message)
+    assert.equal(first, chosen("shop.test"))
+
+    -- A broken certificate leaves the previous one, for its hosts only.
+    local broken = item({ "shop.test" })
+    broken.key = "broken"
+    receive({ broken })
+    assert.equal(first, chosen("shop.test"))
+    assert.is_nil(chosen("a.shop.test"))
+    receive({ broken, item({ "shop.test" }) })
+    assert.not_equal(first, chosen("shop.test"))
+
+    -- A file of the gateway wins.
+    local before = chosen("shop.test")
+    put("a", certificate({ "shop.test" }))
+    certificates.scan(root)
+    assert.is_not_nil(chosen("shop.test"))
+    assert.not_equal(before, chosen("shop.test"))
+    os.execute("rm -r " .. root .. "/a")
+    certificates.scan(root)
+    assert.equal(before, chosen("shop.test"))
+
+    receive({})
+    assert.is_nil(chosen("shop.test"))
   end)
 
   it("refuses files that nginx cannot use", function()

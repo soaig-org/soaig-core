@@ -1,6 +1,12 @@
---- Certificates by host name, read from a folder of the gateway.
--- Each subfolder holds tls.crt and tls.key, as Kubernetes mounts them. The names
--- come from the certificate itself. Changes are picked up without a restart.
+--- Certificates by host name. Changes are picked up without a restart. They come from:
+--
+-- - a folder of the gateway, where each subfolder holds tls.crt and tls.key, as Kubernetes
+--   mounts them. The names come from the certificate itself;
+-- - the control plane, for the hosts of the workspaces. soaig-agent writes them in a file,
+--   the one that lasts the longest first.
+--
+-- For a host that has both, the folder of the gateway wins.
+local cjson = require "cjson.safe"
 local file = require "soaig.file"
 local ssl = require "ngx.ssl"
 local pkey = require "resty.openssl.pkey"
@@ -14,6 +20,10 @@ local SCAN_SECONDS = 10
 local loaded = {}
 -- By host name, with wildcards written "*.example.com".
 local by_name = {}
+-- The same for the ones of the control plane.
+local received_by_name = {}
+-- Content of the file that they come from.
+local received
 
 local function names_of(certificate)
   local names = {}
@@ -39,7 +49,7 @@ local function parse(certificate_text, key_text)
     return nil, err
   end
   if not certificate:check_private_key(key) then
-    return nil, "tls.key does not match tls.crt"
+    return nil, "the private key does not match the certificate"
   end
   local chain
   chain, err = ssl.parse_pem_cert(certificate_text)
@@ -105,15 +115,54 @@ function _M.scan(root)
   loaded, by_name = seen, names
 end
 
-local function find(name)
-  name = name:lower()
-  return by_name[name] or by_name["*" .. (name:match("%..+$") or "")]
+--- Certificates of a list by host: the first one that works, or else the previous one.
+local function index(list)
+  local names = {}
+  for _, item in ipairs(list) do
+    local entry, err = parse(item.chain, item.key)
+    if not entry then
+      ngx.log(ngx.ERR, "certificate for ", table.concat(item.hosts, ", "), " refused: ", err)
+    end
+    for _, host in ipairs(item.hosts) do
+      names[host] = names[host] or entry
+    end
+  end
+  for _, item in ipairs(list) do
+    for _, host in ipairs(item.hosts) do
+      names[host] = names[host] or received_by_name[host]
+    end
+  end
+  return names
+end
+
+--- Reads again the certificates of the control plane. A host whose certificate is broken
+-- keeps its previous one.
+function _M.receive(path)
+  local content = file.read(path)
+  if not content or content == received then
+    return -- no file before the first message of the control plane
+  end
+  local document, err = cjson.decode(content)
+  if not document then
+    ngx.log(ngx.ERR, "certificates of the control plane not read: ", err)
+    return
+  end
+  received, received_by_name = content, index(document.certificates)
+  ngx.log(ngx.NOTICE, #document.certificates, " certificates received from the control plane")
+end
+
+local function find(certificates, name)
+  return certificates[name] or certificates["*" .. (name:match("%..+$") or "")]
 end
 
 --- Runs during the handshake. Without a match, the default certificate is sent.
 function _M.choose()
   local name = ssl.server_name()
-  local entry = name and find(name)
+  if not name then
+    return
+  end
+  name = name:lower()
+  local entry = find(by_name, name) or find(received_by_name, name)
   if not entry then
     return
   end
@@ -130,18 +179,25 @@ function _M.choose()
   end
 end
 
---- Reads the certificates in the master process.
-function _M.init(root)
+local function read(root, path)
   if root then
     _M.scan(root)
   end
+  if path then
+    _M.receive(path)
+  end
 end
 
-function _M.init_worker(root)
-  if root then
+--- Reads the certificates in the master process. Both sources are optional.
+function _M.init(root, path)
+  read(root, path)
+end
+
+function _M.init_worker(root, path)
+  if root or path then
     assert(ngx.timer.every(SCAN_SECONDS, function(premature)
       if not premature then
-        _M.scan(root)
+        read(root, path)
       end
     end))
   end

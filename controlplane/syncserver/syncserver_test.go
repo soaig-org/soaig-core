@@ -46,6 +46,8 @@ type fakeStore struct {
 	// spent is what CostBudgets says of the budget b1, unless it fails.
 	spent       json.Number
 	lostBudgets error
+	// certificates is what ServedCertificates returns, unless it is nil.
+	certificates []store.ServedCertificate
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -54,6 +56,15 @@ func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.snapshot, f.err
+}
+
+func (f *fakeStore) ServedCertificates(context.Context) ([]store.ServedCertificate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.certificates == nil {
+		return nil, errors.New("no encryption key")
+	}
+	return f.certificates, nil
 }
 
 func (f *fakeStore) Listen(ctx context.Context, notify func()) error {
@@ -233,13 +244,18 @@ func hello(version uint64) *syncpb.AgentMessage {
 	return &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Hello{Hello: &syncpb.Hello{AgentVersion: "1", SnapshotVersion: version}}}
 }
 
+// receive returns the version of the next snapshot.
 func receive(t *testing.T, s stream) uint64 {
 	t.Helper()
-	message, err := s.Recv()
-	if err != nil {
-		t.Fatal(err)
+	for {
+		message, err := s.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot := message.GetSnapshot(); snapshot != nil {
+			return snapshot.GetVersion()
+		}
 	}
-	return message.GetSnapshot().GetVersion()
 }
 
 func TestSnapshotsFollowPublications(t *testing.T) {
