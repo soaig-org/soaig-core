@@ -170,7 +170,7 @@ func TestAllowedAddresses(t *testing.T) {
 func certificates(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}); err != nil {
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	return dir

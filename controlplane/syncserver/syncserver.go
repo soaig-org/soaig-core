@@ -245,7 +245,7 @@ func (s *Server) serve(stream stream) error {
 
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
-	node.CertificateExpiresAt = identity.expiry()
+	node.CertificateStartsAt, node.CertificateExpiresAt = identity.lifetime()
 	node.Settings = readSettings(hello, logger)
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
@@ -348,13 +348,17 @@ func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logge
 			acknowledge(&node, ack, logger)
 		}
 		if report := message.GetReport(); report != nil {
-			node.SnapshotVersion = report.GetSnapshotVersion()
-			node.Status = report.GetStatus()
-			// An older agent does not say it.
-			if expiry := report.GetCertificateExpiresAt(); expiry.IsValid() {
-				node.CertificateExpiresAt = new(expiry.AsTime())
-			}
+			describe(&node, report)
 		}
+	}
+}
+
+func describe(node *store.DataPlane, report *syncpb.Report) {
+	node.SnapshotVersion = report.GetSnapshotVersion()
+	node.Status = report.GetStatus()
+	// An older agent does not say it.
+	if start, end := report.GetCertificateStartsAt(), report.GetCertificateExpiresAt(); start.IsValid() && end.IsValid() {
+		node.CertificateStartsAt, node.CertificateExpiresAt = new(start.AsTime()), new(end.AsTime())
 	}
 }
 

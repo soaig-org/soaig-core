@@ -33,16 +33,15 @@ const controlPlaneDir = "control-plane"
 // one for each data plane. The first run creates the authority; later runs reuse
 // it, to add a node or renew certificates. It is meant for development and small
 // installations: use your own PKI otherwise.
-func Generate(dir string, hosts, dataPlanes []string) error {
+func Generate(dir string, hosts, dataPlanes []string, lifetime time.Duration) error {
 	if err := refuseReserved(dataPlanes); err != nil {
 		return err
 	}
-	now := time.Now()
 	authorityPath := filepath.Join(dir, AuthorityDir)
 	// Only a missing folder is created. Replacing a damaged authority would cut
 	// off every existing node.
 	if _, err := os.Stat(authorityPath); errors.Is(err, os.ErrNotExist) {
-		if err := createAuthority(authorityPath, now); err != nil {
+		if err := createAuthority(authorityPath, time.Now()); err != nil {
 			return fmt.Errorf("creating the authority: %w", err)
 		}
 	}
@@ -52,12 +51,12 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 	}
 
 	if len(hosts) > 0 {
-		if err := ca.issueControlPlane(filepath.Join(dir, controlPlaneDir), authorityPath, hosts, now); err != nil {
+		if err := ca.issueControlPlane(filepath.Join(dir, controlPlaneDir), authorityPath, hosts, lifetime); err != nil {
 			return err
 		}
 	}
 	for _, name := range dataPlanes {
-		if err := ca.issueClient(filepath.Join(dir, name), pkix.Name{CommonName: name}, now); err != nil {
+		if err := ca.issueClient(filepath.Join(dir, name), pkix.Name{CommonName: name}, lifetime); err != nil {
 			return err
 		}
 	}
@@ -66,12 +65,12 @@ func Generate(dir string, hosts, dataPlanes []string) error {
 
 // issueControlPlane writes the folder of the control plane. authorityPath keeps the key
 // that encrypts its database.
-func (a *authority) issueControlPlane(dir, authorityPath string, hosts []string, now time.Time) error {
+func (a *authority) issueControlPlane(dir, authorityPath string, hosts []string, lifetime time.Duration) error {
 	encryption, err := encryptionKey(authorityPath)
 	if err != nil {
 		return err
 	}
-	cert, key, err := a.issue(pkix.Name{CommonName: "soaig-control-plane"}, x509.ExtKeyUsageServerAuth, hosts, now)
+	cert, key, err := a.issue(pkix.Name{CommonName: "soaig-control-plane"}, x509.ExtKeyUsageServerAuth, hosts, lifetime)
 	if err != nil {
 		return err
 	}
@@ -101,7 +100,7 @@ const clusterUnit = "cluster"
 
 // GenerateClusters writes one folder for each cluster, beside the ones of
 // Generate, which must have created the authority.
-func GenerateClusters(dir string, clusters []string) error {
+func GenerateClusters(dir string, clusters []string, lifetime time.Duration) error {
 	if err := refuseReserved(clusters); err != nil {
 		return err
 	}
@@ -111,7 +110,7 @@ func GenerateClusters(dir string, clusters []string) error {
 	}
 	for _, name := range clusters {
 		subject := pkix.Name{CommonName: name, OrganizationalUnit: []string{clusterUnit}}
-		if err := ca.issueClient(filepath.Join(dir, name), subject, time.Now()); err != nil {
+		if err := ca.issueClient(filepath.Join(dir, name), subject, lifetime); err != nil {
 			return err
 		}
 	}
@@ -124,8 +123,8 @@ func IsCluster(certificate *x509.Certificate) bool {
 	return slices.Contains(certificate.Subject.OrganizationalUnit, clusterUnit)
 }
 
-func (a *authority) issueClient(dir string, subject pkix.Name, now time.Time) error {
-	cert, key, err := a.issue(subject, x509.ExtKeyUsageClientAuth, nil, now)
+func (a *authority) issueClient(dir string, subject pkix.Name, lifetime time.Duration) error {
+	cert, key, err := a.issue(subject, x509.ExtKeyUsageClientAuth, nil, lifetime)
 	if err != nil {
 		return err
 	}

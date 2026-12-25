@@ -126,7 +126,7 @@ func TestRevokeFailures(t *testing.T) {
 	if err := pki.Revoke(dir, []string{"node"}); err == nil {
 		t.Error("an unreadable history is accepted")
 	}
-	if err := pki.Generate(dir, nil, []string{"node"}); err == nil {
+	if err := pki.Generate(dir, nil, []string{"node"}, pki.DefaultLifetime); err == nil {
 		t.Error("a certificate that is not remembered is issued")
 	}
 	replace(t, "damaged", dir, pki.AuthorityDir, pki.RevokedFile)

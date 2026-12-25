@@ -27,7 +27,7 @@ func NewObserver(options Options) func(context.Context) (monitoring.Observation,
 	everything := caller{Caller: store.Caller{Name: "monitoring", Rights: store.Rights{Administrator: true}}}
 	return func(ctx context.Context) (monitoring.Observation, error) {
 		o := monitoring.Observation{Now: s.Now(), Bans: map[string]int{}}
-		o.ControlPlaneCertificate = s.ownExpiry()
+		o.ControlPlaneCertificate = s.ownLifetime()
 		o.WrongPasswords, o.RefusedGateways = s.Signals.Recent()
 		ctx = context.WithValue(ctx, callerKey{}, everything)
 		for _, observe := range []func(context.Context, *monitoring.Observation) error{
@@ -48,7 +48,7 @@ func (s *server) observeGateways(ctx context.Context, o *monitoring.Observation)
 			Name: node.Name, Cluster: node.Cluster, Ephemeral: node.Ephemeral, Silence: o.Now.Sub(node.LastSeenAt),
 			Online: !s.silent(node.LastSeenAt), Saturated: loadOf(node).Saturated,
 			ConfigurationRefused: node.LastError != "", UpgradeNeeded: node.UpgradeNeeded,
-			CertificateExpiresAt: node.CertificateExpiresAt,
+			Certificate: lifetimeOf(node.DataPlane),
 		})
 	}
 	return err
@@ -141,17 +141,26 @@ func (s *server) observeCertificates(ctx context.Context, o *monitoring.Observat
 	return err
 }
 
-// ownExpiry is zero when the certificate cannot be read: the other problems must still
-// be found.
-func (s *server) ownExpiry() time.Time {
-	if s.CertificateExpiry == nil {
-		return time.Time{}
+// lifetimeOf is nil for a pod.
+func lifetimeOf(node store.DataPlane) *monitoring.Lifetime {
+	if node.CertificateStartsAt == nil || node.CertificateExpiresAt == nil {
+		return nil
 	}
-	expiry, err := s.CertificateExpiry()
+	return &monitoring.Lifetime{Start: *node.CertificateStartsAt, End: *node.CertificateExpiresAt}
+}
+
+// ownLifetime is nil when the certificate cannot be read: the other problems must still
+// be found.
+func (s *server) ownLifetime() *monitoring.Lifetime {
+	if s.Certificate == nil {
+		return nil
+	}
+	certificate, err := s.Certificate()
 	if err != nil {
 		s.Logger.Error("cannot read the certificate of the control plane", "error", err)
+		return nil
 	}
-	return expiry
+	return &monitoring.Lifetime{Start: certificate.NotBefore, End: certificate.NotAfter}
 }
 
 // certificateHost may have a wildcard. A sentence does not pass.

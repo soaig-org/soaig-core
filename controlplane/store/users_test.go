@@ -338,3 +338,43 @@ func TestAccountWritesAreAtomic(t *testing.T) {
 	execute(t, url, "CREATE TABLE holders (name text REFERENCES users (name)); INSERT INTO holders VALUES ('ada')")
 	refused("the row is kept", "DeleteUser")
 }
+
+// A token has the rights of its user: whoever reads the log must know that it exists, and
+// until when.
+func TestAuditOfTokens(t *testing.T) {
+	s := open(t, testdb.New(t))
+	ctx := store.WithAuthor(t.Context(), "ada")
+	if _, err := s.CreateUser(t.Context(), "ada", store.Profile{}, store.Rights{}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	wanted := store.Token{Name: "ci", ExpiresAt: time.Now().Add(time.Hour), Scope: store.ScopeMonitoring}
+	if _, err := s.CreateToken(ctx, "ada", "secret-hash", wanted); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateToken(ctx, "ada", "other-hash", wanted); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("got %v", err)
+	}
+	if err := s.DeleteToken(ctx, "ada", "ci"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteToken(ctx, "ada", "ci"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+
+	entries, err := s.Audit(t.Context(), store.AuditFilter{Kind: "token", Limit: 10})
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("%+v, %v", entries, err)
+	}
+	deleted, created := entries[0], entries[1]
+	if created.Action != config.ActionCreate || created.Author != "ada" || created.Name != "ci" || created.Workspace != nil || created.Before != nil {
+		t.Errorf("%+v", created)
+	}
+	if deleted.Action != config.ActionDelete || deleted.After != nil {
+		t.Errorf("%+v", deleted)
+	}
+	document := string(created.After)
+	if document != string(deleted.Before) || !strings.Contains(document, "expires_at") ||
+		!strings.Contains(document, store.ScopeMonitoring) || strings.Contains(document, "hash") {
+		t.Errorf("got %s, then %s", document, deleted.Before)
+	}
+}

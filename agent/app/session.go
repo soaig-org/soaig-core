@@ -62,9 +62,8 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 	defer ticker.Stop()
 	for {
 		if status != nil {
-			report := &syncpb.Report{
-				SentAt: timestamppb.Now(), SnapshotVersion: version, Status: status, CertificateExpiresAt: a.certificateExpiry(),
-			}
+			report := &syncpb.Report{SentAt: timestamppb.Now(), SnapshotVersion: version, Status: status}
+			report.CertificateStartsAt, report.CertificateExpiresAt = a.certificateLifetime()
 			// A failure also ends receive, which reconnects.
 			_ = c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: report}})
 		}
@@ -77,18 +76,18 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 	}
 }
 
-// certificateExpiry is nil without a certificate. One that cannot be read now may be in
+// certificateLifetime is nil without a certificate. One that cannot be read now may be in
 // the middle of its replacement.
-func (a *agent) certificateExpiry() *timestamppb.Timestamp {
+func (a *agent) certificateLifetime() (start, end *timestamppb.Timestamp) {
 	if a.TokenFile != "" {
-		return nil
+		return nil, nil
 	}
-	expiry, err := pki.Expiry(a.TLSDir)
+	certificate, err := pki.Certificate(a.TLSDir)
 	if err != nil {
 		a.logger.Warn("cannot read the certificate of this gateway", "error", err)
-		return nil
+		return nil, nil
 	}
-	return timestamppb.New(expiry)
+	return timestamppb.New(certificate.NotBefore), timestamppb.New(certificate.NotAfter)
 }
 
 // inbox holds what the control plane sent and the gateway does not have yet.

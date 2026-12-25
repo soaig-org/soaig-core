@@ -5,6 +5,7 @@ package adminapi
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -130,9 +131,8 @@ type Options struct {
 	SingleSignOn *SingleSignOn
 	// CertificateAuthority is the address of the one that signs the automatic certificates.
 	CertificateAuthority string
-	// CertificateExpiry reads when the certificate that the gateways check expires. Only the
-	// monitoring needs it.
-	CertificateExpiry func() (time.Time, error)
+	// Certificate reads the one that the gateways check. Only the monitoring needs it.
+	Certificate func() (*x509.Certificate, error)
 	// Monitoring is true when something looks for problems.
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.

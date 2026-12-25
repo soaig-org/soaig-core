@@ -1,7 +1,9 @@
 package app_test
 
 import (
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"maps"
 	"net"
 	"net/http"
@@ -9,11 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/soaig-org/soaig-core/internal/testkube"
 )
 
-func certsInCluster(t *testing.T, api *testkube.API) result {
+func certsInCluster(t *testing.T, api *testkube.API, options ...string) result {
 	t.Helper()
 	host, port, err := net.SplitHostPort(api.Server)
 	if err != nil {
@@ -21,7 +24,8 @@ func certsInCluster(t *testing.T, api *testkube.API) result {
 	}
 	t.Setenv("TMPDIR", t.TempDir())
 	environment := map[string]string{"KUBERNETES_SERVICE_HOST": host, "KUBERNETES_SERVICE_PORT": port}
-	return run(t, environment, "", "kubernetes-certs", "--name", "x", "--account-dir", api.AccountDir, "--host", "x-control-plane")
+	args := append([]string{"kubernetes-certs", "--name", "x", "--account-dir", api.AccountDir, "--host", "x-control-plane"}, options...)
+	return run(t, environment, "", args...)
 }
 
 func TestKubernetesCerts(t *testing.T) {
@@ -41,6 +45,17 @@ func TestKubernetesCerts(t *testing.T) {
 	}
 	if first["signing.key"] != second["signing.key"] || trust["ca.crt"] != api.Data("configmaps/x-gateway-trust")["ca.crt"] {
 		t.Error("the authority was replaced")
+	}
+
+	certsInCluster(t, api, "--days", "90").want(t, 0, "")
+	content, _ := base64.StdEncoding.DecodeString(api.Data("secrets/x-control-plane-tls")["tls.crt"].(string))
+	block, _ := pem.Decode(content)
+	if block == nil {
+		t.Fatalf("no certificate in %q", content)
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || time.Until(certificate.NotAfter).Round(time.Hour) != 90*24*time.Hour {
+		t.Errorf("%v, %v", certificate, err)
 	}
 }
 

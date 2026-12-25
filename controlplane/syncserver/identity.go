@@ -116,12 +116,12 @@ func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
 	return identity{name: pod.Name, cluster: cluster, account: pod.ServiceAccount}, nil
 }
 
-// expiry is nil for a pod.
-func (i identity) expiry() *time.Time {
+// lifetime is nil for a pod.
+func (i identity) lifetime() (start, end *time.Time) {
 	if i.certificate == nil {
-		return nil
+		return nil, nil
 	}
-	return &i.certificate.NotAfter
+	return &i.certificate.NotBefore, &i.certificate.NotAfter
 }
 
 // join names the data plane. What it says about its cluster must be what its

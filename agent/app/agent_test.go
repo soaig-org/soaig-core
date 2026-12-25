@@ -109,7 +109,7 @@ type fixture struct {
 func setup(t *testing.T) fixture {
 	t.Helper()
 	dir := t.TempDir()
-	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}); err != nil {
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	key, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
@@ -426,29 +426,29 @@ func TestUnwritableFolder(t *testing.T) {
 }
 
 // In a pod, the token replaces the certificate and is read again each time.
-func TestCertificateExpiry(t *testing.T) {
+func TestCertificateLifetime(t *testing.T) {
 	f := setup(t)
 	f.startGateway(t)
 	f.startAgent(t)
 	c := f.accept(t)
 	c.hello(t)
 	c.push(t, `{"version":1}`, f.key)
-	expiry := func() *timestamppb.Timestamp {
+	lifetime := func() (start, end *timestamppb.Timestamp) {
 		for {
 			if report := c.next(t).GetReport(); report != nil {
-				return report.GetCertificateExpiresAt()
+				return report.GetCertificateStartsAt(), report.GetCertificateExpiresAt()
 			}
 		}
 	}
-	if left := time.Until(expiry().AsTime()); left < 364*24*time.Hour || left > 366*24*time.Hour {
-		t.Errorf("it expires in %s", left)
+	if start, end := lifetime(); end.AsTime().Sub(start.AsTime()).Round(time.Hour) != pki.DefaultLifetime || time.Since(start.AsTime()) > time.Hour {
+		t.Errorf("from %s to %s", start.AsTime(), end.AsTime())
 	}
 	// In the middle of a replacement, nothing is said.
 	if err := os.Remove(filepath.Join(f.config.TLSDir, pki.KeyFile)); err != nil {
 		t.Fatal(err)
 	}
-	for expiry() != nil {
-		continue
+	for _, end := lifetime(); end != nil; {
+		_, end = lifetime()
 	}
 	close(c.done)
 }
