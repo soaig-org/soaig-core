@@ -9,6 +9,7 @@ local cjson = require "cjson.safe"
 local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
+local documents = require "soaig.documents"
 local engines = require "soaig.engines"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
@@ -25,6 +26,7 @@ local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
+local tokens = require "soaig.tokens"
 local uri = require "soaig.uri"
 
 local soaig = {
@@ -56,6 +58,10 @@ local soaig = {
   },
   -- Calls to other services, see soaig.http.
   http = { request = http.request, post = http.post },
+  -- JSON documents of other servers, kept in memory, see soaig.documents.
+  documents = { new = documents.new },
+  -- JSON Web Tokens, see soaig.tokens.
+  tokens = { verifier = tokens.verifier, verify = tokens.verify, refusal = tokens.refusal },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
   -- Work done once for several requests, see soaig.shared.
