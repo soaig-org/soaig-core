@@ -811,10 +811,12 @@ routes:
   - {name: changed, service: echo, hosts: [HOST], paths: [/changed]}
   - {name: private, service: echo, hosts: [HOST], paths: [/private]}
   - {name: french, service: echo, hosts: [HOST], paths: [/french]}
+  - {name: partner, service: echo, hosts: [HOST], paths: [/partner]}
 plugins:
   # The tests run on a private network: tests/proxies.sh tries real countries.
   - {name: private, plugin: geoip, route: private, config: {allow: [XX], header_name: X-Country}}
   - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
+  - {name: partner, plugin: geoip, route: partner, config: {allow: [FR], never: [0.0.0.0/0]}}
   - {name: closed, plugin: ip-restriction, route: closed, config: {allow: [192.0.2.0/24]}}
   - {name: small, plugin: request-size-limiting, route: small, config: {max_bytes: 100000}}
   - name: request
@@ -830,6 +832,9 @@ plugins:
 	}
 
 	if response, body := send(t, host, "GET", "/french", "", nil); response.StatusCode != 403 {
+		t.Errorf("got %d, %s", response.StatusCode, body)
+	}
+	if response, body := send(t, host, "GET", "/partner", "", nil); response.StatusCode != 200 {
 		t.Errorf("got %d, %s", response.StatusCode, body)
 	}
 	_, private := send(t, host, "GET", "/private", "", map[string]string{"X-Country": "FR"})

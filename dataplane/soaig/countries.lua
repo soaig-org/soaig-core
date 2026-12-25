@@ -10,7 +10,7 @@ local SCAN_SECONDS = 60
 local IMAGE_DATABASE = "/opt/soaig/geoip/country.mmdb"
 local MAPPED = ("\0"):rep(10) .. "\255\255"
 
--- The database in use: { signature, database, codes }, where `codes` holds the
+-- The database in use: { signature, bytes, database, codes }, where `codes` holds the
 -- country of the records already read. There are a few hundred of them.
 local current
 
@@ -48,9 +48,14 @@ local function load(path)
   local database
   database, err = mmdb.open(bytes, size)
   if not database then
+    file.free(bytes)
     return nil, path .. ": " .. err
   end
-  current = { signature = signature, database = database, codes = {} }
+  local previous = current
+  current = { signature = signature, bytes = bytes, database = database, codes = {} }
+  if previous then
+    file.free(previous.bytes)
+  end
   ngx.log(ngx.NOTICE, "countries loaded from ", path, ", built on ", os.date("!%Y-%m-%d", database.built_at))
   return true
 end

@@ -16,9 +16,9 @@ describe("geoip", function()
     helpers.reset()
   end)
 
-  local function call(config, from, headers)
+  local function call(config, from, headers, address)
     country = from
-    local request = helpers.context({ headers = headers })
+    local request = helpers.context({ headers = headers, var = { remote_addr = address } })
     plugin.access(plugin.prepare(config))
     return request
   end
@@ -42,6 +42,24 @@ describe("geoip", function()
   it("names XX the addresses without a known country", function()
     assert.is_nil(call({ allow = { "FR", "XX" } }, nil).exited)
     assert.equal(403, call({ deny = { "XX" } }, nil).exited)
+  end)
+
+  it("never refuses the listed addresses, whatever their country", function()
+    local config = { allow = { "FR" }, deny = { "US" }, never = { "192.0.2.0/24", "2001:db8::/32" } }
+    for _, address in ipairs({ "192.0.2.7", "2001:db8::1" }) do
+      local request = call(config, "US", nil, address)
+      assert.is_nil(request.exited)
+      assert.equal("US", request.ctx.soaig.annotations.country)
+      assert.is_nil(call(config, nil, nil, address).exited)
+    end
+    assert.equal(403, call(config, "US", nil, "198.51.100.1").exited)
+    assert.equal(403, call(config, "US", nil, "unix:").exited)
+  end)
+
+  it("refuses a configuration with a broken address", function()
+    local conf, err = plugin.prepare({ never = { "300.0.0.1" } })
+    assert.is_nil(conf)
+    assert.is_string(err)
   end)
 
   it("tells the country to the service, whatever the client says", function()
