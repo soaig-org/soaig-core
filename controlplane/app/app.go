@@ -25,6 +25,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
 	"github.com/soaig-org/soaig-core/internal"
@@ -51,6 +52,8 @@ type dependencies struct {
 	store   *store.Store
 	// signals is nil without monitoring.
 	signals *monitoring.Signals
+	// signIns is nil without a SIEM.
+	signIns *siem.SignIns
 }
 
 // Run serves until ctx ends. ready, if any, receives the listening addresses.
@@ -67,6 +70,9 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	updates := releases.New(internal.Version, http.DefaultTransport, logger)
 	if c.Monitoring {
 		deps.signals = monitoring.NewSignals(time.Now)
+	}
+	if c.SIEM != nil {
+		deps.signIns = &siem.SignIns{Store: deps.store, Logger: logger}
 	}
 	options := adminOptions(c, deps, updates, logger)
 	admin := newAdminServer(options)
@@ -182,6 +188,10 @@ func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Sto
 		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: options.Logger}
 		go sender.Run(ctx)
 	}
+	if c.SIEM != nil {
+		sender := siem.Sender{Store: s, SignIns: options.SignIns, Receiver: c.SIEM, Logger: options.Logger}
+		go sender.Run(ctx)
+	}
 }
 
 func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
@@ -192,7 +202,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		CertificateExpiry:    func() (time.Time, error) { return pki.Expiry(c.TLSDir) },
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
 		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
-		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
+		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
 }
 

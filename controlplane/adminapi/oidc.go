@@ -107,6 +107,7 @@ func (s *server) refuseSignIn(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, store.ErrConflict):
 		reason = "name_taken"
 	}
+	s.noteFailure(r, methodOIDC, "", reason)
 	s.Logger.WarnContext(r.Context(), "sign in refused", "reason", reason, "error", err)
 	redirect(w, s.SingleSignOn.Portal+"#error="+reason)
 }
@@ -123,13 +124,14 @@ func (s *server) redeemCode(w http.ResponseWriter, r *http.Request, code, verifi
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	token, hash, expiresAt := s.newSession()
-	err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challenge, hash, expiresAt)
+	name, err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challenge, hash, expiresAt)
 	if errors.Is(err, store.ErrNotFound) {
 		return &apiError{http.StatusUnauthorized, "unauthorized", "The code is wrong, was used, or has expired."}
 	}
 	if err != nil {
 		return err
 	}
+	s.noteSignIn(r, methodOIDC, name)
 	replySession(w, token, expiresAt)
 	return nil
 }

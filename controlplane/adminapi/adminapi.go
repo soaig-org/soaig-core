@@ -14,6 +14,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
 	"github.com/soaig-org/soaig-core/controlplane/status"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -74,7 +75,7 @@ type Store interface {
 	DeleteUser(ctx context.Context, name string) error
 
 	AcceptExternalUser(context.Context, store.ExternalUser, store.SignInCode) error
-	RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) error
+	RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) (string, error)
 	Groups(context.Context) ([]store.Group, error)
 	Group(ctx context.Context, name string) (store.Group, error)
 	PutGroup(ctx context.Context, name string, rights store.Rights) (store.Group, error)
@@ -133,6 +134,8 @@ type Options struct {
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
 	Signals *monitoring.Signals
+	// SignIns receives who signs in, for a SIEM. Nil without one.
+	SignIns *siem.SignIns
 	// Emails is true when a server sends the alerts.
 	Emails bool
 	// MCP opens the monitoring to agents.

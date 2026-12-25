@@ -15,6 +15,9 @@ import (
 const (
 	sessionDuration  = 12 * time.Hour
 	maxTokenDuration = 366 * 24 * time.Hour
+
+	methodPassword = "password"
+	methodOIDC     = "oidc"
 )
 
 // checkPassword compares a password with the one of a user, a limited number of
@@ -25,6 +28,7 @@ func (s *server) checkPassword(r *http.Request, login, given string) (string, er
 	login = signInKey(login)
 	if !s.attempts.start(login, s.Now()) {
 		s.Signals.WrongPassword()
+		s.noteFailure(r, methodPassword, "", "too_many_attempts")
 		return "", &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many wrong passwords. Try again in a minute."}
 	}
 	found, err := s.Store.Credentials(r.Context(), login)
@@ -33,6 +37,7 @@ func (s *server) checkPassword(r *http.Request, login, given string) (string, er
 	}
 	if !password.Matches(r.Context(), found.PasswordHash, given) {
 		s.Signals.WrongPassword()
+		s.noteFailure(r, methodPassword, found.Name, "wrong_password")
 		return "", nil
 	}
 	s.attempts.succeed(login)
@@ -73,8 +78,23 @@ func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Store.OpenSession(r.Context(), name, hash, expiresAt); err != nil {
 		return err
 	}
+	s.noteSignIn(r, methodPassword, name)
 	replySession(w, token, expiresAt)
 	return nil
+}
+
+// noteSignIn and noteFailure tell the SIEM. The name of a user who failed is only the one of a
+// user who exists: people type their password in the wrong field.
+func (s *server) noteSignIn(r *http.Request, method, user string) {
+	s.SignIns.Succeeded(r.Context(), s.signIn(r, method, user))
+}
+
+func (s *server) noteFailure(r *http.Request, method, user, reason string) {
+	s.SignIns.Failed(s.signIn(r, method, user), reason)
+}
+
+func (s *server) signIn(r *http.Request, method, user string) store.SignIn {
+	return store.SignIn{At: s.Now(), User: user, Method: method, Client: s.Addresses.client(r).String()}
 }
 
 func (s *server) newSession() (token, hash string, expiresAt time.Time) {

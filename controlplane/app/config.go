@@ -9,6 +9,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/issuer"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
@@ -46,6 +47,8 @@ type Config struct {
 	Monitoring, MCP bool
 	// SMTP sends the problems by email. It is nil without a server, and needs Monitoring.
 	SMTP *alerts.Server
+	// SIEM receives the security events. It is nil without an address, and needs Monitoring.
+	SIEM *siem.Receiver
 	// Marketplace is where plugins are installed from. It is empty when that is off.
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose plugins are trusted.
@@ -127,8 +130,8 @@ func (c *Config) readMarketplace(getenv func(string) string, or func(name, fallb
 	return nil
 }
 
-// readMonitoring reads what finds the problems, and what tells them. Agents and emails need
-// problems to tell: they turn the monitoring on.
+// readMonitoring reads what finds the problems, and what tells them. Agents, emails and a
+// SIEM need problems to tell: they turn the monitoring on.
 func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallback string) string) error {
 	monitored, err := onOrOff("SOAIG_MONITORING", "off", or)
 	if err != nil {
@@ -140,7 +143,10 @@ func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallba
 	if c.SMTP, err = smtpFromEnv(getenv, or); err != nil {
 		return err
 	}
-	c.Monitoring = monitored || c.MCP || c.SMTP != nil
+	if c.SIEM, err = siemFromEnv(getenv); err != nil {
+		return err
+	}
+	c.Monitoring = monitored || c.MCP || c.SMTP != nil || c.SIEM != nil
 	return nil
 }
 
