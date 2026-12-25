@@ -154,7 +154,7 @@ func TestFileCertificates(t *testing.T) {
 func TestGatewayCertificates(t *testing.T) {
 	gateway := func(name, cluster string, ephemeral bool, silence, left time.Duration) monitoring.Gateway {
 		return monitoring.Gateway{
-			Name: name, Cluster: cluster, Ephemeral: ephemeral, Silence: silence, Online: silence < time.Minute, CertificateExpiresAt: new(now.Add(left)),
+			Name: name, Cluster: cluster, Ephemeral: ephemeral, Silence: silence, Online: silence < time.Minute, Certificate: &monitoring.Lifetime{Start: now.Add(left - 365*24*time.Hour), End: now.Add(left)},
 		}
 	}
 	o := monitoring.Observation{Gateways: []monitoring.Gateway{
@@ -172,9 +172,21 @@ func TestGatewayCertificates(t *testing.T) {
 	}
 }
 
+// One that is replaced every few days is not a problem from its first day.
+func TestShortCertificates(t *testing.T) {
+	for days, left := range map[int]time.Duration{1: 8, 10: 80, 30: 240, 42: 336, 3650: 336} {
+		lasting := func(left time.Duration) monitoring.Observation {
+			end := now.Add(left)
+			return monitoring.Observation{ControlPlaneCertificate: &monitoring.Lifetime{Start: end.AddDate(0, 0, -days), End: end}}
+		}
+		check(t, "far", lasting(left*time.Hour))
+		check(t, "soon", lasting(left*time.Hour-time.Second), "control_plane_certificate:::")
+	}
+}
+
 func TestControlPlaneCertificate(t *testing.T) {
-	check(t, "far", monitoring.Observation{ControlPlaneCertificate: now.Add(15 * 24 * time.Hour)})
-	check(t, "soon", monitoring.Observation{ControlPlaneCertificate: now.Add(time.Hour)}, "control_plane_certificate:::")
+	check(t, "far", monitoring.Observation{ControlPlaneCertificate: &monitoring.Lifetime{End: now.Add(15 * 24 * time.Hour)}})
+	check(t, "soon", monitoring.Observation{ControlPlaneCertificate: &monitoring.Lifetime{End: now.Add(time.Hour)}}, "control_plane_certificate:::")
 	if !monitoring.OfPlatform(monitoring.ControlPlaneCertificate) {
 		t.Error("it is for the administrators only")
 	}

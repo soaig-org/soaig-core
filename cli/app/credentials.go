@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/soaig-org/soaig-core/internal/apikey"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -30,6 +33,32 @@ func (n *names) Set(value string) error {
 	return nil
 }
 
+// maximumDays is the lifetime of an authority.
+const maximumDays = 3650
+
+// days is a flag that holds the lifetime of a certificate.
+type days time.Duration
+
+func (d *days) String() string { return strconv.Itoa(int(time.Duration(*d) / day)) }
+
+func (d *days) Set(value string) error {
+	count, err := strconv.Atoi(value)
+	if err != nil || count < 1 || count > maximumDays {
+		return fmt.Errorf("a number from 1 to %d is expected", maximumDays)
+	}
+	*d = days(time.Duration(count) * day)
+	return nil
+}
+
+const day = 24 * time.Hour
+
+// lifetimeFlag adds the option that both commands share.
+func lifetimeFlag(flags *flag.FlagSet) *days {
+	lifetime := days(pki.DefaultLifetime)
+	flags.Var(&lifetime, "days", "how long the certificates last")
+	return &lifetime
+}
+
 func certs(_ context.Context, args []string, env Env) error {
 	flags := newFlags("certs")
 	dir := flags.String("dir", "", "folder to write to")
@@ -38,6 +67,7 @@ func certs(_ context.Context, args []string, env Env) error {
 	flags.Var(&dataPlanes, "data-plane", "name of a data plane, repeatable")
 	flags.Var(&clusters, "cluster", "name of a cluster, repeatable")
 	flags.Var(&revoked, "revoke", "name whose certificates are refused from now on, repeatable")
+	lifetime := lifetimeFlag(flags)
 	if err := parse(flags, args, env, 0, 0); err != nil {
 		return err
 	}
@@ -54,8 +84,8 @@ func certs(_ context.Context, args []string, env Env) error {
 	if err := pki.Revoke(*dir, revoked); err != nil {
 		return err
 	}
-	if err := pki.Generate(*dir, hosts, dataPlanes); err != nil {
+	if err := pki.Generate(*dir, hosts, dataPlanes, time.Duration(*lifetime)); err != nil {
 		return err
 	}
-	return pki.GenerateClusters(*dir, clusters)
+	return pki.GenerateClusters(*dir, clusters, time.Duration(*lifetime))
 }

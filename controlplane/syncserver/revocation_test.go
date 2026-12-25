@@ -108,7 +108,7 @@ func TestRevokedCertificates(t *testing.T) {
 	wantRefused(t, err, "revoked")
 
 	// The same name comes back with a new certificate, without restarting the agent.
-	if err := pki.Generate(f.dir, nil, []string{"node-1"}); err != nil {
+	if err := pki.Generate(f.dir, nil, []string{"node-1"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	comesBack(t, client)
@@ -123,7 +123,7 @@ func TestExpiredCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pki.Generate(f.dir, nil, []string{"node-1"}); err != nil {
+	if err := pki.Generate(f.dir, nil, []string{"node-1"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.Recv()

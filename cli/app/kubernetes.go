@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -28,6 +29,7 @@ func kubernetesCerts(ctx context.Context, args []string, env Env) error {
 	account := flags.String("account-dir", kubernetes.AccountDir, "folder of the account of the pod")
 	var hosts names
 	flags.Var(&hosts, "host", "name of the control plane, repeatable")
+	lifetime := lifetimeFlag(flags)
 	if err := parse(flags, args, env, 0, 0); err != nil {
 		return err
 	}
@@ -44,7 +46,7 @@ func kubernetesCerts(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	return publication{client: client, name: *name, dir: dir, warnings: env.Stderr}.publish(ctx, hosts)
+	return publication{client: client, name: *name, dir: dir, lifetime: time.Duration(*lifetime), warnings: env.Stderr}.publish(ctx, hosts)
 }
 
 // publication writes the certificates of a control plane in the cluster.
@@ -53,7 +55,9 @@ type publication struct {
 	// name is the prefix of the objects.
 	name string
 	// dir is a folder to work in.
-	dir      string
+	dir string
+	// lifetime is the one of the certificate of the control plane.
+	lifetime time.Duration
 	warnings io.Writer
 }
 
@@ -68,7 +72,7 @@ func (p publication) publish(ctx context.Context, hosts []string) error {
 			return err
 		}
 	}
-	if err := pki.Generate(dir, hosts, nil); err != nil {
+	if err := pki.Generate(dir, hosts, nil, p.lifetime); err != nil {
 		return err
 	}
 	created, err := readFiles(filepath.Join(dir, pki.AuthorityDir))
