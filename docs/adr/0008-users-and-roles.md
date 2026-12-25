@@ -1,6 +1,6 @@
 # 0008. Give people an account, a role by workspace, and keep a trace
 
-[0060](0060-first-administrator.md) replaces a part of it: `SOAIG_ADMIN_TOKEN` is optional, and a link creates the first user.
+[0061](0061-first-administrator.md) replaces a part of it: `SOAIG_ADMIN_TOKEN` is optional, and a link creates the first user.
 
 ## Context
 

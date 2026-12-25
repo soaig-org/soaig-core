@@ -1,6 +1,6 @@
 # 0010. Sign people in with an OpenID Connect provider
 
-[0060](0060-first-administrator.md) replaces a part of it: the key of the `state` parameter no longer comes from `SOAIG_ADMIN_TOKEN`.
+[0061](0061-first-administrator.md) replaces a part of it: the key of the `state` parameter no longer comes from `SOAIG_ADMIN_TOKEN`.
 
 ## Context
 
