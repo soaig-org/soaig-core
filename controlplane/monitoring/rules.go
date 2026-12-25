@@ -39,16 +39,20 @@ const (
 // Observation is what the control plane knows at one moment. Its names all come from the
 // configuration or from a verified identity, never from a client.
 type Observation struct {
-	Now            time.Time
-	Gateways       []Gateway
-	Services       []Service
-	Attacks        []Attacks
-	Bans           map[string]int // by workspace
-	Budgets        []Budget
-	CostBudgets    []CostBudget
-	Certificates   []Certificate
-	Administrators []string // added lately
-	WrongPasswords int
+	Now              time.Time
+	Gateways         []Gateway
+	Services         []Service
+	Attacks          []Attacks
+	Bans             map[string]int // by workspace
+	Budgets          []Budget
+	CostBudgets      []CostBudget
+	Certificates     []Certificate
+	FileCertificates []FileCertificate
+	// ControlPlaneCertificate is when the one that every gateway checks expires. Zero when
+	// it is not known.
+	ControlPlaneCertificate time.Time
+	Administrators          []string // added lately
+	WrongPasswords          int
 	// RefusedGateways are the names of those that could not connect.
 	RefusedGateways []string
 }
@@ -61,6 +65,8 @@ type Gateway struct {
 	// Ephemeral gateways are replaced by others with another name.
 	Ephemeral                                              bool
 	Online, Saturated, ConfigurationRefused, UpgradeNeeded bool
+	// CertificateExpiresAt is about the one that links it to the control plane. Nil for a pod.
+	CertificateExpiresAt *time.Time
 }
 
 // Service is how a service answered over the last two minutes.
@@ -105,11 +111,17 @@ type Certificate struct {
 	Failing   bool
 }
 
+// FileCertificate is one that the gateways of a cluster read from their disk.
+type FileCertificate struct {
+	Cluster, Host string
+	NotAfter      time.Time
+}
+
 // Detect applies every rule.
 func Detect(o Observation) []store.FoundProblem {
 	var problems []store.FoundProblem
 	for _, rule := range []func(Observation) []store.FoundProblem{
-		clusters, gateways, services, attacks, bans, budgets, costBudgets, certificates, platform,
+		clusters, gateways, services, attacks, bans, budgets, costBudgets, certificates, fileCertificates, gatewayCertificates, controlPlaneCertificate, platform,
 	} {
 		problems = append(problems, rule(o)...)
 	}
@@ -302,6 +314,84 @@ func certificates(o Observation) []store.FoundProblem {
 		}
 	}
 	return problems
+}
+
+// expiry returns the kind of problem of a certificate, empty when there is none, and what
+// its message says.
+func expiry(now, notAfter time.Time) (kind, says string) {
+	date := notAfter.UTC().Format(time.DateOnly)
+	switch left := notAfter.Sub(now); {
+	case left <= 0:
+		return CertificateExpired, "expired on " + date
+	case left < expiresSoon:
+		return CertificateExpiring, "expires on " + date
+	default:
+		return "", ""
+	}
+}
+
+// earliest keeps the certificate that expires first for each key: the gateways of a cluster
+// have the same ones, and one of them may have missed the replacement.
+func earliest(known map[store.ProblemKey]time.Time, key store.ProblemKey, notAfter time.Time) {
+	if first, ok := known[key]; !ok || notAfter.Before(first) {
+		known[key] = notAfter
+	}
+}
+
+func expiries(o Observation, known map[store.ProblemKey]time.Time, message func(key store.ProblemKey, says string) string) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for key, notAfter := range known {
+		if kind, says := expiry(o.Now, notAfter); kind != "" {
+			key.Kind = kind
+			problems = append(problems, found(key, message(key, says)))
+		}
+	}
+	return problems
+}
+
+func fileCertificates(o Observation) []store.FoundProblem {
+	known := map[store.ProblemKey]time.Time{}
+	for _, c := range o.FileCertificates {
+		earliest(known, store.ProblemKey{Cluster: c.Cluster, Object: c.Host}, c.NotAfter)
+	}
+	return expiries(o, known, func(key store.ProblemKey, says string) string {
+		return fmt.Sprintf("The certificate of %s, in the files of a gateway, %s.", key.Object, says)
+	})
+}
+
+// gatewayCertificates looks at the ones that link the gateways to the control plane. A
+// gateway that is offline only counts when its certificate explains it.
+func gatewayCertificates(o Observation) []store.FoundProblem {
+	known := map[store.ProblemKey]time.Time{}
+	for _, g := range o.Gateways {
+		if g.CertificateExpiresAt == nil || g.Silence >= forgottenAfter || !g.Online && g.CertificateExpiresAt.After(o.Now) {
+			continue
+		}
+		key := store.ProblemKey{Cluster: g.Cluster, Object: g.Name}
+		if g.Ephemeral {
+			key.Object = "" // they share the certificate of their cluster
+		}
+		earliest(known, key, *g.CertificateExpiresAt)
+	}
+	return expiries(o, known, func(key store.ProblemKey, says string) string {
+		who := "the gateway " + key.Object
+		if key.Object == "" {
+			who = "the cluster " + key.Cluster
+		}
+		return fmt.Sprintf("The certificate that links %s to the control plane %s. Without it, no change of the configuration arrives.", who, says)
+	})
+}
+
+func controlPlaneCertificate(o Observation) []store.FoundProblem {
+	if o.ControlPlaneCertificate.IsZero() {
+		return nil
+	}
+	kind, says := expiry(o.Now, o.ControlPlaneCertificate)
+	if kind == "" {
+		return nil
+	}
+	return []store.FoundProblem{found(store.ProblemKey{Kind: ControlPlaneCertificate},
+		fmt.Sprintf("The certificate of the control plane %s. Without it, no gateway receives a change of the configuration.", says))}
 }
 
 func platform(o Observation) []store.FoundProblem {

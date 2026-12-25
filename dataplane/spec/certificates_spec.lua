@@ -173,6 +173,25 @@ describe("certificates", function()
     assert.is_nil(chosen("shop.test"))
   end)
 
+  it("tells when the files expire", function()
+    certificates.init(nil)
+    assert.same({}, certificates.report())
+    put("a", certificate({ "*.api.test", "other.test" }))
+    certificates.init(root, nil, root .. "/a/tls.crt")
+    local report = certificates.report()
+    assert.equal(2, #report)
+    for _, item in ipairs(report) do
+      assert.equal("*.api.test", item.host)
+      assert.is_true(math.abs(item.expires_at - ngx.time() - 3600) < 10)
+    end
+    put("b", certificate({}))
+    certificates.init(nil, nil, root .. "/b/tls.crt")
+    assert.equal("default", certificates.report()[1].host)
+    certificates.init(nil, nil, root .. "/missing")
+    assert.equal(1, #certificates.report())
+    certificates.init(nil)
+  end)
+
   it("proves to an authority that it serves a host", function()
     local path, proof = root .. "/certificates.json", "/.well-known/acme-challenge/to_k-en"
     assert.is_nil(certificates.proof("shop.test", proof))

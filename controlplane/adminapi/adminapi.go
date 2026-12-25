@@ -48,6 +48,7 @@ type Store interface {
 	LiftedBans(context.Context) ([]config.SnapshotLiftedBan, error)
 	LiftBan(ctx context.Context, workspace, address string) error
 	Countries(context.Context) ([]store.Report, error)
+	FileCertificates(context.Context) ([]store.Report, error)
 	Costs(ctx context.Context, month, workspace string) ([]store.Cost, error)
 	CostBudgets(ctx context.Context, month, cluster string) ([]store.CostBudget, error)
 	CostMonths(context.Context) ([]store.CostMonth, error)
@@ -125,6 +126,9 @@ type Options struct {
 	SingleSignOn *SingleSignOn
 	// CertificateAuthority is the address of the one that signs the automatic certificates.
 	CertificateAuthority string
+	// CertificateExpiry reads when the certificate that the gateways check expires. Only the
+	// monitoring needs it.
+	CertificateExpiry func() (time.Time, error)
 	// Monitoring is true when something looks for problems.
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.

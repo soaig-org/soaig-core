@@ -26,6 +26,8 @@ local received_by_name = {}
 local challenges
 -- Content of the file that they come from.
 local received
+-- The certificate of the hosts that have no other. nginx reads it when it starts.
+local default
 
 local function names_of(certificate)
   local names = {}
@@ -63,7 +65,7 @@ local function parse(certificate_text, key_text)
   if not private then
     return nil, err
   end
-  return { chain = chain, key = private, names = names_of(certificate) }
+  return { chain = chain, key = private, names = names_of(certificate), expires_at = certificate:get_not_after() }
 end
 
 --- Text of both files of a folder, or nil and a message.
@@ -198,9 +200,21 @@ local function read(root, path)
   end
 end
 
---- Reads the certificates in the master process. Both sources are optional.
-function _M.init(root, path)
+--- When the certificates that come from files expire, for the agent. The control plane
+-- knows its own ones.
+function _M.report()
+  local report = { default }
+  for _, entry in pairs(loaded) do
+    report[#report + 1] = { host = entry.names[1], expires_at = entry.expires_at }
+  end
+  return setmetatable(report, cjson.array_mt)
+end
+
+--- Reads the certificates in the master process. Every source is optional.
+function _M.init(root, path, default_file)
   read(root, path)
+  local certificate = default_file and x509.new(file.read(default_file) or "")
+  default = certificate and { host = names_of(certificate)[1] or "default", expires_at = certificate:get_not_after() }
 end
 
 function _M.init_worker(root, path)

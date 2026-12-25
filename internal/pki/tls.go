@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func loadPool(dir string) (*x509.CertPool, error) {
@@ -25,6 +26,15 @@ func loadPool(dir string) (*x509.CertPool, error) {
 func reload(dir string) (*tls.Certificate, error) {
 	cert, err := tls.LoadX509KeyPair(filepath.Join(dir, CertFile), filepath.Join(dir, KeyFile))
 	return &cert, err
+}
+
+// Expiry reads when the certificate of dir expires.
+func Expiry(dir string) (time.Time, error) {
+	cert, err := reload(dir)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return cert.Leaf.NotAfter, nil
 }
 
 // ServerTLS requires a client certificate signed by the authority of dir.

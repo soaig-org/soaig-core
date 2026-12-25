@@ -128,7 +128,7 @@ Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
 
 ## Find the problems
 
-With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used, a certificate of a workspace that expires within 14 days or that cannot be obtained. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
+With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used, a certificate that expires within 14 days, or an automatic one that cannot be obtained. This covers the certificates of the workspaces, the ones that the gateways read from files, and the ones that link the gateways and the control plane. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
 
 ```yaml
       - alert: SoaigProblem

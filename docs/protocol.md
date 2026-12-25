@@ -54,10 +54,12 @@ From the agent:
 | Message | When | Content |
 | --- | --- | --- |
 | `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance |
-| `Report` | At the start, then every 10 seconds | Version that every worker runs, and the status of the gateway |
+| `Report` | At the start, then every 10 seconds | Version that every worker runs, the status of the gateway, and when the certificate of the agent expires |
 | `Ack` | After each attempt to apply a snapshot, and when the certificates fail or work again | The version, and an error if it does not run or if the certificates are not saved |
 
 `Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline after 30 seconds.
+
+`Report.certificate_expires_at` is about the certificate on the disk of the agent, which may be newer than the one of the connection. The control plane only uses it to warn in time: the connection itself still ends with its own certificate.
 
 From the control plane:
 
