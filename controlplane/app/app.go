@@ -191,7 +191,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		CertificateAuthority: c.CertificateAuthority,
 		CertificateExpiry:    func() (time.Time, error) { return pki.Expiry(c.TLSDir) },
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
-		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
+		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
 }

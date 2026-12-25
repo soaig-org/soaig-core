@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -34,9 +35,10 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 		return false, err
 	}
 	c := &connection{stream: stream}
+	active, _ := json.Marshal(a.Settings) // only strings and booleans
 	status, version := a.gateway.status(ctx)
 	hello := &syncpb.Hello{
-		AgentVersion: internal.Version, SnapshotVersion: version, Cluster: a.Cluster, InstanceId: a.instance.id,
+		AgentVersion: internal.Version, SnapshotVersion: version, Cluster: a.Cluster, InstanceId: a.instance.id, Settings: active,
 	}
 	if a.instance.moved {
 		hello.SnapshotVersion = 0

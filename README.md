@@ -430,6 +430,8 @@ Control plane:
 
 Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketplaces than the one of Soaig, separated by commas. Give them to every gateway before you install a plugin of another marketplace: a gateway that does not have the key refuses every new configuration. Whoever holds one of these keys can run code in your gateways.
 
+An administrator reads the active settings of the control plane and of every gateway with `GET /v1/settings`. The secrets are never there, only whether they are set.
+
 Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 
 ## Work on Soaig
