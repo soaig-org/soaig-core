@@ -106,6 +106,8 @@ The log begins with a seed. `./start.sh test chaos 1 <seed>` plays the same faul
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix: reject keys that have expired`, 72 characters at most. The types are feat, fix, docs, test, refactor, perf, build, ci and chore.
 
+Each branch belongs to an issue of the repository, and is named after its type and its number: `fix/123-expired-keys`. The pull request says `Closes #123`.
+
 ## Common changes
 
 **Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A test fails when the two contracts disagree.
