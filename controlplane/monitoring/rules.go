@@ -34,6 +34,8 @@ const (
 
 	// Time to ask for another certificate, and to deploy it.
 	expiresSoon = 14 * 24 * time.Hour
+	// Or the last third of a certificate that lives for less than six weeks.
+	lastPart = 3
 )
 
 // Observation is what the control plane knows at one moment. Its names all come from the
@@ -48,9 +50,8 @@ type Observation struct {
 	CostBudgets      []CostBudget
 	Certificates     []Certificate
 	FileCertificates []FileCertificate
-	// ControlPlaneCertificate is when the one that every gateway checks expires. Zero when
-	// it is not known.
-	ControlPlaneCertificate time.Time
+	// ControlPlaneCertificate is the one that every gateway checks. Nil when it is not known.
+	ControlPlaneCertificate *Lifetime
 	Administrators          []string // added lately
 	WrongPasswords          int
 	// RefusedGateways are the names of those that could not connect.
@@ -65,9 +66,12 @@ type Gateway struct {
 	// Ephemeral gateways are replaced by others with another name.
 	Ephemeral                                              bool
 	Online, Saturated, ConfigurationRefused, UpgradeNeeded bool
-	// CertificateExpiresAt is about the one that links it to the control plane. Nil for a pod.
-	CertificateExpiresAt *time.Time
+	// Certificate is the one that links it to the control plane. Nil for a pod.
+	Certificate *Lifetime
 }
+
+// Lifetime is the one of a certificate. Start is zero when it is not known.
+type Lifetime struct{ Start, End time.Time }
 
 // Service is how a service answered over the last two minutes.
 type Service struct {
@@ -318,12 +322,12 @@ func certificates(o Observation) []store.FoundProblem {
 
 // expiry returns the kind of problem of a certificate, empty when there is none, and what
 // its message says.
-func expiry(now, notAfter time.Time) (kind, says string) {
-	date := notAfter.UTC().Format(time.DateOnly)
-	switch left := notAfter.Sub(now); {
+func expiry(now time.Time, life Lifetime) (kind, says string) {
+	date := life.End.UTC().Format(time.DateOnly)
+	switch left := life.End.Sub(now); {
 	case left <= 0:
 		return CertificateExpired, "expired on " + date
-	case left < expiresSoon:
+	case left < min(expiresSoon, life.End.Sub(life.Start)/lastPart):
 		return CertificateExpiring, "expires on " + date
 	default:
 		return "", ""
@@ -332,16 +336,16 @@ func expiry(now, notAfter time.Time) (kind, says string) {
 
 // earliest keeps the certificate that expires first for each key: the gateways of a cluster
 // have the same ones, and one of them may have missed the replacement.
-func earliest(known map[store.ProblemKey]time.Time, key store.ProblemKey, notAfter time.Time) {
-	if first, ok := known[key]; !ok || notAfter.Before(first) {
-		known[key] = notAfter
+func earliest(known map[store.ProblemKey]Lifetime, key store.ProblemKey, life Lifetime) {
+	if first, ok := known[key]; !ok || life.End.Before(first.End) {
+		known[key] = life
 	}
 }
 
-func expiries(o Observation, known map[store.ProblemKey]time.Time, message func(key store.ProblemKey, says string) string) []store.FoundProblem {
+func expiries(o Observation, known map[store.ProblemKey]Lifetime, message func(key store.ProblemKey, says string) string) []store.FoundProblem {
 	var problems []store.FoundProblem
-	for key, notAfter := range known {
-		if kind, says := expiry(o.Now, notAfter); kind != "" {
+	for key, life := range known {
+		if kind, says := expiry(o.Now, life); kind != "" {
 			key.Kind = kind
 			problems = append(problems, found(key, message(key, says)))
 		}
@@ -350,9 +354,9 @@ func expiries(o Observation, known map[store.ProblemKey]time.Time, message func(
 }
 
 func fileCertificates(o Observation) []store.FoundProblem {
-	known := map[store.ProblemKey]time.Time{}
+	known := map[store.ProblemKey]Lifetime{}
 	for _, c := range o.FileCertificates {
-		earliest(known, store.ProblemKey{Cluster: c.Cluster, Object: c.Host}, c.NotAfter)
+		earliest(known, store.ProblemKey{Cluster: c.Cluster, Object: c.Host}, Lifetime{End: c.NotAfter})
 	}
 	return expiries(o, known, func(key store.ProblemKey, says string) string {
 		return fmt.Sprintf("The certificate of %s, in the files of a gateway, %s.", key.Object, says)
@@ -362,16 +366,16 @@ func fileCertificates(o Observation) []store.FoundProblem {
 // gatewayCertificates looks at the ones that link the gateways to the control plane. A
 // gateway that is offline only counts when its certificate explains it.
 func gatewayCertificates(o Observation) []store.FoundProblem {
-	known := map[store.ProblemKey]time.Time{}
+	known := map[store.ProblemKey]Lifetime{}
 	for _, g := range o.Gateways {
-		if g.CertificateExpiresAt == nil || g.Silence >= forgottenAfter || !g.Online && g.CertificateExpiresAt.After(o.Now) {
+		if g.Certificate == nil || g.Silence >= forgottenAfter || !g.Online && g.Certificate.End.After(o.Now) {
 			continue
 		}
 		key := store.ProblemKey{Cluster: g.Cluster, Object: g.Name}
 		if g.Ephemeral {
 			key.Object = "" // they share the certificate of their cluster
 		}
-		earliest(known, key, *g.CertificateExpiresAt)
+		earliest(known, key, *g.Certificate)
 	}
 	return expiries(o, known, func(key store.ProblemKey, says string) string {
 		who := "the gateway " + key.Object
@@ -383,10 +387,10 @@ func gatewayCertificates(o Observation) []store.FoundProblem {
 }
 
 func controlPlaneCertificate(o Observation) []store.FoundProblem {
-	if o.ControlPlaneCertificate.IsZero() {
+	if o.ControlPlaneCertificate == nil {
 		return nil
 	}
-	kind, says := expiry(o.Now, o.ControlPlaneCertificate)
+	kind, says := expiry(o.Now, *o.ControlPlaneCertificate)
 	if kind == "" {
 		return nil
 	}

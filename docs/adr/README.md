@@ -60,4 +60,5 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0054](0054-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |
 | [0055](0055-conditions-of-waf-rules.md) | Write the rules of the plugin waf as conditions, not in a language |
 | [0056](0056-formats-of-receivers.md) | Send to Splunk and Datadog with formats, not with a plugin for each |
-| [0057](0057-events-for-a-siem.md) | Send the security events to a SIEM from the gateways and from the control plane |
+| [0058](0058-self-service-sign-up.md) | Let people create their own account and workspace |
+| [0063](0063-events-for-a-siem.md) | Send the security events to a SIEM from the gateways and from the control plane |

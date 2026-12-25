@@ -153,7 +153,7 @@ func TestAllowedAddresses(t *testing.T) {
 func certificates(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}); err != nil {
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -399,16 +399,19 @@ func TestOIDCFromEnv(t *testing.T) {
 	}
 	c, err := with(nil)
 	want := app.OIDCConfig{
-		Issuer: "https://id.example.com", ClientID: "soaig", ClientSecret: "x", Name: "SSO", GroupsClaim: "groups", PublicURL: "https://soaig.example.com",
+		Issuer: "https://id.example.com", ClientID: "soaig", ClientSecret: "x", Name: "SSO", GroupsClaim: "groups",
 	}
-	if err != nil || c.OIDC == nil || *c.OIDC != want {
+	if err != nil || c.OIDC == nil || *c.OIDC != want || c.PublicURL != "https://soaig.example.com" {
 		t.Errorf("%+v, %v", c.OIDC, err)
 	}
 	if _, err := with(map[string]string{"SOAIG_PUBLIC_URL": "http://localhost:8001"}); err != nil {
 		t.Error(err)
 	}
-	if c, err := with(map[string]string{"SOAIG_OIDC_ISSUER": ""}); err != nil || c.OIDC != nil {
-		t.Errorf("%+v, %v", c.OIDC, err)
+	if c, err := with(map[string]string{"SOAIG_OIDC_ISSUER": ""}); err != nil || c.OIDC != nil || c.PublicURL == "" {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if _, err := with(map[string]string{"SOAIG_OIDC_ISSUER": "", "SOAIG_PUBLIC_URL": "http://soaig.example.com"}); err == nil {
+		t.Error("links in clear are accepted")
 	}
 	for name, value := range map[string]string{
 		"SOAIG_OIDC_CLIENT_ID": "", "SOAIG_OIDC_CLIENT_SECRET": "", "SOAIG_PUBLIC_URL": "", "SOAIG_OIDC_ISSUER": "http://id.example.com",

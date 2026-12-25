@@ -44,6 +44,8 @@ var (
 	ErrEmailTaken = errors.New("another user has this address")
 	// ErrNoManager is returned when the manager of a workspace is not a user.
 	ErrNoManager = errors.New("the manager is not a user")
+	// ErrTooManySignUps is returned when too many links wait for their owner.
+	ErrTooManySignUps = errors.New("too many people are signing up")
 	// ErrNoEncryptionKey is returned when a private key cannot be encrypted, or read.
 	ErrNoEncryptionKey = errors.New("the control plane has no encryption key")
 )

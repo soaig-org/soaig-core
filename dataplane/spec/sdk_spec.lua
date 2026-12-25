@@ -386,6 +386,15 @@ describe("soaig SDK", function()
     assert.is_nil(request.var.soaig_consumer_id)
   end)
 
+  it("keeps what the client presented", function()
+    helpers.context({ consumers = { { id = "c1", name = "app", workspace = "default" } } })
+    assert.is_nil(soaig.credentials.proof())
+    soaig.credentials.accept({ name = "jwt", proof = "a.b.c" })
+    assert.equal("a.b.c", soaig.credentials.proof())
+    soaig.consumer.authenticate("c1", { name = "jwt", proof = "d.e.f" })
+    assert.equal("d.e.f", soaig.credentials.proof())
+  end)
+
   it("describes a suspicious request to the portal", function()
     local request = helpers.context({ path = "/caf\233", consumer = { name = "app" }, var = { request_id = "42" } })
     local rules = { { id = 1, message = "SQL", fields = { "ARGS:a" } } }

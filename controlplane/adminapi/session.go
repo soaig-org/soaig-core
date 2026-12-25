@@ -74,11 +74,16 @@ func (s *server) openSession(w http.ResponseWriter, r *http.Request) error {
 	if name == "" {
 		return &apiError{http.StatusUnauthorized, "unauthorized", "The name or the password is wrong."}
 	}
+	return s.enter(w, r, methodPassword, name)
+}
+
+// enter opens the session of somebody who proved who they are.
+func (s *server) enter(w http.ResponseWriter, r *http.Request, method, user string) error {
 	token, hash, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), name, hash, expiresAt); err != nil {
+	if err := s.Store.OpenSession(r.Context(), user, hash, expiresAt); err != nil {
 		return err
 	}
-	s.noteSignIn(r, methodPassword, name)
+	s.noteSignIn(r, method, user)
 	replySession(w, token, expiresAt)
 	return nil
 }

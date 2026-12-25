@@ -56,6 +56,7 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	pass() // what came before is no news
 	provider := &fakeProvider{person: oidc.Person{Subject: "issuer 1", Name: "bob", Groups: []string{"/team/admin"}}}
 	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) {
+		withSignUp(o)
 		o.SignIns = signIns
 		o.SingleSignOn = &adminapi.SingleSignOn{Provider: provider, Name: "Company", Portal: "https://soaig.test/portal/"}
 	})}
@@ -68,11 +69,14 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	c.follow("/v1/session/oidc/callback?state=" + challenge())
 	c.do("PUT", "/v1/groups/%2Fteam%2Fadmin", `{"administrator":true,"roles":{}}`, http.StatusOK)
 	c.do("POST", "/v1/session", `{"code":"`+c.comeBack()+`","verifier":"`+verifier+`"}`, http.StatusCreated)
+	c.do("PUT", "/v1/sign-up", signUpOpen, http.StatusOK)
+	c.do("POST", "/v1/sign-up/requests", `{"email":"cyd@example.com"}`, http.StatusNoContent)
+	c.do("POST", "/v1/sign-up/accounts", `{"code":"`+link(t, s)+`","name":"cyd","password":"`+strings.Repeat("p", 12)+`"}`, http.StatusCreated)
 	pass()
 
 	want := slices.Concat(slices.Repeat([]string{"password ada wrong_password 192.0.2.1"}, 5), []string{
 		"password unknown too_many_attempts 192.0.2.1", "password unknown wrong_password 192.0.2.1", "oidc unknown no_role 192.0.2.1",
-		"password ada  192.0.2.1", "oidc bob  192.0.2.1",
+		"password ada  192.0.2.1", "oidc bob  192.0.2.1", "password cyd  192.0.2.1",
 	})
 	if !slices.Equal(received, want) {
 		t.Errorf("got  %q\nwant %q", received, want)
