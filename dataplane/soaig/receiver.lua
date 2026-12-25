@@ -10,12 +10,16 @@ _M.__index = _M
 
 local SOURCE = "soaig"
 
---- Splunk reads objects one after the other, each with its envelope.
+-- Without a route, only the plugins of this workspace run.
+local DEFAULT_WORKSPACE = "default"
+
+--- Splunk reads objects one after the other, each with its envelope. A field `host` of the
+-- entry is repeated there: with two different hosts, Splunk counts the entry twice.
 local function for_splunk(self, entries)
   local events = {}
   for i, entry in ipairs(entries) do
     events[i] = cjson.encode({
-      time = self.time_of(entry), source = SOURCE, sourcetype = self.sourcetype, event = entry,
+      time = self.time_of(entry), host = entry.host, source = SOURCE, sourcetype = self.sourcetype, event = entry,
     })
   end
   return table.concat(events, "\n")
@@ -87,7 +91,8 @@ end
 function _M:push(entry)
   if self.secret then
     -- Read here: the workspace is only known during a request. The file may have changed.
-    self.token = secrets.get(ngx.ctx.soaig.route.workspace, self.secret)
+    local route = ngx.ctx.soaig.route
+    self.token = secrets.get(route and route.workspace or DEFAULT_WORKSPACE, self.secret)
   end
   self.queue:push(entry)
 end
