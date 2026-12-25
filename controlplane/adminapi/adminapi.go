@@ -85,6 +85,8 @@ type Store interface {
 	Certificates(ctx context.Context, workspace string) ([]store.Certificate, error)
 	PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (store.Certificate, error)
 	DeleteCertificate(ctx context.Context, workspace, name string) error
+	AutomaticCertificates(ctx context.Context, workspace string) ([]store.AutomaticCertificate, error)
+	HostCertificates(context.Context) ([]store.HostCertificate, error)
 
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
@@ -121,6 +123,8 @@ type Options struct {
 	Addresses Addresses
 	// SingleSignOn is nil when people only sign in with a password.
 	SingleSignOn *SingleSignOn
+	// CertificateAuthority is the address of the one that signs the automatic certificates.
+	CertificateAuthority string
 	// Monitoring is true when something looks for problems.
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.

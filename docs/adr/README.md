@@ -56,4 +56,5 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0050](0050-cost-budgets.md) | Stop the calls over a budget with the totals of the control plane |
 | [0051](0051-programs-of-plugins.md) | Let a plugin bring the program that it runs |
 | [0052](0052-certificates-of-workspaces.md) | Keep the certificates of the workspaces encrypted in the control plane |
+| [0053](0053-automatic-certificates.md) | Let the control plane obtain the certificates of the workspaces |
 | [0054](0054-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |

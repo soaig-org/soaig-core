@@ -47,7 +47,7 @@ type fakeStore struct {
 	spent       json.Number
 	lostBudgets error
 	// certificates is what ServedCertificates returns, unless it is nil.
-	certificates []store.ServedCertificate
+	certificates *store.Served
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -58,7 +58,7 @@ func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	return f.snapshot, f.err
 }
 
-func (f *fakeStore) ServedCertificates(context.Context) ([]store.ServedCertificate, error) {
+func (f *fakeStore) ServedCertificates(context.Context) (*store.Served, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.certificates == nil {

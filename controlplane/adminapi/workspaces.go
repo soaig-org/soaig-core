@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -52,6 +53,9 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if err := s.validateSettings(r.Context(), body.Settings); err != nil {
 		return err
 	}
+	if err := s.checkAutomatic(body.Settings); err != nil {
+		return err
+	}
 	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Settings)
 	if err != nil {
 		return managerProblem(err)
@@ -67,6 +71,12 @@ type settingsDocument struct {
 	Hosts   json.RawMessage `json:"hosts"`
 	Plugins json.RawMessage `json:"plugins"`
 	Manager json.RawMessage `json:"manager"`
+	// AutomaticCertificates is nil when it is missing.
+	AutomaticCertificates *bool `json:"automatic_certificates"`
+}
+
+func (d *settingsDocument) isEmpty() bool {
+	return d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil
 }
 
 // change replaces the settings that the document names, and keeps the others.
@@ -79,6 +89,9 @@ func (d *settingsDocument) change(settings *store.Settings) error {
 	}
 	if d.Manager != nil && json.Unmarshal(d.Manager, &settings.Manager) != nil {
 		return invalidField("manager", "must be the name of a user, or null for nobody")
+	}
+	if d.AutomaticCertificates != nil {
+		settings.AutomaticCertificates = *d.AutomaticCertificates
 	}
 	return nil
 }
@@ -99,8 +112,8 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if body.Name != "" && body.Name != name {
 		return invalidField("name", "does not match the URL")
 	}
-	if body.Hosts == nil && body.Plugins == nil && body.Manager == nil {
-		return invalidField("hosts", "is required, unless plugins or manager is there: a list, or null for no limit")
+	if body.isEmpty() {
+		return invalidField("hosts", "is required, unless another setting is there: a list, or null for no limit")
 	}
 	var given store.Settings
 	if err := body.change(&given); err != nil {
@@ -108,6 +121,11 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := s.validateSettings(r.Context(), given); err != nil {
 		return err
+	}
+	if given.AutomaticCertificates {
+		if err := s.checkAutomaticOf(r.Context(), name, &body); err != nil {
+			return err
+		}
 	}
 	workspace, err := s.Store.UpdateWorkspace(r.Context(), name, func(settings *store.Settings) {
 		_ = body.change(settings) // it was read once already
@@ -128,6 +146,30 @@ func (s *server) validateSettings(ctx context.Context, settings store.Settings) 
 		return err
 	}
 	return catalog.ValidatePlugins(settings.Plugins)
+}
+
+// checkAutomaticOf checks the settings of a workspace as they will be.
+func (s *server) checkAutomaticOf(ctx context.Context, name string, body *settingsDocument) error {
+	workspace, err := s.Store.Workspace(ctx, name)
+	if err != nil {
+		return err
+	}
+	_ = body.change(&workspace.Settings) // it was read once already
+	return s.checkAutomatic(workspace.Settings)
+}
+
+// checkAutomatic refuses automatic certificates that the control plane could never obtain.
+func (s *server) checkAutomatic(settings store.Settings) error {
+	if !settings.AutomaticCertificates {
+		return nil
+	}
+	if !s.Store.KeepsCertificates() {
+		return store.ErrNoEncryptionKey
+	}
+	if !slices.ContainsFunc(settings.Hosts, func(host string) bool { return !strings.HasPrefix(host, "*") }) {
+		return invalidField("automatic_certificates", "needs a workspace with a host that is not a wildcard")
+	}
+	return nil
 }
 
 func (s *server) getWorkspace(w http.ResponseWriter, r *http.Request) error {

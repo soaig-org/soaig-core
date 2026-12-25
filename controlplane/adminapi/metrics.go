@@ -1,12 +1,15 @@
 package adminapi
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
 // getMetrics answers in the text format of Prometheus. Like the list of the
@@ -29,16 +32,39 @@ func (s *server) getMetrics(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	expiries, err := s.visibleHostCertificates(r.Context())
+	if err != nil {
+		return err
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = fmt.Fprint(w, "# HELP soaig_gateways_to_upgrade Online gateways that run an older Soaig than the control plane.\n"+
 		"# TYPE soaig_gateways_to_upgrade gauge\n")
 	for _, cluster := range slices.Sorted(maps.Keys(toUpgrade)) {
 		_, _ = fmt.Fprintf(w, "soaig_gateways_to_upgrade{cluster=%q} %d\n", cluster, toUpgrade[cluster])
 	}
+	writeExpiries(w, expiries)
 	if s.Monitoring {
 		writeProblems(w, problems)
 	}
 	return nil
+}
+
+// visibleHostCertificates leaves out the hosts that still wait for their first certificate.
+func (s *server) visibleHostCertificates(ctx context.Context) ([]store.HostCertificate, error) {
+	found, err := s.Store.HostCertificates(ctx)
+	c := callerIn(ctx)
+	return slices.DeleteFunc(found, func(h store.HostCertificate) bool { return h.NotAfter.IsZero() || c.In(h.Workspace) == "" }), err
+}
+
+func writeExpiries(w io.Writer, expiries []store.HostCertificate) {
+	if len(expiries) == 0 {
+		return
+	}
+	_, _ = fmt.Fprint(w, "# HELP soaig_certificate_expiry_timestamp_seconds When the certificate of a host of a workspace expires.\n"+
+		"# TYPE soaig_certificate_expiry_timestamp_seconds gauge\n")
+	for _, h := range expiries {
+		_, _ = fmt.Fprintf(w, "soaig_certificate_expiry_timestamp_seconds{workspace=%q,host=%q} %d\n", h.Workspace, h.Host, h.NotAfter.Unix())
+	}
 }
 
 // writeProblems counts the open problems. One that ends takes its line away, and its

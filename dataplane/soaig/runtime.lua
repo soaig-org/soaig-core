@@ -254,6 +254,11 @@ function _M.access()
   end
 
   ctx.path = uri.normalize(ngx.var.request_uri)
+  local proof = certificates.proof(host, ctx.path)
+  if proof then
+    -- Before the plugins: an authority has no key, and calls from unknown addresses.
+    return soaig.response.exit(200, proof, { ["Content-Type"] = "text/plain" })
+  end
   run(snapshot.global_plan, "rewrite", ctx, true)
   if ctx.exited then
     return

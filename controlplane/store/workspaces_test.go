@@ -87,7 +87,7 @@ func TestWorkspaceHosts(t *testing.T) {
 	if err != nil || len(log) != 2 {
 		t.Fatalf("%+v, %v", log, err)
 	}
-	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"hosts": ["shop.example.com"], "manager": null, "plugins": null}` || string(log[0].After) != `{"hosts": null, "manager": null, "plugins": null}` {
+	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"hosts": ["shop.example.com"], "manager": null, "plugins": null, "automatic_certificates": false}` || string(log[0].After) != `{"hosts": null, "manager": null, "plugins": null, "automatic_certificates": false}` {
 		t.Errorf("%s: %s, %s", log[0].Action, log[0].Before, log[0].After)
 	}
 }

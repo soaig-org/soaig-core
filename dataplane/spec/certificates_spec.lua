@@ -173,6 +173,21 @@ describe("certificates", function()
     assert.is_nil(chosen("shop.test"))
   end)
 
+  it("proves to an authority that it serves a host", function()
+    local path, proof = root .. "/certificates.json", "/.well-known/acme-challenge/to_k-en"
+    assert.is_nil(certificates.proof("shop.test", proof))
+    os.execute("mkdir -p " .. root)
+    local handle = assert(io.open(path, "w"))
+    handle:write(cjson.encode({ certificates = {}, challenges = { ["shop.test"] = "print" } }))
+    handle:close()
+    certificates.receive(path)
+    assert.equal("to_k-en.print", certificates.proof("shop.test", proof))
+    assert.is_nil(certificates.proof("other.test", proof))
+    for _, other in ipairs({ "/", "/.well-known/acme-challenge/", proof .. "/x", "/x" .. proof }) do
+      assert.is_nil(certificates.proof("shop.test", other))
+    end
+  end)
+
   it("refuses files that nginx cannot use", function()
     local cert, key = certificate({ "api.test" })
     local truncated = cert .. "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"

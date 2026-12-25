@@ -30,7 +30,7 @@ func NewObserver(options Options) func(context.Context) (monitoring.Observation,
 		o.WrongPasswords, o.RefusedGateways = s.Signals.Recent()
 		ctx = context.WithValue(ctx, callerKey{}, everything)
 		for _, observe := range []func(context.Context, *monitoring.Observation) error{
-			s.observeGateways, s.observeServices, s.observeAttacks, s.observeBudgets, s.observeCostBudgets, s.observeAdministrators,
+			s.observeGateways, s.observeServices, s.observeAttacks, s.observeBudgets, s.observeCostBudgets, s.observeCertificates, s.observeAdministrators,
 		} {
 			if err := observe(ctx, &o); err != nil {
 				return o, err
@@ -127,6 +127,14 @@ func (s *server) observeCostBudgets(ctx context.Context, o *monitoring.Observati
 			Workspace: b.Workspace, Name: b.Name, Currency: b.Currency, Spent: spent, Budget: limit, AlertAt: b.AlertAt,
 			Blocks: b.OverBudget == config.BlockOverBudget,
 		})
+	}
+	return err
+}
+
+func (s *server) observeCertificates(ctx context.Context, o *monitoring.Observation) error {
+	hosts, err := s.Store.HostCertificates(ctx)
+	for _, h := range hosts {
+		o.Certificates = append(o.Certificates, monitoring.Certificate(h))
 	}
 	return err
 }

@@ -37,8 +37,10 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | github.com/jackc/pgservicefile | MIT |
 | github.com/jackc/pgx/v5 | MIT |
 | github.com/jackc/puddle/v2 | MIT |
+| github.com/mholt/acmez/v3 | Apache-2.0 |
 | github.com/santhosh-tekuri/jsonschema/v6 | Apache-2.0 |
 | go.yaml.in/yaml/v3 | MIT |
+| golang.org/x/crypto/cryptobyte | BSD-3-Clause |
 | golang.org/x/mod/semver | BSD-3-Clause |
 | golang.org/x/net | BSD-3-Clause |
 | golang.org/x/oauth2 | BSD-3-Clause |

@@ -27,11 +27,13 @@ type Settings struct {
 	Plugins []string `json:"plugins"`
 	// Manager is the name of the user to contact, who gets no right from it. Nil when there is none.
 	Manager *string `json:"manager"`
+	// AutomaticCertificates asks an authority for the certificates of the exact hosts.
+	AutomaticCertificates bool `json:"automatic_certificates"`
 }
 
 // selectWorkspaces reads the given rows of workspaces, with the profile of their managers.
 func selectWorkspaces(source string) string {
-	return `SELECT w.name, w.hosts, w.plugins, w.manager, w.created_at,
+	return `SELECT w.name, w.hosts, w.plugins, w.manager, w.automatic_certificates, w.created_at,
 		COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), COALESCE(u.email, '')
 		FROM ` + source + ` w LEFT JOIN users u ON u.name = w.manager`
 }
@@ -39,7 +41,7 @@ func selectWorkspaces(source string) string {
 func scanWorkspace(row pgx.CollectableRow) (Workspace, error) {
 	var w Workspace
 	var profile Profile
-	err := row.Scan(&w.Name, &w.Hosts, &w.Plugins, &w.Manager, &w.CreatedAt,
+	err := row.Scan(&w.Name, &w.Hosts, &w.Plugins, &w.Manager, &w.AutomaticCertificates, &w.CreatedAt,
 		&profile.FirstName, &profile.LastName, &profile.Email)
 	if w.Manager != nil {
 		w.ManagerProfile = &profile
@@ -82,8 +84,8 @@ func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
 func (s *Store) CreateWorkspace(ctx context.Context, name string, settings Settings) (Workspace, error) {
 	created, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
 		workspace, err := queryWorkspace(ctx, tx,
-			"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager) VALUES ($1, $2, $3, $4) RETURNING *) "+
-				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager)
+			"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates) VALUES ($1, $2, $3, $4, $5) RETURNING *) "+
+				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates)
 		return workspace, AuditEntry{Action: config.ActionCreate}, err
 	})
 	if sqlState(err) == uniqueViolation {
@@ -103,8 +105,8 @@ func (s *Store) UpdateWorkspace(ctx context.Context, name string, change func(*S
 		settings := before.Settings
 		change(&settings)
 		after, err := queryWorkspace(ctx, tx,
-			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4 WHERE name = $1 RETURNING *) "+
-				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager)
+			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5 WHERE name = $1 RETURNING *) "+
+				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates)
 		return after, AuditEntry{Action: config.ActionUpdate, Before: describeWorkspace(before)}, err
 	})
 }
@@ -164,7 +166,7 @@ func limitsOf(ctx context.Context, tx pgx.Tx) (config.HostLimits, config.PluginL
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {
-	document, _ := json.Marshal(w.Settings) // strings only
+	document, _ := json.Marshal(w.Settings) // strings and booleans only
 	return document
 }
 

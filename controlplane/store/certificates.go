@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,13 +29,33 @@ type Certificate struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// ServedCertificate is what the gateways receive.
+// Served is what the gateways receive about HTTPS.
+type Served struct {
+	// Certificates start with the one that lasts the longest.
+	Certificates []ServedCertificate
+	Challenges   []ServedChallenge
+}
+
+// ServedCertificate is a certificate for some hosts of a workspace.
 type ServedCertificate struct {
 	Workspace string
 	Hosts     []string
 	Chain     string
 	Key       []byte
 	NotAfter  time.Time
+}
+
+// ServedChallenge lets a gateway prove to an authority that it serves a host.
+type ServedChallenge struct{ Workspace, Host, Thumbprint string }
+
+// HostCertificate tells until when a host has a certificate.
+type HostCertificate struct {
+	Workspace, Host string
+	// NotAfter is zero when an automatic certificate is not there yet.
+	NotAfter  time.Time
+	Automatic bool
+	// Failing is true when the last attempt to obtain an automatic one failed.
+	Failing bool
 }
 
 // savedCertificate is a row, with the hosts of its workspace.
@@ -57,6 +78,15 @@ func listCertificates(ctx context.Context, q querier, condition string, args ...
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[savedCertificate])
 }
 
+// sealedTables hold private keys. owner is what ties a key to its row, see keyring.Seal.
+// lost is what happens to a row whose key cannot be read any more: the control plane
+// replaces what it obtained itself, and keeps the rest to tell which one is missing.
+var sealedTables = []struct{ name, owner, lost string }{
+	{"certificates", "'certificate/' || workspace || '/' || name", ""},
+	{"automatic_certificates", "'automatic/' || host", "UPDATE automatic_certificates SET chain = NULL, private_key = NULL, next_at = now()"},
+	{"acme_accounts", "'acme/' || directory", "DELETE FROM acme_accounts"},
+}
+
 // UseKeys gives the keys that encrypt the private keys of the certificates, and encrypts
 // again with the first one what another had encrypted. Without it, or with nil, the store
 // accepts no certificate.
@@ -67,26 +97,46 @@ func (s *Store) UseKeys(ctx context.Context, keys *keyring.Keyring) error {
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Another instance may replace a certificate now.
-		if _, err := tx.Exec(ctx, "LOCK TABLE certificates IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
-		saved, err := listCertificates(ctx, tx, "")
-		if err != nil {
-			return err
-		}
-		for _, c := range saved {
-			secret, err := keys.Open(c.PrivateKey, c.owner())
-			if err != nil || keys.IsCurrent(c.PrivateKey) {
-				continue // Certificates and ServedCertificates tell which one cannot be read
-			}
-			_, err = tx.Exec(ctx, "UPDATE certificates SET private_key = $3 WHERE workspace = $1 AND name = $2",
-				c.Workspace, c.Name, keys.Seal(secret, c.owner()))
-			if err != nil {
+		for _, table := range sealedTables {
+			if err := s.sealAgain(ctx, tx, table.name, table.owner, table.lost); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+func (s *Store) sealAgain(ctx context.Context, tx pgx.Tx, table, owner, lost string) error {
+	rows, err := tx.Query(ctx, "SELECT "+owner+", private_key FROM "+table+" WHERE private_key IS NOT NULL")
+	if err != nil {
+		return err
+	}
+	type secret struct {
+		Owner  string
+		Sealed []byte
+	}
+	secrets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[secret])
+	if err != nil {
+		return err
+	}
+	for _, found := range secrets {
+		opened, err := s.keys.Open(found.Sealed, found.Owner)
+		switch {
+		case err != nil && lost != "":
+			_, err = tx.Exec(ctx, lost+" WHERE "+owner+" = $1", found.Owner)
+		case err != nil || s.keys.IsCurrent(found.Sealed):
+			continue // Certificates and ServedCertificates tell which one cannot be read
+		default:
+			_, err = tx.Exec(ctx, "UPDATE "+table+" SET private_key = $2 WHERE "+owner+" = $1", found.Owner, s.keys.Seal(opened, found.Owner))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // open returns the private key of a certificate.
@@ -115,10 +165,18 @@ func (s *Store) Certificates(ctx context.Context, workspace string) ([]Certifica
 	return list, nil
 }
 
-func (s *Store) describe(c savedCertificate) (Certificate, error) {
+func parseSaved(c savedCertificate) (*certificates.Certificate, error) {
 	parsed, err := certificates.Parse(c.Chain)
 	if err != nil {
-		return Certificate{}, fmt.Errorf("the certificate %s of the workspace %s: %w", c.Name, c.Workspace, err)
+		return nil, fmt.Errorf("the certificate %s of the workspace %s: %w", c.Name, c.Workspace, err)
+	}
+	return parsed, nil
+}
+
+func (s *Store) describe(c savedCertificate) (Certificate, error) {
+	parsed, err := parseSaved(c)
+	if err != nil {
+		return Certificate{}, err
 	}
 	_, unreadable := s.open(c)
 	return Certificate{
@@ -127,33 +185,113 @@ func (s *Store) describe(c savedCertificate) (Certificate, error) {
 	}, nil
 }
 
-// ServedCertificates returns the certificates that the gateways need, the one that lasts
-// the longest first. It fails when a private key cannot be read: a list without it would
-// remove a certificate that the gateways still have.
-func (s *Store) ServedCertificates(ctx context.Context) ([]ServedCertificate, error) {
-	saved, err := listCertificates(ctx, s.pool, "")
-	if err != nil {
+// ServedCertificates returns what the gateways need. It fails when a private key cannot be
+// read: a list without it would remove a certificate that the gateways still have.
+func (s *Store) ServedCertificates(ctx context.Context) (*Served, error) {
+	served := &Served{}
+	if err := s.addGiven(ctx, served); err != nil {
 		return nil, err
 	}
-	served := make([]ServedCertificate, 0, len(saved))
+	if err := s.addAutomatic(ctx, served); err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(served.Certificates, func(a, b ServedCertificate) int { return b.NotAfter.Compare(a.NotAfter) })
+	return served, nil
+}
+
+func (s *Store) addGiven(ctx context.Context, served *Served) error {
+	saved, err := listCertificates(ctx, s.pool, "")
+	if err != nil {
+		return err
+	}
 	for _, c := range saved {
 		described, err := s.describe(c)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if len(described.Hosts) == 0 {
 			continue
 		}
 		key, err := s.open(c)
 		if err != nil {
-			return nil, fmt.Errorf("the private key of the certificate %s of the workspace %s: %w", c.Name, c.Workspace, err)
+			return fmt.Errorf("the private key of the certificate %s of the workspace %s: %w", c.Name, c.Workspace, err)
 		}
-		served = append(served, ServedCertificate{
+		served.Certificates = append(served.Certificates, ServedCertificate{
 			Workspace: c.Workspace, Hosts: described.Hosts, Chain: c.Chain, Key: key, NotAfter: described.NotAfter,
 		})
 	}
-	slices.SortStableFunc(served, func(a, b ServedCertificate) int { return b.NotAfter.Compare(a.NotAfter) })
-	return served, nil
+	return nil
+}
+
+// addAutomatic adds the certificates of an authority, and what proves to it that the
+// gateways serve these hosts.
+func (s *Store) addAutomatic(ctx context.Context, served *Served) error {
+	rows, err := listAutomatic(ctx, s.pool)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Thumbprint != nil {
+			served.Challenges = append(served.Challenges, ServedChallenge{row.Workspace, row.Host, *row.Thumbprint})
+		}
+		described, err := row.describe()
+		if err != nil {
+			return err
+		}
+		if described == nil {
+			continue
+		}
+		if s.keys == nil {
+			return ErrNoEncryptionKey
+		}
+		key, err := s.keys.Open(row.PrivateKey, ownerOfHost(row.Host))
+		if err != nil {
+			return fmt.Errorf("the private key of the automatic certificate of %s: %w", row.Host, err)
+		}
+		served.Certificates = append(served.Certificates, ServedCertificate{
+			Workspace: row.Workspace, Hosts: []string{row.Host}, Chain: *row.Chain, Key: key, NotAfter: described.NotAfter,
+		})
+	}
+	return nil
+}
+
+// HostCertificates tells, by workspace and by host, until when each host has a certificate.
+// It reads no private key.
+func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error) {
+	saved, err := listCertificates(ctx, s.pool, "")
+	if err != nil {
+		return nil, err
+	}
+	automatic, err := listAutomatic(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	var all []HostCertificate
+	for _, c := range saved {
+		parsed, err := parseSaved(c)
+		if err != nil {
+			return nil, err
+		}
+		for _, host := range parsed.Serves(c.WorkspaceHosts) {
+			all = append(all, HostCertificate{Workspace: c.Workspace, Host: host, NotAfter: parsed.Describe().NotAfter})
+		}
+	}
+	for _, row := range automatic {
+		described, err := row.describe()
+		if err != nil {
+			return nil, err
+		}
+		found := HostCertificate{Workspace: row.Workspace, Host: row.Host, Automatic: true, Failing: row.Problem != ""}
+		if described != nil {
+			found.NotAfter = described.NotAfter
+		}
+		all = append(all, found)
+	}
+	// The gateways choose the one that lasts the longest.
+	slices.SortStableFunc(all, func(a, b HostCertificate) int {
+		return cmp.Or(cmp.Compare(a.Workspace, b.Workspace), cmp.Compare(a.Host, b.Host), b.NotAfter.Compare(a.NotAfter))
+	})
+	return slices.CompactFunc(all, func(a, b HostCertificate) bool { return a.Workspace == b.Workspace && a.Host == b.Host }), nil
 }
 
 // PutCertificate creates or replaces a certificate, and wakes up every control plane.

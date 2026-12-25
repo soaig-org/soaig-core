@@ -39,6 +39,9 @@ const (
 	BudgetNearlyUsed      = "budget_nearly_used"
 	CostBudgetNearlySpent = "cost_budget_nearly_spent"
 	CostBudgetSpent       = "cost_budget_spent"
+	CertificateExpiring   = "certificate_expiring"
+	CertificateExpired    = "certificate_expired"
+	CertificateNotIssued  = "certificate_not_issued"
 )
 
 // confirmAfter is a bit less than a period: a problem opens when the next pass still
@@ -62,6 +65,9 @@ var kinds = map[string]kind{
 	AttackWave:           {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
 	AttacksNotRefused:    {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
 	ManyBans:             {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
+	CertificateExpiring:  {family: familyStability, severity: warning, confirmAfter: confirmAfter},
+	CertificateExpired:   {family: familyStability, severity: critical, confirmAfter: confirmAfter},
+	CertificateNotIssued: {family: familyStability, severity: warning, confirmAfter: confirmAfter},
 	WrongPasswords:       {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
 	GatewayRefused:       {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
 	AdministratorAdded:   {family: familySecurity, severity: info, confirmAfter: 0, platform: true},
