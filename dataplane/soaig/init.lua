@@ -6,6 +6,7 @@ local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local consumption = require "soaig.consumption"
 local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
@@ -334,7 +335,7 @@ local function printable(path)
 end
 
 --- What a model consumed, under the names of the logs.
-local function consumption(call)
+local function describe_call(call)
   if not call or not call.operation then
     return nil
   end
@@ -395,7 +396,7 @@ function soaig.request.summary()
     upstream_duration = upstream_duration,
     -- Services that failed before the one above answered.
     failures = ctx.failures,
-    llm = consumption(ctx.llm),
+    llm = describe_call(ctx.llm),
   }
   for name, value in pairs(ctx.annotations or {}) do
     summary[name] = value
@@ -751,6 +752,19 @@ end
 --- What the request asks a model, or nil when no plugin called soaig.llm.start.
 function soaig.llm.call()
   return context().llm
+end
+
+--- Tokens that the current call may consume, as input, cached_input, cache_write and
+-- output, without counting any of them twice. `most_output` bounds the output, which the
+-- request may bound too.
+function soaig.llm.estimate(most_output)
+  return consumption.estimate(context().llm, most_output)
+end
+
+--- Tokens that the current call consumed, in the log phase, with the same fields, or nil
+-- when it consumed none. The estimate stands for what the provider did not tell.
+function soaig.llm.consumed(estimate)
+  return consumption.final(context().llm, soaig.response.status(), estimate)
 end
 
 local ERROR_TYPES = {
