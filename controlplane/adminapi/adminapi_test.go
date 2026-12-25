@@ -91,7 +91,7 @@ func (c client) do(method, path, body string, status int) map[string]any {
 	if response.Code != status {
 		c.t.Fatalf("%s %s: got %d, want %d: %s", method, path, response.Code, status, response.Body)
 	}
-	checkContract(c.t, method, path, response)
+	checkContract(c.t, method, request.URL.RequestURI(), response)
 	document := map[string]any{}
 	if response.Body.Len() > 0 {
 		if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {

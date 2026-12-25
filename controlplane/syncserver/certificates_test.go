@@ -1,0 +1,65 @@
+package syncserver_test
+
+import (
+	"crypto/ed25519"
+	"testing"
+
+	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/pki"
+)
+
+func (f *fakeStore) certify(certificates ...store.ServedCertificate) {
+	f.mu.Lock()
+	f.certificates = certificates
+	f.mu.Unlock()
+}
+
+// certificates returns the next list, once its signature is checked.
+func certificates(t *testing.T, s stream) string {
+	t.Helper()
+	for {
+		message, err := s.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list := message.GetCertificates(); list != nil {
+			if !pki.VerifyCertificates(signer.Public().(ed25519.PublicKey), list.GetBody(), list.GetSignature()) {
+				t.Error("the signature is not valid")
+			}
+			return string(list.GetBody())
+		}
+	}
+}
+
+func TestCertificates(t *testing.T) {
+	f := startWith(t, &fakeStore{
+		saved: make(chan store.DataPlane, 100), clusters: map[string]config.SnapshotCluster{"payments": {Workspaces: []string{"payments"}}},
+	}, nil, true)
+	whole, part := f.connectAs(t, "", "node-1"), f.join(t, "", "payments", "payments", "a1")
+	// Nothing is said of the certificates as long as they cannot be read.
+	receive(t, whole)
+	receive(t, part)
+
+	payments := store.ServedCertificate{Workspace: "payments", Hosts: []string{"pay.test"}, Chain: "c1", Key: []byte("k1")}
+	orders := store.ServedCertificate{Workspace: "orders", Hosts: []string{"orders.test"}, Chain: "c2", Key: []byte("k2")}
+	f.store.certify(payments, orders)
+	const first, second = `{"hosts":["pay.test"],"chain":"c1","key":"k1"}`, `{"hosts":["orders.test"],"chain":"c2","key":"k2"}`
+	if got := certificates(t, whole); got != `{"certificates":[`+first+`,`+second+`]}` {
+		t.Errorf("got %s", got)
+	}
+	if got := certificates(t, part); got != `{"certificates":[`+first+`]}` {
+		t.Errorf("the cluster gets %s", got)
+	}
+
+	// A failure removes nothing, and a new version does not send them again.
+	f.store.certify()
+	f.store.publish(2)
+	if message, err := whole.Recv(); err != nil || message.GetSnapshot().GetVersion() != 2 {
+		t.Errorf("got %v, %v", message, err)
+	}
+	f.store.certify(orders)
+	if got := certificates(t, part); got != `{"certificates":[]}` {
+		t.Errorf("the cluster gets %s", got)
+	}
+}

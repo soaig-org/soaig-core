@@ -81,6 +81,11 @@ type Store interface {
 
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
 
+	KeepsCertificates() bool
+	Certificates(ctx context.Context, workspace string) ([]store.Certificate, error)
+	PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (store.Certificate, error)
+	DeleteCertificate(ctx context.Context, workspace, name string) error
+
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
 	LastProblemEvent(context.Context) (int64, error)
@@ -208,6 +213,10 @@ func (s *server) workspaceRoutes() []route {
 		{"GET /v1/workspaces/{workspace}", viewer, s.getWorkspace},
 		{"PUT /v1/workspaces/{workspace}", administrator, s.putWorkspace},
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
+
+		{"GET /v1/workspaces/{workspace}/certificates", viewer, s.listCertificates},
+		{"PUT /v1/workspaces/{workspace}/certificates/{name}", administrator, s.putCertificate},
+		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", administrator, s.deleteCertificate},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},

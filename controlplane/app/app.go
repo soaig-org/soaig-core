@@ -28,6 +28,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
 	"github.com/soaig-org/soaig-core/internal"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/keyring"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
@@ -120,6 +121,10 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the revoked certificates: %w", err)
 	}
+	keys, err := keyring.Load(filepath.Join(c.TLSDir, pki.EncryptionFile))
+	if err != nil {
+		return nil, fmt.Errorf("loading the encryption keys: %w", err)
+	}
 	pods, err := podVerifier(c)
 	if err != nil {
 		return nil, err
@@ -131,6 +136,10 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	db, err := store.Open(ctx, c.DatabaseURL, catalog, signer)
 	if err != nil {
 		return nil, err
+	}
+	if err := db.UseKeys(ctx, keys); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("encrypting the private keys again: %w", err)
 	}
 	return &dependencies{tls: tlsConfig, signer: signer, revoked: revoked, pods: pods, store: db}, nil
 }

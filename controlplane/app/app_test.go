@@ -336,26 +336,30 @@ func TestRunRefusesBadSettings(t *testing.T) {
 		}
 		return copied
 	}
-	damagedList := t.TempDir()
-	if err := os.CopyFS(damagedList, os.DirFS(dir)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(damagedList, pki.RevokedFile), []byte("damaged"), 0o600); err != nil {
-		t.Fatal(err)
+	damaged := func(file string) string {
+		copied := t.TempDir()
+		if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(copied, file), []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return copied
 	}
 	broken := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(broken, "x", "plugin.yaml"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*app.Config){
-		"signing key":  func(c *app.Config) { c.TLSDir = without(pki.SigningFile) },
-		"certificate":  func(c *app.Config) { c.TLSDir = without(pki.CertFile) },
-		"revoked list": func(c *app.Config) { c.TLSDir = damagedList },
-		"database":     func(c *app.Config) { c.DatabaseURL = "postgres://a:b@127.0.0.1:1/c" },
-		"admin listen": func(c *app.Config) { c.AdminListen = "nowhere:x" },
-		"sync listen":  func(c *app.Config) { c.SyncListen = "nowhere:x" },
-		"pod account":  func(c *app.Config) { c.ServiceAccounts = []string{"a:b"}; c.AccountDir = broken },
-		"plugins":      func(c *app.Config) { c.PluginsDir = broken },
+		"signing key":    func(c *app.Config) { c.TLSDir = without(pki.SigningFile) },
+		"certificate":    func(c *app.Config) { c.TLSDir = without(pki.CertFile) },
+		"revoked list":   func(c *app.Config) { c.TLSDir = damaged(pki.RevokedFile) },
+		"encryption key": func(c *app.Config) { c.TLSDir = damaged(pki.EncryptionFile) },
+		"database":       func(c *app.Config) { c.DatabaseURL = "postgres://a:b@127.0.0.1:1/c" },
+		"admin listen":   func(c *app.Config) { c.AdminListen = "nowhere:x" },
+		"sync listen":    func(c *app.Config) { c.SyncListen = "nowhere:x" },
+		"pod account":    func(c *app.Config) { c.ServiceAccounts = []string{"a:b"}; c.AccountDir = broken },
+		"plugins":        func(c *app.Config) { c.PluginsDir = broken },
 	} {
 		config := valid
 		change(&config)

@@ -3,6 +3,7 @@
 package syncserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -36,6 +37,7 @@ type stream = grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessag
 // Store is what the server needs from the database.
 type Store interface {
 	LatestSnapshot(context.Context) (store.Snapshot, error)
+	ServedCertificates(context.Context) ([]store.ServedCertificate, error)
 	Listen(ctx context.Context, notify func()) error
 	SaveDataPlane(context.Context, store.DataPlane) error
 	RegisterCluster(ctx context.Context, name string) error
@@ -154,16 +156,33 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// certificates reads the certificates of the workspaces, or returns the previous ones.
+func (s *Server) certificates(ctx context.Context, previous *publication) []store.ServedCertificate {
+	found, err := s.Store.ServedCertificates(ctx)
+	if err == nil {
+		return found
+	}
+	if ctx.Err() == nil {
+		s.Logger.Error("cannot read the certificates of the workspaces, the gateways keep the previous ones", "error", err)
+	}
+	if previous == nil {
+		return nil
+	}
+	return previous.certificates
+}
+
 // refresh replaces the latest snapshot and wakes up the connections.
 func (s *Server) refresh(ctx context.Context) error {
 	snapshot, err := s.Store.LatestSnapshot(ctx)
 	if err != nil {
 		return err
 	}
-	if latest, _ := s.current(); latest != nil && latest.version() == snapshot.Version {
+	previous, _ := s.current()
+	certificates := s.certificates(ctx, previous)
+	if previous != nil && previous.version() == snapshot.Version && sameCertificates(previous.certificates, certificates) {
 		return nil
 	}
-	latest, err := newPublication(snapshot, s.Signer)
+	latest, err := newPublication(snapshot, certificates, s.Signer)
 	if err != nil {
 		return err
 	}
@@ -172,7 +191,7 @@ func (s *Server) refresh(ctx context.Context) error {
 	s.latest = latest
 	close(s.changed)
 	s.changed = make(chan struct{})
-	s.Logger.Info("snapshot published", "version", snapshot.Version, "bytes", len(snapshot.Body))
+	s.Logger.Info("snapshot published", "version", snapshot.Version, "bytes", len(snapshot.Body), "certificates", len(certificates))
 	return nil
 }
 
@@ -239,22 +258,22 @@ func (s *Server) register(ctx context.Context, cluster string) error {
 	return nil
 }
 
-// send pushes each new snapshot until the data plane leaves. known is the version
-// that the data plane already has.
+// send pushes each new snapshot, and the certificates, until the data plane leaves. known
+// is the version that the data plane already has. It always receives the certificates once:
+// nothing tells which ones it has.
 func (s *Server) send(stream stream, identity identity, known uint64, received <-chan error) error {
 	check := time.NewTicker(s.checkPeriod)
 	defer check.Stop()
+	sent := delivery{version: known}
 	for {
 		latest, changed := s.current()
-		if latest != nil && identity.moved(latest) {
-			return status.Error(codes.Aborted, "the cluster of this gateway changed")
-		}
-		if latest != nil && latest.version() != known {
-			message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: latest.of(identity.cluster)}}
-			if err := stream.Send(message); err != nil {
+		if latest != nil {
+			if identity.moved(latest) {
+				return status.Error(codes.Aborted, "the cluster of this gateway changed")
+			}
+			if err := sent.update(stream, latest, identity.cluster); err != nil {
 				return err
 			}
-			known = latest.version()
 		}
 		select {
 		case err := <-received:
@@ -266,6 +285,30 @@ func (s *Server) send(stream stream, identity identity, known uint64, received <
 			}
 		}
 	}
+}
+
+// delivery is what a data plane has: the version of its snapshot, and its certificates
+// once they are sent.
+type delivery struct {
+	version      uint64
+	certificates *syncpb.Certificates
+}
+
+// update sends the parts of a publication that the data plane does not have.
+func (d *delivery) update(stream stream, latest *publication, cluster string) error {
+	if latest.version() != d.version {
+		message := &syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: latest.of(cluster)}}
+		if err := stream.Send(message); err != nil {
+			return err
+		}
+		d.version = latest.version()
+	}
+	wanted := latest.certificatesOf(cluster)
+	if wanted == nil || d.certificates != nil && bytes.Equal(wanted.GetBody(), d.certificates.GetBody()) {
+		return nil
+	}
+	d.certificates = wanted
+	return stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Certificates{Certificates: wanted}})
 }
 
 // receive records acknowledgements and reports until the stream ends.
@@ -295,7 +338,7 @@ func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logge
 func acknowledge(node *store.DataPlane, ack *syncpb.Ack, logger *slog.Logger) {
 	node.LastError = ack.GetError()
 	if ack.GetError() != "" {
-		logger.Error("snapshot refused", "version", ack.GetVersion(), "error", ack.GetError())
+		logger.Error("configuration refused", "version", ack.GetVersion(), "error", ack.GetError())
 		return
 	}
 	node.SnapshotVersion = ack.GetVersion()

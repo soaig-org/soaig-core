@@ -1,0 +1,111 @@
+package adminapi
+
+import (
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/soaig-org/soaig-core/internal/certificates"
+	"github.com/soaig-org/soaig-core/internal/config"
+)
+
+func (s *server) listCertificates(w http.ResponseWriter, r *http.Request) error {
+	workspace := r.PathValue("workspace")
+	if err := s.requireWorkspace(r.Context(), workspace); err != nil {
+		return err
+	}
+	list, err := s.Store.Certificates(r.Context(), workspace)
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, map[string]any{"available": s.Store.KeepsCertificates(), "items": list})
+	return nil
+}
+
+func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
+	if !s.isConfidential(r) {
+		return &apiError{http.StatusForbidden, "clear_text", "A private key must not travel in clear. Use HTTPS, or localhost."}
+	}
+	workspace, err := s.Store.Workspace(r.Context(), r.PathValue("workspace"))
+	if err != nil {
+		return err
+	}
+	name := r.PathValue("name")
+	if !config.ValidName(name) {
+		return invalidField("name", "is not a valid name")
+	}
+	var body struct {
+		Certificate string `json:"certificate"`
+		PrivateKey  string `json:"private_key"`
+	}
+	if err := decode(r, &body); err != nil {
+		return err
+	}
+	certificate, err := readCertificate(body.Certificate, workspace.Hosts, s.Now())
+	if err != nil {
+		return err
+	}
+	key, err := certificate.ParseKey(body.PrivateKey)
+	if err != nil {
+		return invalidField("private_key", err.Error())
+	}
+	saved, err := s.Store.PutCertificate(r.Context(), workspace.Name, name, certificate.Chain, key)
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, saved)
+	return nil
+}
+
+// readCertificate refuses a certificate that the gateways would never use.
+func readCertificate(content string, hosts []string, now time.Time) (*certificates.Certificate, error) {
+	certificate, err := certificates.Parse(content)
+	if err == nil {
+		err = certificate.Check(now)
+	}
+	if err != nil {
+		return nil, invalidField("certificate", err.Error())
+	}
+	if len(hosts) == 0 {
+		return nil, invalidField("certificate", "needs a workspace with hosts: give it some first")
+	}
+	if len(certificate.Serves(hosts)) == 0 {
+		return nil, invalidField("certificate", "names no host of the workspace")
+	}
+	return certificate, nil
+}
+
+func (s *server) deleteCertificate(w http.ResponseWriter, r *http.Request) error {
+	workspace := r.PathValue("workspace")
+	if err := s.requireWorkspace(r.Context(), workspace); err != nil {
+		return err
+	}
+	if err := s.Store.DeleteCertificate(r.Context(), workspace, r.PathValue("name")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// isConfidential tells whether a request came without crossing a network in clear, as far
+// as the control plane can know: through the HTTPS of a trusted proxy, or on one machine.
+// Behind the published port of a container, only the name that the client used tells it.
+// This prevents a mistake, not an attack: a client can always send what it wants.
+func (s *server) isConfidential(r *http.Request) bool {
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	address := peer.Addr().Unmap()
+	if contains(s.Addresses.TrustedProxies, address) && r.Header.Get("X-Forwarded-Proto") != "" {
+		return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	}
+	return address.IsLoopback() || isLocal(r.Host)
+}
+
+func isLocal(host string) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	address, _ := netip.ParseAddr(strings.Trim(host, "[]"))
+	return host == "localhost" || address.IsLoopback()
+}

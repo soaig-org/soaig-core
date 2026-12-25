@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/keyring"
 )
 
 // Arbitrary keys of the advisory locks that serialize migrations, writes and problems.
@@ -42,6 +43,8 @@ var (
 	ErrEmailTaken = errors.New("another user has this address")
 	// ErrNoManager is returned when the manager of a workspace is not a user.
 	ErrNoManager = errors.New("the manager is not a user")
+	// ErrNoEncryptionKey is returned when a private key cannot be encrypted, or read.
+	ErrNoEncryptionKey = errors.New("the control plane has no encryption key")
 )
 
 // Store gives access to the database.
@@ -49,6 +52,8 @@ type Store struct {
 	pool    *pgxpool.Pool
 	bundled *config.Catalog
 	signer  ed25519.PrivateKey
+	// keys is nil when the private keys of certificates cannot be kept, see UseKeys.
+	keys *keyring.Keyring
 	// extended is what readCatalog returned the last time.
 	extended atomic.Pointer[extendedCatalog]
 }

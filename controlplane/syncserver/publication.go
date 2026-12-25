@@ -13,27 +13,31 @@ import (
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
-// publication is a published snapshot, and the part of it that each cluster
-// receives.
+// publication is a published snapshot with the certificates of its workspaces, and the
+// part of them that each cluster receives.
 type publication struct {
 	whole   *syncpb.Snapshot
 	content config.Snapshot
 	signer  ed25519.PrivateKey
+	// certificates is nil when they cannot be read.
+	certificates []store.ServedCertificate
 
-	mu    sync.Mutex
-	parts map[string]*syncpb.Snapshot
+	mu               sync.Mutex
+	parts            map[string]*syncpb.Snapshot
+	certificateParts map[string]*syncpb.Certificates
 }
 
 // newPublication checks the signature first: signing a part must not turn what
 // someone wrote in the database into a valid snapshot.
-func newPublication(s store.Snapshot, signer ed25519.PrivateKey) (*publication, error) {
+func newPublication(s store.Snapshot, certificates []store.ServedCertificate, signer ed25519.PrivateKey) (*publication, error) {
 	verifying, _ := signer.Public().(ed25519.PublicKey)
 	if !ed25519.Verify(verifying, s.Body, s.Signature) {
 		return nil, errors.New("the published snapshot has a wrong signature")
 	}
 	p := &publication{
 		whole:  &syncpb.Snapshot{Version: s.Version, Body: s.Body, Signature: s.Signature},
-		signer: signer, parts: map[string]*syncpb.Snapshot{},
+		signer: signer, certificates: certificates,
+		parts: map[string]*syncpb.Snapshot{}, certificateParts: map[string]*syncpb.Certificates{},
 	}
 	if err := json.Unmarshal(s.Body, &p.content); err != nil {
 		return nil, fmt.Errorf("reading the published snapshot: %w", err)
