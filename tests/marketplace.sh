@@ -16,9 +16,9 @@ for version in 9.0.0 9.1.0; do
   cp -r plugins/mock "$market/$version"
   set_version "$market/$version" "$version"
 done
-# This one comes with its program.
+# This one comes with its program, in the same version as the one of the image.
 docker build --quiet --file docker/gateway.Dockerfile --target package-waf --output "$market/waf" .
-set_version "$market/waf" 9.0.0
+waf=$(sed -n 's/^version: //p' plugins/waf/plugin.yaml)
 # And this one with its database.
 docker build --quiet --file docker/gateway.Dockerfile --target package-geoip --output "$market/geoip" .
 set_version "$market/geoip" 9.0.0
@@ -36,7 +36,7 @@ cat > "$market/marketplace.json" <<EOF
 {"format": "soaig-marketplace/v1", "plugins": [{"name": "mock", "repository": "https://github.com/soaig-org/soaig-core",
   "versions": [{"version": "9.1.0", "soaig": ">=0.6.0", "packages": [$(pack 9.1.0)]},
     {"version": "9.0.0", "soaig": ">=0.6.0", "packages": [$(pack 9.0.0)]}]},
-  {"name": "waf", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
+  {"name": "waf", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "$waf", "soaig": ">=0.6.0",
     "packages": [$(pack waf linux/amd64), $(pack waf linux/arm64)]}]},
   {"name": "geoip", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
     "packages": [$(pack geoip)]}]}]}
@@ -131,10 +131,12 @@ wait_for_engine() {
 }
 printf 'format: soaig/v1\nplugins: [{ name: firewall, plugin: waf }]\n' | soaigctl apply - > /dev/null
 wait_for_engine '[^;]* /opt/soaig/waf-rules'
-install waf 9.0.0
-wait_for_engine '/tmp/soaig/waf-9.0.0.sock /var/lib/soaig/[^;]*/rules'
+install waf "$waf"
+wait_for_engine '[^;]* /var/lib/soaig/[^;]*/rules'
 echo "ok: a plugin runs the program of its package, and the previous one stops"
 admin_call DELETE /v1/installed-plugins/waf '' > /dev/null
+wait_for_engine '[^;]* /opt/soaig/waf-rules'
+echo "ok: the program of the image comes back when the package leaves"
 
 # After a restart, the gateway reads the database at once instead of within a minute.
 # loads_countries <folder>
