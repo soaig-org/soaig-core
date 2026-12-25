@@ -3,6 +3,7 @@
 -- number of `soaig.version`.
 local addresses = require "soaig.addresses"
 local bans = require "soaig.bans"
+local balancer = require "soaig.balancer"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
@@ -228,15 +229,21 @@ function soaig.request.set_path(path)
   ctx.path = client_path(ctx, path)
 end
 
+--- Service of the workspace that HTTP requests can go to, or nil.
+local function callable(name)
+  local ctx = context()
+  local service = ctx.snapshot.service_names[ctx.route.workspace][name]
+  return service and not service.disabled and not service.grpc and service or nil
+end
+
 --- Sends the request to another service of the workspace than the one of the route, in
 -- the access phase. Returns false when it does not exist, is turned off or speaks gRPC.
 function soaig.request.set_service(name)
-  local ctx = context()
-  local service = ctx.snapshot.service_names[ctx.route.workspace][name]
-  if not service or service.disabled or service.grpc then
+  local service = callable(name)
+  if not service then
     return false
   end
-  ctx.service = service
+  context().service = service
   return true
 end
 
@@ -511,9 +518,11 @@ end
 -- the access phase. `observer` holds two functions:
 --   head(status, headers)  called once
 --   chunk(text, last)      called for each part of the body
--- Neither is called when the gateway answers, or a service that replaces the one asked.
+-- Several plugins may each have their own. Neither is called when the gateway answers, or a service that replaces the one asked.
 function soaig.response.observe(observer)
-  context().observer = observer
+  local ctx = context()
+  ctx.observers = ctx.observers or {}
+  ctx.observers[#ctx.observers + 1] = observer
 end
 
 --- Ends the request with the standard error document.
@@ -545,6 +554,26 @@ end
 
 function soaig.service.get()
   return public(context().service)
+end
+
+--- Calls a service of the workspace, for the access phase. The request of the client stays
+-- as it is. `path` comes after the one of the service, and `options` are the ones of
+-- soaig.http.request. Mark the option that names the service with "x-soaig-entity" in the
+-- schema of the plugin: it then always exists. Returns { status, headers, body }, or nil
+-- and a message.
+function soaig.service.call(name, path, options)
+  local service = callable(name)
+  if not service then
+    return nil, "the service " .. name .. " does not exist, is turned off or speaks gRPC"
+  end
+  local target = balancer.next_target(service)
+  if not target then
+    return nil, "the service " .. name .. " has no target"
+  end
+  options.host, options.headers = service.host, options.headers or {}
+  options.headers.Host = service.host_header
+  local address = ("%s://%s:%d%s"):format(service.scheme, target.host, target.port, uri.join(service.path, path))
+  return http.request(address, options)
 end
 
 --- Consumer identified by an authentication plugin, or nil.

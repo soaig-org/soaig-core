@@ -31,7 +31,7 @@ describe("llm-cache", function()
   local function ask(options)
     options = options or {}
     local request = call(options)
-    local observer = request.ctx.soaig.observer
+    local observer = (request.ctx.soaig.observers or {})[1]
     local body = request.exited and request.body() or options.answer or '{"id":"new"}'
     if observer then
       observer.head(options.gives_status or 200, options.gives or { ["content-type"] = "application/json" })
