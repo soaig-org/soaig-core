@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/soaig-org/soaig-core/cli/app"
 	"github.com/soaig-org/soaig-core/internal"
+	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
 type result struct {
@@ -196,5 +198,23 @@ func TestBrokenOutput(t *testing.T) {
 		if status != 1 {
 			t.Errorf("%v: got %d", args, status)
 		}
+	}
+}
+
+func TestCertificateDays(t *testing.T) {
+	dir := t.TempDir()
+	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "node", "--cluster", "payments", "--days", "30").want(t, 0, "")
+	for _, name := range []string{"node", "payments"} {
+		certificate, err := pki.Certificate(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left := time.Until(certificate.NotAfter).Round(time.Hour); left != 30*24*time.Hour {
+			t.Errorf("%s lasts %s", name, left)
+		}
+	}
+	for _, days := range []string{"0", "-1", "3651", "1y", ""} {
+		run(t, nil, "", "certs", "--dir", dir, "--data-plane", "node", "--days", days).want(t, 2, "a number from 1 to 3650")
+		run(t, nil, "", "kubernetes-certs", "--name", "x", "--host", "x", "--days", days).want(t, 2, "a number from 1 to 3650")
 	}
 }

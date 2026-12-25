@@ -165,7 +165,7 @@ func TestTrustedKeys(t *testing.T) {
 		t.Fatalf("the official key cannot be read: %v", err)
 	}
 	dir := t.TempDir()
-	if err := pki.Generate(dir, []string{"localhost"}, []string{"node"}); err != nil {
+	if err := pki.Generate(dir, []string{"localhost"}, []string{"node"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	other := filepath.Join(dir, "node", pki.VerifyingFile)

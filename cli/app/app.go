@@ -19,10 +19,11 @@ Usage:
   soaigctl apply [--dry-run] FILE           bring a workspace to the state of a file
   soaigctl tools SERVICE FILE               turn an OpenAPI document into MCP tools
   soaigctl key                              generate an API key and its hash
-  soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]... [--cluster NAME]... [--revoke NAME]...
+  soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]... [--cluster NAME]... [--revoke NAME]... [--days N]
                                             issue the certificates of the sync channel,
-                                            or refuse the ones of a name
-  soaigctl kubernetes-certs --name NAME --host NAME...
+                                            or refuse the ones of a name. They last 365 days
+                                            without --days
+  soaigctl kubernetes-certs --name NAME --host NAME... [--days N]
                                             the same in a cluster, run by the Helm chart
   soaigctl plugin install [--key FILE] [--from SOURCE] [--dir DIR] NAME[@VERSION]
                                             install a plugin of a marketplace for a

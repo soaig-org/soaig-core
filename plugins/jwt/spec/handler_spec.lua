@@ -175,7 +175,7 @@ describe("jwt", function()
     local status, request = call(prepare({ consumer_required = false, hide_credentials = true }), unknown)
     assert.is_nil(status)
     assert.is_nil(request.ctx.soaig.consumer)
-    assert.is_true(soaig.credentials.accepted())
+    assert.equal(unknown, soaig.credentials.proof())
     assert.is_nil(request.request_headers.Authorization)
   end)
 

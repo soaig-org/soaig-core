@@ -128,7 +128,7 @@ Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
 
 ## Find the problems
 
-With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used, a certificate that expires within 14 days, or an automatic one that cannot be obtained. This covers the certificates of the workspaces, the ones that the gateways read from files, and the ones that link the gateways and the control plane. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
+With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used, a certificate that expires within 14 days, or an automatic one that cannot be obtained. This covers the certificates of the workspaces, the ones that the gateways read from files, and the ones that link the gateways and the control plane. For these last ones, the warning comes in the last third of their life when it is shorter than 14 days. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
 
 ```yaml
       - alert: SoaigProblem
@@ -213,6 +213,17 @@ curl -X PUT http://localhost:8001/v1/groups/platform-team \
   -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
   -d '{"administrator": false, "roles": {"default": "editor"}}'
 ```
+
+People can also create their own account, with a workspace that they edit. This is off until an administrator opens it to the email addresses of some domains. Each person proves who they are: with a link that they receive by email, or at your identity provider when you have one. The control plane needs `SOAIG_PUBLIC_URL`, and `SOAIG_SMTP_SERVER` with `SOAIG_SMTP_FROM`, or `SOAIG_OIDC_ISSUER`:
+
+```bash
+curl -X PUT http://localhost:8001/v1/sign-up \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"enabled": true, "email_domains": ["example.com"], "host_domain": "apis.example.com",
+       "plugins": ["key-auth", "rate-limiting"], "cluster": null}'
+```
+
+Someone who chooses the name `shop` gets the workspace `shop`, which only serves `shop.apis.example.com`. Point `*.apis.example.com` to the gateways. An `editor` can make the gateways call any address that they reach: only list domains whose people you trust with this network.
 
 Workspaces share the hosts and the paths of the gateways. Without a limit, the route of an `editor` can take the traffic of another workspace. An administrator reserves hosts for a workspace, in the portal or through the API:
 
@@ -413,7 +424,7 @@ Control plane:
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
 | `SOAIG_OIDC_ISSUER` | | Address of the OpenID Connect provider. Without it, people sign in with a password |
 | `SOAIG_OIDC_CLIENT_ID`, `SOAIG_OIDC_CLIENT_SECRET` | | What the provider gave you for Soaig. Required with an issuer |
-| `SOAIG_PUBLIC_URL` | | Address of the control plane in the browsers, in HTTPS. Required with an issuer |
+| `SOAIG_PUBLIC_URL` | | Address of the control plane in the browsers, in HTTPS. Required with an issuer, and to let people create their account. The emails link to it |
 | `SOAIG_OIDC_NAME` | `SSO` | Name of the provider on the button of the portal |
 | `SOAIG_OIDC_GROUPS_CLAIM` | `groups` | Field of the identity token that lists the groups |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins. Give it the same plugins as the gateways |
@@ -423,7 +434,7 @@ Control plane:
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
 | `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
-| `SOAIG_SMTP_SERVER` | | Server that sends the problems by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SMTP_SERVER` | | Server that sends the problems and the sign-up links by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
 | `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
@@ -431,7 +442,7 @@ Control plane:
 
 Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketplaces than the one of Soaig, separated by commas. Give them to every gateway before you install a plugin of another marketplace: a gateway that does not have the key refuses every new configuration. Whoever holds one of these keys can run code in your gateways.
 
-Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. They last 365 days, or the number given with `--days`, from 1 to 3650, and never longer than their authority, which lasts ten years. Nothing renews the ones of the gateways for you: run the same command again before the end, and copy the new `tls.crt` and `tls.key`. They are used at the next connection, without a restart. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
 
 ## Work on Soaig
 

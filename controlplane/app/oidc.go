@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net"
@@ -16,8 +15,6 @@ import (
 type OIDCConfig struct {
 	Issuer, ClientID, ClientSecret string
 	Name, GroupsClaim              string
-	// PublicURL is the address of the control plane in the browsers.
-	PublicURL string
 }
 
 // oidcFromEnv returns nil without SOAIG_OIDC_ISSUER.
@@ -28,7 +25,6 @@ func oidcFromEnv(getenv func(string) string, or func(name, fallback string) stri
 		ClientSecret: getenv("SOAIG_OIDC_CLIENT_SECRET"),
 		Name:         or("SOAIG_OIDC_NAME", "SSO"),
 		GroupsClaim:  or("SOAIG_OIDC_GROUPS_CLAIM", "groups"),
-		PublicURL:    strings.TrimSuffix(getenv("SOAIG_PUBLIC_URL"), "/"),
 	}
 	if c.Issuer == "" {
 		return nil, nil
@@ -36,7 +32,19 @@ func oidcFromEnv(getenv func(string) string, or func(name, fallback string) stri
 	if c.ClientID == "" || c.ClientSecret == "" {
 		return nil, errors.New("SOAIG_OIDC_CLIENT_ID and SOAIG_OIDC_CLIENT_SECRET are required with SOAIG_OIDC_ISSUER")
 	}
-	return &c, cmp.Or(checkAddress("SOAIG_OIDC_ISSUER", c.Issuer), checkAddress("SOAIG_PUBLIC_URL", c.PublicURL))
+	return &c, checkAddress("SOAIG_OIDC_ISSUER", c.Issuer)
+}
+
+// readPeople reads how people reach the portal and sign in.
+func (c *Config) readPeople(getenv func(string) string, or func(name, fallback string) string) (err error) {
+	if c.OIDC, err = oidcFromEnv(getenv, or); err != nil {
+		return err
+	}
+	c.PublicURL = strings.TrimSuffix(getenv("SOAIG_PUBLIC_URL"), "/")
+	if c.PublicURL == "" && c.OIDC == nil {
+		return nil
+	}
+	return checkAddress("SOAIG_PUBLIC_URL", c.PublicURL)
 }
 
 // checkAddress refuses an address that would carry secrets in clear. Plain HTTP
@@ -54,10 +62,10 @@ func checkAddress(name, value string) error {
 
 // portalAddress is where people open the portal, or empty when it is not known.
 func portalAddress(c Config) string {
-	if c.OIDC == nil || c.PortalDir == "" {
+	if c.PublicURL == "" || c.PortalDir == "" {
 		return ""
 	}
-	return c.OIDC.PublicURL + "/portal/"
+	return c.PublicURL + "/portal/"
 }
 
 func singleSignOn(c Config) *adminapi.SingleSignOn {
@@ -66,10 +74,10 @@ func singleSignOn(c Config) *adminapi.SingleSignOn {
 	}
 	return &adminapi.SingleSignOn{
 		Name:   c.OIDC.Name,
-		Portal: c.OIDC.PublicURL + "/portal/",
+		Portal: c.PublicURL + "/portal/",
 		Provider: oidc.New(oidc.Config{
 			Issuer: c.OIDC.Issuer, ClientID: c.OIDC.ClientID, ClientSecret: c.OIDC.ClientSecret, GroupsClaim: c.OIDC.GroupsClaim,
-			RedirectURL: c.OIDC.PublicURL + "/v1/session/oidc/callback", Secret: c.AdminToken,
+			RedirectURL: c.PublicURL + "/v1/session/oidc/callback", Secret: c.AdminToken,
 		}),
 	}
 }
