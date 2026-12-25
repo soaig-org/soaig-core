@@ -31,6 +31,9 @@ const (
 	manyBans           = 10
 	manyWrongPasswords = 10
 	nearlyUsed         = 0.9
+
+	// Time to ask for another certificate, and to deploy it.
+	expiresSoon = 14 * 24 * time.Hour
 )
 
 // Observation is what the control plane knows at one moment. Its names all come from the
@@ -43,6 +46,7 @@ type Observation struct {
 	Bans           map[string]int // by workspace
 	Budgets        []Budget
 	CostBudgets    []CostBudget
+	Certificates   []Certificate
 	Administrators []string // added lately
 	WrongPasswords int
 	// RefusedGateways are the names of those that could not connect.
@@ -90,11 +94,22 @@ type CostBudget struct {
 	Blocks bool
 }
 
+// Certificate is the one that the gateways use for a host.
+type Certificate struct {
+	Workspace, Host string
+	// NotAfter is zero while a first automatic certificate is awaited.
+	NotAfter time.Time
+	// Automatic certificates may live for a few days only. The control plane renews them in
+	// time, unless it is Failing.
+	Automatic bool
+	Failing   bool
+}
+
 // Detect applies every rule.
 func Detect(o Observation) []store.FoundProblem {
 	var problems []store.FoundProblem
 	for _, rule := range []func(Observation) []store.FoundProblem{
-		clusters, gateways, services, attacks, bans, budgets, costBudgets, platform,
+		clusters, gateways, services, attacks, bans, budgets, costBudgets, certificates, platform,
 	} {
 		problems = append(problems, rule(o)...)
 	}
@@ -265,6 +280,26 @@ func costBudgets(o Observation) []store.FoundProblem {
 		}
 		add(b.Spent >= b.Budget*b.AlertAt, CostBudgetNearlySpent, "The calls spent %.0f%% or more of the budget %s for this month.", b.AlertAt*100, b.Name)
 		add(b.Spent >= b.Budget, CostBudgetSpent, "The budget %s of %.2f %s is spent for this month. %s", b.Name, b.Budget, b.Currency, effect)
+	}
+	return problems
+}
+
+func certificates(o Observation) []store.FoundProblem {
+	var problems []store.FoundProblem
+	for _, c := range o.Certificates {
+		about := func(kind string) store.ProblemKey {
+			return store.ProblemKey{Kind: kind, Workspace: c.Workspace, Object: c.Host}
+		}
+		switch left := c.NotAfter.Sub(o.Now); {
+		case c.NotAfter.IsZero():
+		case left <= 0:
+			problems = append(problems, found(about(CertificateExpired), fmt.Sprintf("The certificate of %s has expired: its clients cannot connect in HTTPS.", c.Host)))
+		case left < expiresSoon && !c.Automatic:
+			problems = append(problems, found(about(CertificateExpiring), fmt.Sprintf("The certificate of %s expires on %s.", c.Host, c.NotAfter.UTC().Format(time.DateOnly))))
+		}
+		if c.Failing {
+			problems = append(problems, found(about(CertificateNotIssued), fmt.Sprintf("No new certificate could be obtained for %s. The settings of its workspace say why.", c.Host)))
+		}
 	}
 	return problems
 }

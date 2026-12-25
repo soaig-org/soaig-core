@@ -84,12 +84,19 @@ func TestMetrics(t *testing.T) {
 			{Name: "payments.3", Cluster: "payments", AgentVersion: "0.4.0", LastSeenAt: now},
 			{Name: "orders.1", Cluster: "orders", AgentVersion: "0.3.0", LastSeenAt: now},
 		},
+		certificates: []store.HostCertificate{
+			{Workspace: "shop", Host: "shop.test", NotAfter: now},
+			{Workspace: "shop", Host: "waiting.test", Automatic: true},
+		},
 	})
 	const want = `# HELP soaig_gateways_to_upgrade Online gateways that run an older Soaig than the control plane.
 # TYPE soaig_gateways_to_upgrade gauge
 soaig_gateways_to_upgrade{cluster=""} 0
 soaig_gateways_to_upgrade{cluster="orders"} 1
 soaig_gateways_to_upgrade{cluster="payments"} 2
+# HELP soaig_certificate_expiry_timestamp_seconds When the certificate of a host of a workspace expires.
+# TYPE soaig_certificate_expiry_timestamp_seconds gauge
+soaig_certificate_expiry_timestamp_seconds{workspace="shop",host="shop.test"} 1767225600
 `
 	response := c.scrape()
 	if got := response.Body.String(); got != want || response.Header().Get("Content-Type") != "text/plain; version=0.0.4; charset=utf-8" {
@@ -98,8 +105,9 @@ soaig_gateways_to_upgrade{cluster="payments"} 2
 	if response := c.as("wrong").scrape(); response.Code != http.StatusUnauthorized {
 		t.Errorf("without a token: got %d", response.Code)
 	}
-	broken := versioned(t, "0.4.0", fakeStore{nodesError: errors.New("broken")})
-	if response := broken.scrape(); response.Code != http.StatusInternalServerError {
-		t.Errorf("without a database: got %d", response.Code)
+	for _, broken := range []fakeStore{{nodesError: errors.New("broken")}, {certificatesError: errors.New("broken")}} {
+		if response := versioned(t, "0.4.0", broken).scrape(); response.Code != http.StatusInternalServerError {
+			t.Errorf("without a database: got %d", response.Code)
+		}
 	}
 }

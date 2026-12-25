@@ -126,6 +126,20 @@ func TestCostBudgets(t *testing.T) {
 	}
 }
 
+func TestCertificates(t *testing.T) {
+	expires := func(host string, in time.Duration, automatic bool) monitoring.Certificate {
+		return monitoring.Certificate{Workspace: "w", Host: host, NotAfter: now.Add(in), Automatic: automatic}
+	}
+	failing := expires("failing", 48*time.Hour, true)
+	failing.Failing = true
+	check(t, "certificates", monitoring.Observation{Certificates: []monitoring.Certificate{
+		expires("fine", 15*24*time.Hour, false), expires("soon", 13*24*time.Hour, false), expires("over", 0, false),
+		expires("short", 48*time.Hour, true), expires("late", -time.Hour, true), failing,
+		{Workspace: "w", Host: "awaited", Automatic: true}, {Workspace: "w", Host: "refused", Automatic: true, Failing: true},
+	}}, "certificate_expired:w::late", "certificate_expired:w::over", "certificate_expiring:w::soon",
+		"certificate_not_issued:w::failing", "certificate_not_issued:w::refused")
+}
+
 func TestControlPlane(t *testing.T) {
 	check(t, "a forgotten password", monitoring.Observation{WrongPasswords: 9})
 	check(t, "all", monitoring.Observation{WrongPasswords: 10, RefusedGateways: []string{"old"}, Administrators: []string{"user ada"}},
