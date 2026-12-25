@@ -1,0 +1,10 @@
+name: siem
+version: 0.1.0
+author: Soaig
+summary: Sends the attacks and the refused accesses to a SIEM, such as Splunk or Elastic, in the format OCSF.
+category: security
+priority: 15
+phases: [log]
+scopes: [global, service, route]
+protocols: [http, grpc]
+soaig: ">=0.8.0 <1.0.0"
