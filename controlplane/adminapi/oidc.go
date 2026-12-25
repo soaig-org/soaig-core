@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/oidc"
@@ -90,14 +91,34 @@ func (s *server) finishSignIn(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	code, hash := apikey.Generate()
-	err = s.Store.AcceptExternalUser(r.Context(), store.ExternalUser(person),
-		store.SignInCode{Hash: hash, Challenge: challenge, ExpiresAt: s.Now().Add(codeDuration)})
+	fragment, err := s.recognize(r.Context(), person, store.SignInCode{Hash: hash, Challenge: challenge, ExpiresAt: s.Now().Add(codeDuration)})
 	if err != nil {
 		s.refuseSignIn(w, r, err)
 		return nil
 	}
-	redirect(w, s.SingleSignOn.Portal+"#code="+code)
+	redirect(w, s.SingleSignOn.Portal+"#"+fragment+"="+code)
 	return nil
+}
+
+// recognize lets a person in. One who has no right yet may create a workspace, when the
+// sign-up is open to their address. It returns what the portal does with the code.
+func (s *server) recognize(ctx context.Context, person oidc.Person, code store.SignInCode) (fragment string, err error) {
+	user := store.ExternalUser{
+		Subject: person.Subject, Name: person.Name, FirstName: person.FirstName, LastName: person.LastName, Email: person.Email, Groups: person.Groups,
+	}
+	refusal := s.Store.AcceptExternalUser(ctx, user, code)
+	if !errors.Is(refusal, store.ErrNoRole) {
+		return "code", refusal
+	}
+	signUp, err := s.Store.SignUp(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !s.canSignUp() || person.EmailDenied || !signUp.Accepts(strings.ToLower(person.Email)) {
+		return "", refusal
+	}
+	code.ExpiresAt = s.Now().Add(store.SignUpValidity)
+	return "new-workspace", s.Store.RequestExternalSignUp(ctx, user, code)
 }
 
 // refuseSignIn brings the browser back to the portal with a reason that says
@@ -125,16 +146,23 @@ func redirect(w http.ResponseWriter, address string) {
 // redeemCode opens the session of the person who holds a code, and the verifier
 // whose hash is the challenge that began the sign in: a stolen code is useless.
 func (s *server) redeemCode(w http.ResponseWriter, r *http.Request, code, verifier string) error {
-	sum := sha256.Sum256([]byte(verifier))
-	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	token, hash, expiresAt := s.newSession()
-	err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challenge, hash, expiresAt)
+	err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challengeOf(verifier), hash, expiresAt)
 	if errors.Is(err, store.ErrNotFound) {
-		return &apiError{http.StatusUnauthorized, "unauthorized", "The code is wrong, was used, or has expired."}
+		return wrongCode()
 	}
 	if err != nil {
 		return err
 	}
 	replySession(w, token, expiresAt)
 	return nil
+}
+
+func wrongCode() error {
+	return &apiError{http.StatusUnauthorized, "unauthorized", "The code is wrong, was used, or has expired."}
+}
+
+func challengeOf(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }

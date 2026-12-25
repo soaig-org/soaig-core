@@ -131,29 +131,33 @@ func (s *Store) SignUpRequested(ctx context.Context, hash string) (bool, error) 
 // link or the address is not accepted any more, and ErrConflict when the name, or the host
 // that goes with it, is taken.
 func (s *Store) AcceptSignUp(ctx context.Context, hash, name string, profile Profile, passwordHash string) error {
-	ctx = WithAuthor(ctx, name)
-	_, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
-		created := AuditEntry{Action: config.ActionCreate}
-		signUp, err := getSignUp(ctx, tx)
-		if err != nil {
-			return Workspace{}, created, err
-		}
+	return s.signUp(ctx, func(tx pgx.Tx, signUp SignUp) (_ Workspace, err error) {
 		if profile.Email, err = useSignUp(ctx, tx, hash); err != nil {
-			return Workspace{}, created, err
+			return Workspace{}, err
 		}
 		if !signUp.Accepts(profile.Email) {
-			return Workspace{}, created, ErrNotFound
+			return Workspace{}, ErrNotFound
 		}
-		_, err = insertUser(ctx, tx, newUser{name, profile, Rights{Roles: map[string]Role{name: RoleEditor}}, passwordHash})
+		_, err = insertUser(WithAuthor(ctx, name), tx, newUser{name, profile, Rights{Roles: map[string]Role{name: RoleEditor}}, passwordHash})
 		if err != nil {
-			return Workspace{}, created, err
+			return Workspace{}, err
 		}
-		workspace, err := insertWorkspace(ctx, tx, name, Settings{Hosts: []string{signUp.Host(name)}, Plugins: signUp.Plugins, Manager: &name})
-		if err != nil || signUp.Cluster == nil {
-			return workspace, created, err
+		return insertOwnWorkspace(ctx, tx, signUp, name, name)
+	})
+}
+
+// signUp creates a user and their workspace together, with the settings of the moment.
+func (s *Store) signUp(ctx context.Context, create func(pgx.Tx, SignUp) (Workspace, error)) error {
+	_, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
+		signUp, err := getSignUp(ctx, tx)
+		if err != nil {
+			return Workspace{}, AuditEntry{}, err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO cluster_workspaces (cluster, workspace) VALUES ($1, $2)", *signUp.Cluster, name)
-		return workspace, created, err
+		workspace, err := create(tx, signUp)
+		if err != nil {
+			return Workspace{}, AuditEntry{}, err
+		}
+		return workspace, AuditEntry{Action: config.ActionCreate, Author: *workspace.Manager}, nil
 	})
 	// The configuration was valid before: a route of another workspace has the host. Its name is not told.
 	var invalid *config.ValidationError
@@ -161,6 +165,16 @@ func (s *Store) AcceptSignUp(ctx context.Context, hash, name string, profile Pro
 		return ErrConflict
 	}
 	return userConflict(err)
+}
+
+// insertOwnWorkspace creates the workspace of a new user, who becomes its manager.
+func insertOwnWorkspace(ctx context.Context, tx pgx.Tx, signUp SignUp, name, manager string) (Workspace, error) {
+	workspace, err := insertWorkspace(ctx, tx, name, Settings{Hosts: []string{signUp.Host(name)}, Plugins: signUp.Plugins, Manager: &manager})
+	if err != nil || signUp.Cluster == nil {
+		return workspace, err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO cluster_workspaces (cluster, workspace) VALUES ($1, $2)", *signUp.Cluster, name)
+	return workspace, err
 }
 
 // useSignUp forgets a link, and returns the address that received it.

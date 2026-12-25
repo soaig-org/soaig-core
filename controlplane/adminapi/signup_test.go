@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
+	"github.com/soaig-org/soaig-core/controlplane/oidc"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
@@ -144,6 +145,56 @@ func TestSignUpRefusesWhatIsWrong(t *testing.T) {
 	}
 }
 
+func TestSignUpWithTheIdentityProvider(t *testing.T) {
+	c, s, provider := newSingleSignOn(t)
+	const (
+		callback = "/v1/session/oidc/callback?state="
+		portal   = "https://soaig.test/portal/"
+		accounts = "/v1/sign-up/accounts"
+	)
+	c.handler = handlerWith(t, s, func(o *adminapi.Options) {
+		o.PortalAddress = portal
+		o.SingleSignOn = &adminapi.SingleSignOn{Provider: provider, Name: "Company", Portal: portal}
+	})
+	provider.person.Email = "Ada@Example.com"
+	refused := func(why string) {
+		t.Helper()
+		if got := c.follow(callback + challenge()); got != portal+"#error=no_role" {
+			t.Errorf("%s: sent to %s", why, got)
+		}
+	}
+	refused("closed")
+	c.do("PUT", "/v1/sign-up", signUpOpen, http.StatusOK) // no email is needed
+	if got := c.do("GET", "/v1/session/methods", "", http.StatusOK)["sign_up"].(map[string]any); got["emails"] != false {
+		t.Errorf("%v", got)
+	}
+	c.do("POST", "/v1/sign-up/requests", `{"email":"ann@example.com"}`, http.StatusNotFound)
+	provider.person.EmailDenied = true
+	refused("an address that nobody checked")
+	provider.person.EmailDenied, provider.person.Email = false, "ada@example.org"
+	refused("another domain")
+	provider.person.Email = "Ada@Example.com"
+
+	code, invited := strings.CutPrefix(c.follow(callback+challenge()), portal+"#new-workspace=")
+	if !invited {
+		t.Fatal("the person may not sign up")
+	}
+	account := func(name, verifier string) string {
+		return `{"code":"` + code + `","verifier":"` + verifier + `","name":"` + name + `"}`
+	}
+	c.do("POST", accounts, account("ada", "another"), http.StatusUnauthorized)
+	c.do("POST", accounts, account("Ada L", verifier), http.StatusUnprocessableEntity)
+	c.do("POST", accounts, account("default", verifier), http.StatusUnprocessableEntity)
+	session := c.do("POST", accounts, account("ada", verifier), http.StatusCreated)
+	c.do("POST", accounts, account("ada2", verifier), http.StatusUnauthorized)
+	ada := c.as(session["token"].(string))
+	if me := ada.do("GET", "/v1/me", "", http.StatusOK); me["name"] != "ada@example.com" || me["external"] != true || me["roles"].(map[string]any)["ada"] != "editor" {
+		t.Errorf("%v", me)
+	}
+	ada.do("POST", "/v1/workspaces/ada/services", `{"name":"orders","host":"orders.internal"}`, http.StatusCreated)
+	c.comeBack() // the next time, the door is open
+}
+
 // brokenSignUp fails from one step on.
 type brokenSignUp struct {
 	fakeStore
@@ -163,6 +214,9 @@ func (b brokenSignUp) SignUpRequested(context.Context, string) (bool, error) {
 func (b brokenSignUp) AcceptSignUp(context.Context, string, string, store.Profile, string) error {
 	return b.accepted
 }
+func (brokenSignUp) AcceptExternalUser(context.Context, store.ExternalUser, store.SignInCode) error {
+	return store.ErrNoRole
+}
 func (brokenSignUp) OpenSession(context.Context, string, string, time.Time) error { return errBroken }
 
 func TestSignUpWithoutDatabase(t *testing.T) {
@@ -177,6 +231,14 @@ func TestSignUpWithoutDatabase(t *testing.T) {
 	with(brokenSignUp{}).do("POST", "/v1/sign-up/requests", `{"email":"ann@example.com"}`, http.StatusTooManyRequests)
 	for _, s := range []brokenSignUp{{requested: errBroken}, {accepted: errBroken}, {}} {
 		with(s).do("POST", "/v1/sign-up/accounts", account, http.StatusInternalServerError)
+	}
+	external := brokenSignUp{fakeStore: fakeStore{}, settings: errBroken}
+	provider := &fakeProvider{person: oidc.Person{Subject: "1", Name: "ada"}}
+	response := client{t: t, handler: handlerWith(t, external, func(o *adminapi.Options) {
+		o.SingleSignOn = &adminapi.SingleSignOn{Provider: provider, Portal: portalAddress}
+	})}.follow("/v1/session/oidc/callback")
+	if response != portalAddress+"#error=provider_refused" {
+		t.Errorf("sent to %s", response)
 	}
 	// The link was used, or the sign-up was closed, at the same time.
 	with(brokenSignUp{accepted: store.ErrNotFound}).do("POST", "/v1/sign-up/accounts", account, http.StatusUnauthorized)

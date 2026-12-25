@@ -23,6 +23,8 @@ var validLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 type invitation struct {
 	EmailDomains []string `json:"email_domains"`
 	HostDomain   string   `json:"host_domain"`
+	// Emails is false when only the identity provider can tell who owns an address.
+	Emails bool `json:"emails"`
 }
 
 // invitation returns nil when nobody may sign up.
@@ -31,11 +33,13 @@ func (s *server) invitation(ctx context.Context) (*invitation, error) {
 	if err != nil || !signUp.Enabled || !s.canSignUp() {
 		return nil, err
 	}
-	return &invitation{signUp.EmailDomains, signUp.HostDomain}, nil
+	return &invitation{signUp.EmailDomains, signUp.HostDomain, s.Emails}, nil
 }
 
-// canSignUp tells whether an email with a link can leave.
-func (s *server) canSignUp() bool { return s.Emails && s.PortalAddress != "" }
+// canSignUp tells whether people can prove who they are: with a link in an email, or at the identity provider.
+func (s *server) canSignUp() bool {
+	return s.PortalAddress != "" && (s.Emails || s.SingleSignOn != nil)
+}
 
 func (s *server) getSignUp(w http.ResponseWriter, r *http.Request) error {
 	signUp, err := s.Store.SignUp(r.Context())
@@ -48,7 +52,7 @@ func (s *server) getSignUp(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) replySignUp(w http.ResponseWriter, signUp store.SignUp) {
 	reply(w, http.StatusOK, struct {
-		// Available is false when no email with a link can leave.
+		// Available is false when nobody can prove who they are.
 		Available bool `json:"available"`
 		store.SignUp
 	}{s.canSignUp(), signUp})
@@ -107,7 +111,7 @@ func (s *server) checkOpening(signUp *store.SignUp) error {
 	case !signUp.Enabled:
 		return nil
 	case !s.canSignUp():
-		return invalidField("enabled", "needs the portal, SOAIG_SMTP_SERVER and SOAIG_PUBLIC_URL on the control plane")
+		return invalidField("enabled", "needs the portal, SOAIG_PUBLIC_URL, and SOAIG_SMTP_SERVER or SOAIG_OIDC_ISSUER on the control plane")
 	case len(signUp.EmailDomains) == 0:
 		return invalidField("email_domains", "is required to open the sign-up")
 	case signUp.HostDomain == "":
@@ -138,6 +142,9 @@ func (s *server) requestSignUp(w http.ResponseWriter, r *http.Request) error {
 	signUp, err := s.openSignUp(r.Context())
 	if err != nil {
 		return err
+	}
+	if !s.Emails {
+		return notFound("No email can leave. Sign up with the identity provider.")
 	}
 	address := strings.ToLower(strings.TrimSpace(body.Email))
 	if !validEmail(address) {
@@ -175,16 +182,22 @@ func knownEmail(address, portal string) store.Email {
 	}
 }
 
-// acceptSignUp creates the account and the workspace of the person who holds a link, then
+// newAccount is what a person sends to create their account and their workspace.
+type newAccount struct {
+	Code string `json:"code"`
+	// Verifier proves that the code comes from the identity provider, which knows the
+	// person: only the name counts then.
+	Verifier  string `json:"verifier"`
+	Name      string `json:"name"`
+	Password  string `json:"password"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+// acceptSignUp creates the account and the workspace of the person who holds a code, then
 // opens their session.
 func (s *server) acceptSignUp(w http.ResponseWriter, r *http.Request) error {
-	var body struct {
-		Code      string `json:"code"`
-		Name      string `json:"name"`
-		Password  string `json:"password"`
-		FirstName string `json:"first_name"`
-		LastName  string `json:"last_name"`
-	}
+	var body newAccount
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := decode(r, &body); err != nil {
 		return err
@@ -192,29 +205,56 @@ func (s *server) acceptSignUp(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.openSignUp(r.Context()); err != nil {
 		return err
 	}
-	// Before the hash of the password, which is slow: a stranger must not ask for it.
-	hash := apikey.Hash(body.Code)
-	if requested, err := s.Store.SignUpRequested(r.Context(), hash); err != nil || !requested {
-		return wrongLink(err)
+	create := s.createLocalAccount
+	if body.Verifier != "" {
+		create = s.createExternalAccount
 	}
-	if !validLabel.MatchString(body.Name) || body.Name == adminTokenName {
-		return invalidField("name", "must have lowercase letters, digits and hyphens only, 63 at most")
-	}
-	if err := checkProfile(store.ProfileUpdate{FirstName: &body.FirstName, LastName: &body.LastName}); err != nil {
-		return err
-	}
-	if err := checkNewPassword("password", body.Password); err != nil {
-		return err
-	}
-	profile := store.Profile{FirstName: body.FirstName, LastName: body.LastName}
-	if err := s.Store.AcceptSignUp(r.Context(), hash, body.Name, profile, password.Hash(body.Password)); err != nil {
+	user, err := create(r.Context(), body)
+	if err != nil {
 		return signUpProblem(err)
 	}
 	token, session, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), body.Name, session, expiresAt); err != nil {
+	if err := s.Store.OpenSession(r.Context(), user, session, expiresAt); err != nil {
 		return err
 	}
 	replySession(w, token, expiresAt)
+	return nil
+}
+
+func (s *server) createExternalAccount(ctx context.Context, account newAccount) (user string, err error) {
+	if err := checkLabel(account.Name); err != nil {
+		return "", err
+	}
+	user, err = s.Store.AcceptExternalSignUp(ctx, apikey.Hash(account.Code), challengeOf(account.Verifier), account.Name)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", wrongCode()
+	}
+	return user, err
+}
+
+func (s *server) createLocalAccount(ctx context.Context, account newAccount) (user string, err error) {
+	// Before the hash of the password, which is slow: a stranger must not ask for it.
+	hash := apikey.Hash(account.Code)
+	if requested, err := s.Store.SignUpRequested(ctx, hash); err != nil || !requested {
+		return "", wrongLink(err)
+	}
+	if err := checkLabel(account.Name); err != nil {
+		return "", err
+	}
+	if err := checkProfile(store.ProfileUpdate{FirstName: &account.FirstName, LastName: &account.LastName}); err != nil {
+		return "", err
+	}
+	if err := checkNewPassword("password", account.Password); err != nil {
+		return "", err
+	}
+	profile := store.Profile{FirstName: account.FirstName, LastName: account.LastName}
+	return account.Name, s.Store.AcceptSignUp(ctx, hash, account.Name, profile, password.Hash(account.Password))
+}
+
+func checkLabel(name string) error {
+	if !validLabel.MatchString(name) || name == adminTokenName {
+		return invalidField("name", "must have lowercase letters, digits and hyphens only, 63 at most")
+	}
 	return nil
 }
 

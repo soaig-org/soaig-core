@@ -70,9 +70,12 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 
 // record adds an entry, in the transaction of the change itself.
 func record(ctx context.Context, tx pgx.Tx, e AuditEntry) error {
+	if e.Author == "" {
+		e.Author = authorOf(ctx)
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO audit_log (author, action, workspace, kind, name, before, after)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		authorOf(ctx), e.Action, e.Workspace, e.Kind, e.Name, e.Before, e.After)
+		e.Author, e.Action, e.Workspace, e.Kind, e.Name, e.Before, e.After)
 	return err
 }
 

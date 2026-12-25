@@ -100,6 +100,8 @@ type Store interface {
 	RequestSignUp(ctx context.Context, hash string, link, known store.Email) error
 	SignUpRequested(ctx context.Context, hash string) (bool, error)
 	AcceptSignUp(ctx context.Context, hash, name string, profile store.Profile, passwordHash string) error
+	RequestExternalSignUp(context.Context, store.ExternalUser, store.SignInCode) error
+	AcceptExternalSignUp(ctx context.Context, hash, challenge, workspace string) (user string, err error)
 
 	status.Store
 	StatusPage(ctx context.Context, workspace string) (store.StatusPage, error)

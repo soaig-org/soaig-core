@@ -2252,7 +2252,11 @@ paths:
                     required:
                     - email_domains
                     - host_domain
+                    - emails
                     properties:
+                      emails:
+                        type: boolean
+                        description: False when nobody receives a link by email. People then sign up with the identity provider.
                       email_domains:
                         $ref: '#/components/schemas/EmailDomains'
                       host_domain:
@@ -2280,8 +2284,9 @@ paths:
       - Users
       operationId: putSignUp
       summary: Choose who may create their own account and workspace
-      description: Closed by default. It opens for the addresses of some domains, when the control plane has `SOAIG_SMTP_SERVER`
-        and `SOAIG_PUBLIC_URL`. A missing field takes its default. The accounts and the workspaces that exist do not change.
+      description: Closed by default. It opens for the addresses of some domains, when the control plane has `SOAIG_PUBLIC_URL`,
+        and `SOAIG_SMTP_SERVER` or an identity provider. A missing field takes its default. The accounts and the workspaces
+        that exist do not change.
       requestBody:
         required: true
         content:
@@ -2348,9 +2353,9 @@ paths:
       tags:
       - Session
       operationId: signUp
-      summary: Create an account and its workspace, with the code of a link
-      description: The workspace has the name of the user, who is its editor and its manager. It only serves the host `<name>.<host_domain>`.
-        The code works once, for an hour. A name that is taken, or whose host is, answers 422 and keeps the code.
+      summary: Create an account and its workspace, with the code of a link or of the identity provider
+      description: The user is the editor and the manager of the workspace, which has their name after a link. It only serves
+        the host `<name>.<host_domain>`. The code works once, for an hour. A name that is taken, or whose host is, answers 422 and keeps the code.
       security: []
       requestBody:
         required: true
@@ -2362,16 +2367,20 @@ paths:
               required:
               - code
               - name
-              - password
               properties:
                 code:
                   type: string
-                  description: What follows `#sign-up=` in the link.
+                  description: What follows `#sign-up=` in the link, or `#new-workspace=` when the person comes back from the identity provider.
+                verifier:
+                  type: string
+                  description: Required after the identity provider, the text whose hash was the `challenge` of the sign in. The provider
+                    then gives the name of the user, the password and the other names are not used.
                 name:
                   type: string
                   pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
                 password:
                   type: string
+                  description: Required with the code of a link.
                   format: password
                   minLength: 12
                   maxLength: 128
@@ -2412,7 +2421,7 @@ paths:
       - Session
       operationId: beginSignIn
       summary: Sign in with the identity provider
-      description: 'To open in a browser. The person comes back to `/portal/#code=…`, or to `/portal/#error=…` with `provider_refused`, `no_role`, `name_taken` or `expired`. The code opens a session once, within a minute, with `POST /v1/session`.'
+      description: 'To open in a browser. The person comes back to `/portal/#code=…`, or to `/portal/#error=…` with `provider_refused`, `no_role`, `name_taken` or `expired`. The code opens a session once, within a minute, with `POST /v1/session`. A person without right who may sign up comes back to `/portal/#new-workspace=…`, for `POST /v1/sign-up/accounts`.'
       security: []
       parameters:
       - name: challenge
@@ -4212,7 +4221,8 @@ components:
       properties:
         available:
           type: boolean
-          description: False when the control plane lacks the portal, `SOAIG_SMTP_SERVER` or `SOAIG_PUBLIC_URL`. Nobody may sign up then.
+          description: False when the control plane lacks the portal, `SOAIG_PUBLIC_URL`, or both `SOAIG_SMTP_SERVER` and an identity provider.
+            Nobody may sign up then.
         enabled:
           type: boolean
           default: false

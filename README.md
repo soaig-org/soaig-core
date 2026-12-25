@@ -214,7 +214,7 @@ curl -X PUT http://localhost:8001/v1/groups/platform-team \
   -d '{"administrator": false, "roles": {"default": "editor"}}'
 ```
 
-People can also create their own account, with a workspace that they edit. This is off until an administrator opens it to the email addresses of some domains. The control plane needs `SOAIG_SMTP_SERVER`, `SOAIG_SMTP_FROM` and `SOAIG_PUBLIC_URL`, because each person receives a link by email:
+People can also create their own account, with a workspace that they edit. This is off until an administrator opens it to the email addresses of some domains. Each person proves who they are: with a link that they receive by email, or at your identity provider when you have one. The control plane needs `SOAIG_PUBLIC_URL`, and `SOAIG_SMTP_SERVER` with `SOAIG_SMTP_FROM`, or `SOAIG_OIDC_ISSUER`:
 
 ```bash
 curl -X PUT http://localhost:8001/v1/sign-up \

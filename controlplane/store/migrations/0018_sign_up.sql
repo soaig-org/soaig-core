@@ -19,3 +19,18 @@ CREATE TABLE sign_up_requests (
     hash         text NOT NULL UNIQUE,
     requested_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- People that the identity provider recognized, while they choose the name of their workspace.
+CREATE TABLE external_sign_ups (
+    subject    text PRIMARY KEY,
+    name       text NOT NULL,
+    first_name text NOT NULL,
+    last_name  text NOT NULL,
+    email      text NOT NULL,
+    hash       text NOT NULL UNIQUE,
+    challenge  text NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+
+-- The one that a person of the identity provider created. Their groups do not give it, so each sign in adds it.
+ALTER TABLE users ADD COLUMN own_workspace text REFERENCES workspaces (name) ON DELETE SET NULL;
