@@ -57,6 +57,9 @@ type dependencies struct {
 
 // Run serves until ctx ends. ready, if any, receives the listening addresses.
 func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, sync net.Addr)) error {
+	if err := createKeys(ctx, c, logger); err != nil {
+		return err
+	}
 	deps, err := load(ctx, c)
 	if err != nil {
 		return err
@@ -85,7 +88,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	if c.UpdateCheck {
 		go updates.Run(ctx)
 	}
-	watch(ctx, c, options, deps.store)
+	watch(ctx, c, options, deps)
 	go func() { cancel(admin.Serve(adminListener)) }()
 	go func() { cancel(rpc.Serve(syncListener)) }()
 	logger.Info("control plane started", "admin", adminListener.Addr().String(), "sync", syncListener.Addr().String())
@@ -148,6 +151,12 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 		db.Close()
 		return nil, fmt.Errorf("encrypting the private keys again: %w", err)
 	}
+	removed, err := db.RemovedCertificates(ctx)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("reading which gateways are removed: %w", err)
+	}
+	revoked.Refuse(removed)
 	return &dependencies{tls: tlsConfig, certificates: certificates, signer: signer, revoked: revoked, pods: pods, store: db}, nil
 }
 
@@ -175,8 +184,13 @@ func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error)
 	return admin, sync, nil
 }
 
-// watch looks for problems, tells them and obtains the certificates, until ctx ends.
-func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Store) {
+// watch looks for problems, tells them, obtains the certificates and lets the gateways of
+// this machine join, until ctx ends.
+func watch(ctx context.Context, c Config, options adminapi.Options, deps *dependencies) {
+	s := deps.store
+	if c.JoinTokenFile != "" {
+		go localTokens{Config: c, authority: deps.certificates, store: s, logger: options.Logger}.write(ctx)
+	}
 	if s.KeepsCertificates() {
 		go issuer.New(s, c.CertificateAuthority, internal.Version, options.Logger).Run(ctx)
 	}
@@ -196,6 +210,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
+		NewJoinToken:         deps.certificates.JoinToken,
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
 		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,

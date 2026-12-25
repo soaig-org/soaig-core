@@ -62,14 +62,26 @@ func toAPIError(err error) *apiError {
 		return &apiError{http.StatusConflict, "already_exists", "An object with this name already exists."}
 	case errors.Is(err, store.ErrNotEmpty):
 		return &apiError{http.StatusConflict, "not_empty", "The workspace has content, or a cluster serves it."}
-	case errors.Is(err, store.ErrInUse):
-		return &apiError{http.StatusConflict, "in_use", "Gateways of this cluster reported in the last hour. Stop them first."}
 	case errors.Is(err, store.ErrTooManySignUps):
 		return &apiError{http.StatusTooManyRequests, "too_many_sign_ups", "Too many people are signing up. Try again in an hour."}
 	case errors.Is(err, store.ErrNoEncryptionKey):
 		return &apiError{http.StatusConflict, "no_encryption_key", "The control plane has no encryption.key to protect a private key. Run soaigctl certs again, and restart it."}
 	case errors.Is(err, store.ErrExternal):
 		return &apiError{http.StatusConflict, "external", "The identity provider manages this user. Change the rights of their groups."}
+	default:
+		return toGatewayError(err)
+	}
+}
+
+// toGatewayError is about the gateways and their clusters.
+func toGatewayError(err error) *apiError {
+	switch {
+	case errors.Is(err, store.ErrInUse):
+		return &apiError{http.StatusConflict, "in_use", "Gateways of this cluster reported in the last hour. Stop them first."}
+	case errors.Is(err, store.ErrConnected):
+		return &apiError{http.StatusConflict, "connected", "A gateway with this name is connected. Stop it first."}
+	case errors.Is(err, store.ErrSharedCertificate):
+		return &apiError{http.StatusConflict, "shared_certificate", "Other gateways have the same certificate. Refuse it with soaigctl certs --revoke."}
 	default:
 		return nil
 	}

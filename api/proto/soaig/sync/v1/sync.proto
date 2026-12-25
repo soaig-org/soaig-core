@@ -19,6 +19,8 @@ service ConfigSync {
   rpc GetPackage(PackageRequest) returns (Package);
   // Next certificate of the gateway that shows a valid one.
   rpc RenewCertificate(CertificateRequest) returns (RenewedCertificate);
+  // First certificate of a gateway that shows a token. The only call without an identity.
+  rpc Join(JoinRequest) returns (Membership);
 }
 
 message AgentMessage {
@@ -133,4 +135,20 @@ message RenewedCertificate {
   // Certificate of the authority, in PEM. It has the same key as the one that the gateway
   // knows, and may last longer.
   bytes authority = 2;
+}
+
+message JoinRequest {
+  // As the administrator received it.
+  string token = 1;
+  // PKCS #10, in DER. Only its key counts: the token gives the name.
+  bytes request = 2;
+}
+
+message Membership {
+  // In PEM, like the others.
+  bytes certificate = 1;
+  // Certificate of the authority that the token designates.
+  bytes authority = 2;
+  // Ed25519 public key that checks the snapshots.
+  bytes verifying_key = 3;
 }

@@ -26,6 +26,8 @@ type Config struct {
 	AdminListen string
 	SyncListen  string
 	TLSDir      string
+	// JoinTokenFile receives a token for the gateways that share it. Empty by default.
+	JoinTokenFile string
 	// PluginsDir holds the plugins that are not official ones, if any.
 	PluginsDir string
 	// PortalDir holds the files of the admin portal. Without it, there is no portal.
@@ -72,6 +74,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
 
+		JoinTokenFile:        getenv("SOAIG_JOIN_TOKEN_FILE"),
 		CertificateAuthority: or("SOAIG_ACME_DIRECTORY", issuer.LetsEncrypt),
 
 		KubernetesAPI: kubernetes.Server(getenv),

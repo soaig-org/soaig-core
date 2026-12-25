@@ -49,6 +49,11 @@ type fakeStore struct {
 	lostBudgets error
 	// certificates is what ServedCertificates returns, unless it is nil.
 	certificates *store.Served
+	// tokens let gateways join, by hash, and removed are the gateways that are gone. Both
+	// fail with lostTokens.
+	tokens     map[string]store.JoinToken
+	removed    []string
+	lostTokens error
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -57,6 +62,28 @@ func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.snapshot, f.err
+}
+
+func (f *fakeStore) set(change func(*fakeStore)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+func (f *fakeStore) UseJoinToken(_ context.Context, hash, _ string) (store.JoinToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	token, known := f.tokens[hash]
+	if f.lostTokens == nil && !known {
+		return token, store.ErrNotFound
+	}
+	return token, f.lostTokens
+}
+
+func (f *fakeStore) RemovedCertificates(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.removed, f.lostTokens
 }
 
 func (f *fakeStore) ServedCertificates(context.Context) (*store.Served, error) {

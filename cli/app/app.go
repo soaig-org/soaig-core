@@ -18,6 +18,12 @@ Usage:
   soaigctl compile [--output FILE] FILE...  build the snapshot of a standalone gateway
   soaigctl apply [--dry-run] FILE           bring a workspace to the state of a file
   soaigctl tools SERVICE FILE               turn an OpenAPI document into MCP tools
+  soaigctl join-token [--cluster NAME] [--days N] NAME
+                                            let a gateway join the control plane with this
+                                            name, within an hour. With --cluster, let any
+                                            number of gateways join a cluster, for 365 days
+                                            without --days
+  soaigctl remove-gateway NAME              remove a gateway, and refuse its certificate
   soaigctl key                              generate an API key and its hash
   soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]... [--cluster NAME]... [--revoke NAME]... [--days N]
                                             issue the certificates of the sync channel,
@@ -71,6 +77,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		"plugin":   plugin,
 		"version":  version,
 
+		"join-token":       joinToken,
+		"remove-gateway":   removeGateway,
 		"kubernetes-certs": kubernetesCerts,
 	}
 	if len(args) == 0 {

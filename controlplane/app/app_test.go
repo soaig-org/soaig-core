@@ -43,9 +43,9 @@ func environment(values map[string]string) func(string) string {
 }
 
 func TestConfigFromEnv(t *testing.T) {
-	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9", "SOAIG_JOIN_TOKEN_FILE": "/join/token",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
 		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
 		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys}
