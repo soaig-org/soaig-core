@@ -21,10 +21,21 @@ describe("engines", function()
   after_each(engines.reset)
 
   it("lists the programs of a configuration once", function()
-    assert.equal("/tmp/soaig/waf-1.0.0.sock", engines.want("waf", "1.0.0", "/plugins/waf"))
-    engines.want("waf", "1.0.0", "/plugins/waf")
+    local socket = engines.want("waf", "1.0.0", "/plugins/waf")
+    assert.equal(socket, engines.want("waf", "1.0.0", "/plugins/waf"))
     engines.want("mapper", "2.0.0", "/plugins/mapper")
-    assert.same({ ["waf-1.0.0"] = "/plugins/waf", ["mapper-2.0.0"] = "/plugins/mapper" }, applied())
+    local folders = applied()
+    assert.equal("/plugins/waf", folders[socket:match("^/tmp/soaig/(waf%-1%.0%.0%-%x+)%.sock$")])
+    local count = 0
+    for _ in pairs(folders) do
+      count = count + 1
+    end
+    assert.equal(2, count)
+  end)
+
+  it("tells the program of a package from the one of the image, for the same version", function()
+    local bundled = engines.want("waf", "1.0.0", "/opt/soaig/plugins/waf")
+    assert.not_equal(bundled, engines.want("waf", "1.0.0", "/var/lib/soaig/plugins/waf-1.0.0"))
   end)
 
   it("forgets the ones of the previous configuration", function()
