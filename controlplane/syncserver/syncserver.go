@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"reflect"
 	"sync"
 	"time"
 
@@ -37,7 +38,7 @@ type stream = grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessag
 // Store is what the server needs from the database.
 type Store interface {
 	LatestSnapshot(context.Context) (store.Snapshot, error)
-	ServedCertificates(context.Context) ([]store.ServedCertificate, error)
+	ServedCertificates(context.Context) (*store.Served, error)
 	Listen(ctx context.Context, notify func()) error
 	SaveDataPlane(context.Context, store.DataPlane) error
 	RegisterCluster(ctx context.Context, name string) error
@@ -157,7 +158,7 @@ func sleep(ctx context.Context, d time.Duration) {
 }
 
 // certificates reads the certificates of the workspaces, or returns the previous ones.
-func (s *Server) certificates(ctx context.Context, previous *publication) []store.ServedCertificate {
+func (s *Server) certificates(ctx context.Context, previous *publication) *store.Served {
 	found, err := s.Store.ServedCertificates(ctx)
 	if err == nil {
 		return found
@@ -168,7 +169,7 @@ func (s *Server) certificates(ctx context.Context, previous *publication) []stor
 	if previous == nil {
 		return nil
 	}
-	return previous.certificates
+	return previous.served
 }
 
 // refresh replaces the latest snapshot and wakes up the connections.
@@ -178,11 +179,11 @@ func (s *Server) refresh(ctx context.Context) error {
 		return err
 	}
 	previous, _ := s.current()
-	certificates := s.certificates(ctx, previous)
-	if previous != nil && previous.version() == snapshot.Version && sameCertificates(previous.certificates, certificates) {
+	served := s.certificates(ctx, previous)
+	if previous != nil && previous.version() == snapshot.Version && reflect.DeepEqual(previous.served, served) {
 		return nil
 	}
-	latest, err := newPublication(snapshot, certificates, s.Signer)
+	latest, err := newPublication(snapshot, served, s.Signer)
 	if err != nil {
 		return err
 	}
@@ -191,7 +192,7 @@ func (s *Server) refresh(ctx context.Context) error {
 	s.latest = latest
 	close(s.changed)
 	s.changed = make(chan struct{})
-	s.Logger.Info("snapshot published", "version", snapshot.Version, "bytes", len(snapshot.Body), "certificates", len(certificates))
+	s.Logger.Info("snapshot published", "version", snapshot.Version, "bytes", len(snapshot.Body))
 	return nil
 }
 

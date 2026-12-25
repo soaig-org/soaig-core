@@ -54,7 +54,7 @@ func served(t *testing.T, s *store.Store) string {
 		t.Fatal(err)
 	}
 	var parts []string
-	for _, c := range list {
+	for _, c := range list.Certificates {
 		parts = append(parts, string(c.Key)+": "+strings.Join(c.Hosts, " "))
 	}
 	return strings.Join(parts, ", ")

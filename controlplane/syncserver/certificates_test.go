@@ -9,9 +9,9 @@ import (
 	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
-func (f *fakeStore) certify(certificates ...store.ServedCertificate) {
+func (f *fakeStore) certify(served *store.Served) {
 	f.mu.Lock()
-	f.certificates = certificates
+	f.certificates = served
 	f.mu.Unlock()
 }
 
@@ -43,9 +43,12 @@ func TestCertificates(t *testing.T) {
 
 	payments := store.ServedCertificate{Workspace: "payments", Hosts: []string{"pay.test"}, Chain: "c1", Key: []byte("k1")}
 	orders := store.ServedCertificate{Workspace: "orders", Hosts: []string{"orders.test"}, Chain: "c2", Key: []byte("k2")}
-	f.store.certify(payments, orders)
+	f.store.certify(&store.Served{
+		Certificates: []store.ServedCertificate{payments, orders},
+		Challenges:   []store.ServedChallenge{{Workspace: "orders", Host: "new.test", Thumbprint: "t"}},
+	})
 	const first, second = `{"hosts":["pay.test"],"chain":"c1","key":"k1"}`, `{"hosts":["orders.test"],"chain":"c2","key":"k2"}`
-	if got := certificates(t, whole); got != `{"certificates":[`+first+`,`+second+`]}` {
+	if got := certificates(t, whole); got != `{"certificates":[`+first+`,`+second+`],"challenges":{"new.test":"t"}}` {
 		t.Errorf("got %s", got)
 	}
 	if got := certificates(t, part); got != `{"certificates":[`+first+`]}` {
@@ -53,12 +56,12 @@ func TestCertificates(t *testing.T) {
 	}
 
 	// A failure removes nothing, and a new version does not send them again.
-	f.store.certify()
+	f.store.certify(nil)
 	f.store.publish(2)
 	if message, err := whole.Recv(); err != nil || message.GetSnapshot().GetVersion() != 2 {
 		t.Errorf("got %v, %v", message, err)
 	}
-	f.store.certify(orders)
+	f.store.certify(&store.Served{Certificates: []store.ServedCertificate{orders}})
 	if got := certificates(t, part); got != `{"certificates":[]}` {
 		t.Errorf("the cluster gets %s", got)
 	}

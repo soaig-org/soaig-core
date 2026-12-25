@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md) and [0052](adr/0052-certificates-of-workspaces.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md) and [0053](adr/0053-automatic-certificates.md).
 
 ## Who talks to whom
 
@@ -74,11 +74,12 @@ The agent writes a new snapshot in `snapshot.json.next`, beside the active one, 
 
 ## Certificates
 
-The certificates that the administrators gave to the workspaces are not in the snapshot, which the database keeps in clear. `Certificates.body` is a JSON document that replaces the previous one: `{"certificates": [{"hosts": [...], "chain": "PEM", "key": "PEM"}]}`, the one that lasts the longest first.
+The certificates of the workspaces are not in the snapshot, which the database keeps in clear. `Certificates.body` is a JSON document that replaces the previous one: `{"certificates": [{"hosts": [...], "chain": "PEM", "key": "PEM"}], "challenges": {"host": "thumbprint"}}`, the certificate that lasts the longest first.
 
 - The control plane always sends it after `Hello`, even empty, because nothing tells what the gateway has. A gateway of a cluster only receives the certificates of its workspaces.
 - The signature covers `soaig certificates`, a line feed, then the body, so that a snapshot can never pass for a list.
 - The agent checks the signature and replaces `certificates.json`, beside the snapshot. The gateway reads this file every 10 seconds, when it serves HTTPS.
+- `challenges` names the hosts whose certificates come from an authority, with the thumbprint of the account of the control plane. The gateway answers `<token>.<thumbprint>` to `/.well-known/acme-challenge/<token>` for them, before any plugin. The field is missing when there are none.
 - When a private key cannot be decrypted, the control plane sends nothing: the gateways keep the list that they have.
 
 ## Costs

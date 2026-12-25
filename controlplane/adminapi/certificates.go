@@ -20,7 +20,13 @@ func (s *server) listCertificates(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	reply(w, http.StatusOK, map[string]any{"available": s.Store.KeepsCertificates(), "items": list})
+	automatic, err := s.Store.AutomaticCertificates(r.Context(), workspace)
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, map[string]any{
+		"available": s.Store.KeepsCertificates(), "items": list, "authority": s.CertificateAuthority, "automatic": automatic,
+	})
 	return nil
 }
 

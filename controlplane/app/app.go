@@ -21,6 +21,7 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
+	"github.com/soaig-org/soaig-core/controlplane/issuer"
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
@@ -168,8 +169,11 @@ func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error)
 	return admin, sync, nil
 }
 
-// watch looks for problems, and tells them, until ctx ends.
+// watch looks for problems, tells them and obtains the certificates, until ctx ends.
 func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Store) {
+	if s.KeepsCertificates() {
+		go issuer.New(s, c.CertificateAuthority, internal.Version, options.Logger).Run(ctx)
+	}
 	if c.Monitoring {
 		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: s, Logger: options.Logger}
 		go monitor.Run(ctx)
@@ -184,7 +188,8 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 	return adminapi.Options{
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
-		Addresses: c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
+		CertificateAuthority: c.CertificateAuthority,
+		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
 		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}

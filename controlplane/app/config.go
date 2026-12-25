@@ -8,6 +8,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
+	"github.com/soaig-org/soaig-core/controlplane/issuer"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
@@ -37,6 +38,8 @@ type Config struct {
 	AccountDir    string
 	// Addresses limits who may reach the Admin API.
 	Addresses adminapi.Addresses
+	// CertificateAuthority signs the automatic certificates of the workspaces, with ACME.
+	CertificateAuthority string
 	// UpdateCheck asks GitHub whether a newer release exists.
 	UpdateCheck bool
 	// Monitoring looks for problems. MCP opens them to agents, and needs it.
@@ -67,6 +70,8 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
 
+		CertificateAuthority: or("SOAIG_ACME_DIRECTORY", issuer.LetsEncrypt),
+
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
@@ -89,10 +94,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if len(c.AdminToken) < minTokenLength {
 		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
 	}
-	if c.Addresses.Allowed, err = prefixes("SOAIG_ADMIN_ALLOWED_IPS", getenv); err != nil {
-		return c, err
+	if !strings.HasPrefix(c.CertificateAuthority, "https://") {
+		return c, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS")
 	}
-	if c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv); err != nil {
+	if err = c.readAddresses(getenv); err != nil {
 		return c, err
 	}
 	if c.OIDC, err = oidcFromEnv(getenv, or); err != nil {
@@ -100,6 +105,15 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
 	return c, err
+}
+
+// readAddresses reads who may reach the Admin API.
+func (c *Config) readAddresses(getenv func(string) string) (err error) {
+	if c.Addresses.Allowed, err = prefixes("SOAIG_ADMIN_ALLOWED_IPS", getenv); err != nil {
+		return err
+	}
+	c.Addresses.TrustedProxies, err = prefixes("SOAIG_ADMIN_TRUSTED_PROXIES", getenv)
+	return err
 }
 
 // readMarketplace reads where the plugins come from, and who may sign them.

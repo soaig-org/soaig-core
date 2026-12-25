@@ -90,6 +90,8 @@ paths:
                   $ref: '#/components/schemas/WorkspacePlugins'
                 manager:
                   $ref: '#/components/schemas/WorkspaceManager'
+                automatic_certificates:
+                  $ref: '#/components/schemas/AutomaticCertificates'
       responses:
         '201':
           description: The new workspace.
@@ -132,7 +134,7 @@ paths:
       tags:
       - Workspaces
       operationId: putWorkspace
-      summary: Limit the hosts and the plugins of a workspace, or choose its manager
+      summary: Change the settings of a workspace
       description: Only an administrator may do this. What is missing from the document does not change.
         Refused when a route already breaks the new hosts, in this workspace or in another one, or when the
         workspace already uses a plugin that the new list leaves out, with the list of these objects. The routes
@@ -151,6 +153,8 @@ paths:
                 - plugins
               - required:
                 - manager
+              - required:
+                - automatic_certificates
               properties:
                 name:
                   type: string
@@ -161,6 +165,8 @@ paths:
                   $ref: '#/components/schemas/WorkspacePlugins'
                 manager:
                   $ref: '#/components/schemas/WorkspaceManager'
+                automatic_certificates:
+                  $ref: '#/components/schemas/AutomaticCertificates'
       responses:
         '200':
           description: The workspace.
@@ -174,6 +180,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Automatic certificates need an `encryption.key`, which the control plane does not have.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -1628,6 +1640,8 @@ paths:
                 required:
                 - available
                 - items
+                - authority
+                - automatic
                 properties:
                   available:
                     type: boolean
@@ -1636,6 +1650,15 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Certificate'
+                  authority:
+                    type: string
+                    description: Address of the one that signs the automatic certificates, from `SOAIG_ACME_DIRECTORY`.
+                  automatic:
+                    type: array
+                    description: The certificates that the control plane asks for, by host. Empty when
+                      `automatic_certificates` is false. A host that has a valid certificate in `items` is not there.
+                    items:
+                      $ref: '#/components/schemas/AutomaticCertificate'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3573,6 +3596,11 @@ components:
       type:
       - string
       - 'null'
+    AutomaticCertificates:
+      description: Whether the control plane obtains a certificate for each host of the workspace that is not a
+        wildcard, and renews it. Whoever turns it on accepts the terms of the authority, Let's Encrypt by default. The
+        port 80 of each host must lead to a gateway that serves the workspace in HTTPS.
+      type: boolean
     Workspace:
       type: object
       required:
@@ -3580,6 +3608,7 @@ components:
       - hosts
       - plugins
       - manager
+      - automatic_certificates
       - created_at
       properties:
         name:
@@ -3590,6 +3619,8 @@ components:
           $ref: '#/components/schemas/WorkspacePlugins'
         manager:
           $ref: '#/components/schemas/WorkspaceManager'
+        automatic_certificates:
+          $ref: '#/components/schemas/AutomaticCertificates'
         manager_profile:
           type: object
           description: How to contact the manager, for everyone who may read the workspace. Absent without a manager.
@@ -3618,6 +3649,45 @@ components:
           type: string
           writeOnly: true
           description: Its private key in PEM, without a password.
+    AutomaticCertificate:
+      type: object
+      additionalProperties: false
+      required:
+      - host
+      - next_at
+      properties:
+        host:
+          type: string
+        certificate:
+          type: object
+          description: The one that the gateways use. Absent before the first one.
+          additionalProperties: false
+          required:
+          - names
+          - issuer
+          - fingerprint
+          - not_before
+          - not_after
+          properties:
+            names:
+              type: array
+              items:
+                type: string
+            issuer:
+              type: string
+            fingerprint:
+              type: string
+              description: SHA-256 of the certificate, in hexadecimal.
+            not_before:
+              $ref: '#/components/schemas/Time'
+            not_after:
+              $ref: '#/components/schemas/Time'
+        problem:
+          type: string
+          description: Why the last attempt failed. Absent when it did not.
+        next_at:
+          description: When the control plane tries again, or sees whether to renew the certificate.
+          $ref: '#/components/schemas/Time'
     Certificate:
       type: object
       additionalProperties: false

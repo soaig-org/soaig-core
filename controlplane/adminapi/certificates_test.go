@@ -135,9 +135,16 @@ func TestClearText(t *testing.T) {
 }
 
 // keptCertificates is a store whose certificates cannot be read nor saved.
-type keptCertificates struct{ fakeStore }
+type keptCertificates struct {
+	fakeStore
+	listError error
+}
 
-func (keptCertificates) Certificates(context.Context, string) ([]store.Certificate, error) {
+func (k keptCertificates) Certificates(context.Context, string) ([]store.Certificate, error) {
+	return nil, k.listError
+}
+
+func (keptCertificates) AutomaticCertificates(context.Context, string) ([]store.AutomaticCertificate, error) {
 	return nil, errors.New("broken")
 }
 
@@ -146,7 +153,54 @@ func (keptCertificates) DeleteCertificate(context.Context, string, string) error
 }
 
 func TestCertificatesWithoutDatabase(t *testing.T) {
+	for _, err := range []error{nil, errors.New("broken")} {
+		c := client{t: t, handler: handler(t, keptCertificates{listError: err}, nil)}
+		c.do("GET", "/v1/workspaces/shop/certificates", "", http.StatusInternalServerError)
+	}
 	c := client{t: t, handler: handler(t, keptCertificates{}, nil)}
-	c.do("GET", "/v1/workspaces/shop/certificates", "", http.StatusInternalServerError)
 	c.do("DELETE", "/v1/workspaces/shop/certificates/main", "", http.StatusInternalServerError)
+}
+
+func TestAutomaticCertificates(t *testing.T) {
+	c, s := newClient(t)
+	const shop, list = "/v1/workspaces/shop", "/v1/workspaces/shop/certificates"
+	c.do("POST", "/v1/workspaces", `{"name":"shop","hosts":["shop.test"]}`, http.StatusCreated)
+	for _, test := range []struct{ method, path, body string }{
+		{"PUT", shop, `{"automatic_certificates":true}`},
+		{"POST", "/v1/workspaces", `{"name":"bank","hosts":["bank.test"],"automatic_certificates":true}`},
+	} {
+		if code := c.code(c.do(test.method, test.path, test.body, http.StatusConflict)); code != "no_encryption_key" {
+			t.Errorf("%s: got %s", test.method, code)
+		}
+	}
+	withKeys(t, s)
+	for _, test := range []struct{ method, path, body string }{
+		{"PUT", "/v1/workspaces/default", `{"automatic_certificates":true}`},
+		{"PUT", shop, `{"hosts":["*.shop.test"],"automatic_certificates":true}`},
+		{"POST", "/v1/workspaces", `{"name":"bank","automatic_certificates":true}`},
+	} {
+		c.do(test.method, test.path, test.body, http.StatusUnprocessableEntity)
+	}
+	c.do("PUT", "/v1/workspaces/none", `{"automatic_certificates":true}`, http.StatusNotFound)
+
+	if saved := c.do("PUT", shop, `{"automatic_certificates":true}`, http.StatusOK); saved["automatic_certificates"] != true || fmt.Sprint(saved["hosts"]) != "[shop.test]" {
+		t.Errorf("got %v", saved)
+	}
+	if _, err := s.PlanCertificates(t.Context(), "https://authority.test/"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PostponeCertificate(t.Context(), "shop.test", "refused", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	answer := c.do("GET", list, "", http.StatusOK)
+	automatic := answer["automatic"].([]any)
+	if len(automatic) != 1 || automatic[0].(map[string]any)["host"] != "shop.test" || automatic[0].(map[string]any)["problem"] != "refused" {
+		t.Errorf("got %v", answer)
+	}
+	if saved := c.do("PUT", shop, `{"manager":null}`, http.StatusOK); saved["automatic_certificates"] != true {
+		t.Errorf("another setting turns it off: %v", saved)
+	}
+	if saved := c.do("PUT", shop, `{"automatic_certificates":false}`, http.StatusOK); saved["automatic_certificates"] != false {
+		t.Errorf("got %v", saved)
+	}
 }
