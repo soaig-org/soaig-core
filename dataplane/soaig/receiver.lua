@@ -14,12 +14,19 @@ local SOURCE = "soaig"
 local DEFAULT_WORKSPACE = "default"
 
 --- Splunk reads objects one after the other, each with its envelope. A field `host` of the
--- entry is repeated there: with two different hosts, Splunk counts the entry twice.
+-- entry moves there: Splunk counts twice an entry that has it in both places. The entry is
+-- copied, because it is encoded again when it is sent again.
 local function for_splunk(self, entries)
   local events = {}
   for i, entry in ipairs(entries) do
+    local event = {}
+    for name, value in pairs(entry) do
+      if name ~= "host" then
+        event[name] = value
+      end
+    end
     events[i] = cjson.encode({
-      time = self.time_of(entry), host = entry.host, source = SOURCE, sourcetype = self.sourcetype, event = entry,
+      time = self.time_of(entry), host = entry.host, source = SOURCE, sourcetype = self.sourcetype, event = event,
     })
   end
   return table.concat(events, "\n")
