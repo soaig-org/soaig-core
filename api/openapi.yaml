@@ -2615,7 +2615,7 @@ paths:
       - Audit
       operationId: listChanges
       summary: List what changed, the latest first
-      description: Only what the caller may read. Changes of users and clusters are for administrators.
+      description: Only what the caller may read. Changes of users, of their tokens and of clusters are for administrators.
       parameters:
       - name: workspace
         in: query
@@ -3234,7 +3234,7 @@ components:
           - delete
         workspace:
           type: string
-          description: Absent when a user, a group, a cluster or an installed plugin changed.
+          description: Absent when a user, a token of a user, a group, a cluster or an installed plugin changed.
         kind:
           enum:
           - upstream
@@ -3245,6 +3245,7 @@ components:
           - plugin
           - workspace
           - user
+          - token
           - cluster
           - group
           - ban
