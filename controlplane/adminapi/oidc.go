@@ -36,16 +36,21 @@ type SingleSignOn struct {
 	Portal string
 }
 
-func (s *server) listMethods(w http.ResponseWriter, _ *http.Request) error {
+func (s *server) listMethods(w http.ResponseWriter, r *http.Request) error {
 	type provider struct {
 		Name string `json:"name"`
 	}
 	methods := struct {
-		Password bool      `json:"password"`
-		OIDC     *provider `json:"oidc"`
+		Password bool        `json:"password"`
+		OIDC     *provider   `json:"oidc"`
+		SignUp   *invitation `json:"sign_up"`
 	}{Password: true}
 	if s.SingleSignOn != nil {
 		methods.OIDC = &provider{s.SingleSignOn.Name}
+	}
+	var err error
+	if methods.SignUp, err = s.invitation(r.Context()); err != nil {
+		return err
 	}
 	reply(w, http.StatusOK, methods)
 	return nil
