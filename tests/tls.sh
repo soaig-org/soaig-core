@@ -83,6 +83,13 @@ expects refused -tls1_3 -ciphersuites TLS_AES_128_GCM_SHA256
 expects 'TLSv1.3 TLS_AES_256_GCM_SHA384' -tls1_3
 echo "ok: a gateway accepts the listed ciphers alone"
 
+secured SOAIG_HTTPS=off
+expects refused -tls1_3
+secured SOAIG_TLS_CERTIFICATE= SOAIG_HTTPS=on
+expects 'TLSv1.3 *' -tls1_3
+rejects 'must be on or off' SOAIG_HTTPS=yes
+echo "ok: a gateway serves HTTPS without a default certificate, or not at all"
+
 rejects 'must be 1.2 or 1.3' SOAIG_TLS_MIN_VERSION=1.0
 rejects 'AES128-SHA is unknown or too weak' SOAIG_TLS_CIPHERS=TLS_AES_128_GCM_SHA256,AES128-SHA
 rejects 'ALL is unknown or too weak' SOAIG_TLS_CIPHERS=ALL

@@ -79,6 +79,14 @@ function _M.allowed_plugins(value)
   return names, with_installed
 end
 
+--- File where the agent puts the certificates of the control plane, for a gateway that
+-- uses them.
+function _M.received_certificates()
+  if os.getenv("SOAIG_CONTROL_PLANE") and os.getenv("SOAIG_HTTPS") == "on" then
+    return config.folder() .. "/certificates.json"
+  end
+end
+
 function _M.init()
   plugins.load(_M.allowed_plugins(os.getenv("SOAIG_PLUGINS")))
   body.init(os.getenv("SOAIG_MAX_BODY_SIZE") or "10m", os.getenv("SOAIG_BODY_SIZE_CEILING") or "100m")
@@ -86,7 +94,7 @@ function _M.init()
   costs.init()
   redis.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
-  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
+  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"), _M.received_certificates())
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
   countries.init(os.getenv("SOAIG_GEOIP_DATABASE"))
   node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
@@ -116,7 +124,7 @@ function _M.init_worker()
   counters.init_worker()
   bans.init_worker()
   health.init_worker(config.current)
-  certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
+  certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"), _M.received_certificates())
   secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))
   countries.init_worker(os.getenv("SOAIG_GEOIP_DATABASE"))
 end

@@ -6,6 +6,7 @@ package integration
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -33,6 +34,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/soaig-org/soaig-core/internal/testcert"
 )
 
 var (
@@ -1156,6 +1159,57 @@ plugins:
 	}
 }
 
+// presented returns the certificate that the gateway gives to a client of this host.
+func presented(t *testing.T, host string) *x509.Certificate {
+	t.Helper()
+	dialer := &tls.Dialer{Config: &tls.Config{ServerName: host, InsecureSkipVerify: true}}
+	conn, err := dialer.DialContext(t.Context(), "tcp", os.Getenv("SOAIG_HTTPS_ADDRESS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	return conn.(*tls.Conn).ConnectionState().PeerCertificates[0]
+}
+
+// The control plane gives a certificate to the gateways, then takes it back.
+func TestCertificateOfWorkspace(t *testing.T) {
+	const path = "/v1/workspaces/secured"
+	manage(t, "POST", "/v1/workspaces", `{"name":"secured","hosts":["*.secured.test"]}`, 201)
+	t.Cleanup(func() { manage(t, "DELETE", path, "", 204) })
+	certificate, key := testcert.New(t, time.Now().Add(24*time.Hour), "www.secured.test", "stolen.test")
+	document, err := json.Marshal(map[string]string{"certificate": certificate, "private_key": key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Authorization": "Bearer " + token}
+	if response, body := call(t, "PUT", admin+path+"/certificates/main", string(document), headers); response.StatusCode != 403 {
+		t.Errorf("a private key in clear: got %d %s", response.StatusCode, body)
+	}
+	headers["Host"] = "localhost" // as through a port that is published on the machine
+	if response, body := call(t, "PUT", admin+path+"/certificates/main", string(document), headers); response.StatusCode != 200 {
+		t.Fatalf("got %d %s", response.StatusCode, body)
+	}
+
+	block, _ := pem.Decode([]byte(certificate))
+	used := func(host string) bool { return bytes.Equal(presented(t, host).Raw, block.Bytes) }
+	waitFor := func(wanted bool) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for used("www.secured.test") != wanted {
+			if time.Now().After(deadline) {
+				t.Fatalf("the certificate is used: %v, want %v", !wanted, wanted)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	waitFor(true)
+	if used("stolen.test") {
+		t.Error("the certificate is used for a host that the workspace does not have")
+	}
+	manage(t, "DELETE", path+"/certificates/main", "", 204)
+	waitFor(false)
+}
+
 func TestCertificatesByHost(t *testing.T) {
 	folder := filepath.Join(os.Getenv("SOAIG_CERTIFICATES_DIR"), "test")
 	t.Cleanup(func() { _ = os.RemoveAll(folder) })
@@ -1190,13 +1244,7 @@ func TestCertificatesByHost(t *testing.T) {
 		}
 	}
 	serialOf := func(host string) int64 {
-		dialer := &tls.Dialer{Config: &tls.Config{ServerName: host, InsecureSkipVerify: true}}
-		conn, err := dialer.DialContext(t.Context(), "tcp", os.Getenv("SOAIG_HTTPS_ADDRESS"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = conn.Close() }()
-		serial := conn.(*tls.Conn).ConnectionState().PeerCertificates[0].SerialNumber
+		serial := presented(t, host).SerialNumber
 		if !serial.IsInt64() {
 			return 0
 		}

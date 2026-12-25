@@ -95,14 +95,32 @@ default_ciphers=$default_ciphers,ECDHE-ECDSA-AES128-GCM-SHA256,ECDHE-RSA-AES128-
 default_ciphers=$default_ciphers,ECDHE-ECDSA-AES256-GCM-SHA384,ECDHE-RSA-AES256-GCM-SHA384
 default_ciphers=$default_ciphers,ECDHE-ECDSA-CHACHA20-POLY1305,ECDHE-RSA-CHACHA20-POLY1305
 
-# HTTPS, when a certificate is given. SOAIG_CERTIFICATES_DIR adds others, by host.
+# default_certificate: makes the one that a client receives for a host without certificate.
+# No client trusts it, and it changes at each start.
+default_certificate() {
+  (
+    umask 077
+    /usr/local/openresty/openssl3/bin/openssl req -config /dev/null -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+      -subj /CN=soaig-gateway -days 3650 -keyout "$run/default.key" -out "$run/default.crt" 2> /dev/null
+  ) || die "cannot make the default certificate"
+}
+
+# HTTPS, by default when a certificate is given. Others come by host from
+# SOAIG_CERTIFICATES_DIR and from the workspaces of the control plane.
+[ -z "${SOAIG_TLS_CERTIFICATE:-}" ] || SOAIG_HTTPS="${SOAIG_HTTPS:-on}"
+export SOAIG_HTTPS="${SOAIG_HTTPS:-off}"
 : > "$run/tls.conf"
-if [ -n "${SOAIG_TLS_CERTIFICATE:-}" ]; then
-  [ -r "$SOAIG_TLS_CERTIFICATE" ] || die "cannot read SOAIG_TLS_CERTIFICATE"
-  [ -r "${SOAIG_TLS_KEY:-}" ] || die "cannot read SOAIG_TLS_KEY"
-  setting x "$SOAIG_TLS_CERTIFICATE$SOAIG_TLS_KEY${SOAIG_HTTPS_PORT:-8443}" > /dev/null
-  tls_policy > "$run/tls.conf"
-  cat >> "$run/tls.conf" <<EOF
+case $SOAIG_HTTPS in
+  on)
+    if [ -z "${SOAIG_TLS_CERTIFICATE:-}" ]; then
+      default_certificate
+      SOAIG_TLS_CERTIFICATE=$run/default.crt SOAIG_TLS_KEY=$run/default.key
+    fi
+    [ -r "$SOAIG_TLS_CERTIFICATE" ] || die "cannot read SOAIG_TLS_CERTIFICATE"
+    [ -r "${SOAIG_TLS_KEY:-}" ] || die "cannot read SOAIG_TLS_KEY"
+    setting x "$SOAIG_TLS_CERTIFICATE$SOAIG_TLS_KEY${SOAIG_HTTPS_PORT:-8443}" > /dev/null
+    tls_policy > "$run/tls.conf"
+    cat >> "$run/tls.conf" <<EOF
 listen ${SOAIG_HTTPS_PORT:-8443} ssl reuseport backlog=16384;
 ssl_certificate $SOAIG_TLS_CERTIFICATE;
 ssl_certificate_key $SOAIG_TLS_KEY;
@@ -111,9 +129,10 @@ ssl_session_timeout 1d;
 ssl_session_tickets off;
 ssl_certificate_by_lua_block { require("soaig.runtime").certificate() }
 EOF
-elif [ -n "${SOAIG_CERTIFICATES_DIR:-}" ]; then
-  die "SOAIG_CERTIFICATES_DIR needs a default certificate in SOAIG_TLS_CERTIFICATE"
-fi
+    ;;
+  off) [ -z "${SOAIG_CERTIFICATES_DIR:-}" ] || die "SOAIG_CERTIFICATES_DIR needs SOAIG_HTTPS=on, or a default certificate" ;;
+  *) die "SOAIG_HTTPS must be on or off" ;;
+esac
 
 # Letters are only allowed in IPv6, so that a name such as cafe.de is not an address.
 is_ip() {
