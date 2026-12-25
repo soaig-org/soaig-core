@@ -22,9 +22,11 @@ import (
 const (
 	authorityKeyFile  = "ca.key"
 	authorityValidity = 10 * 365 * 24 * time.Hour
-	validity          = 365 * 24 * time.Hour
 	serialBits        = 120
 )
+
+// DefaultLifetime is the one of the certificates of the control plane and of the gateways.
+const DefaultLifetime = 365 * 24 * time.Hour
 
 // authority issues certificates, and holds the keys that sign snapshots.
 type authority struct {
@@ -103,14 +105,20 @@ func encryptionKey(dir string) ([]byte, error) {
 	return key, writeAll(dir, map[string][]byte{EncryptionFile: key})
 }
 
-// issue returns a certificate and its key, in PEM.
-func (a *authority) issue(subject pkix.Name, usage x509.ExtKeyUsage, hosts []string, now time.Time) (cert, key []byte, err error) {
+// issue returns a certificate and its key, in PEM. It never outlives the authority: nobody
+// would accept it, and its end would be announced too late.
+func (a *authority) issue(subject pkix.Name, usage x509.ExtKeyUsage, hosts []string, lifetime time.Duration) (cert, key []byte, err error) {
+	now := time.Now()
+	notAfter := now.Add(lifetime)
+	if notAfter.After(a.cert.NotAfter) {
+		notAfter = a.cert.NotAfter
+	}
 	private := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	template := &x509.Certificate{
 		SerialNumber: serial(),
 		Subject:      subject,
 		NotBefore:    now.Add(-time.Minute),
-		NotAfter:     now.Add(validity),
+		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{usage},
 	}

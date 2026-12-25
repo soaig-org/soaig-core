@@ -459,8 +459,10 @@ type Report struct {
 	// When the certificate that the agent has on its disk expires. The one of an open
 	// connection may be older. Absent with the token of a pod.
 	CertificateExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=certificate_expires_at,json=certificateExpiresAt,proto3" json:"certificate_expires_at,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// When this certificate started: one that lives for a few days is replaced later.
+	CertificateStartsAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=certificate_starts_at,json=certificateStartsAt,proto3" json:"certificate_starts_at,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Report) Reset() {
@@ -517,6 +519,13 @@ func (x *Report) GetStatus() []byte {
 func (x *Report) GetCertificateExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.CertificateExpiresAt
+	}
+	return nil
+}
+
+func (x *Report) GetCertificateStartsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CertificateStartsAt
 	}
 	return nil
 }
@@ -794,12 +803,13 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"5\n" +
 	"\x03Ack\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xd2\x01\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xa2\x02\n" +
 	"\x06Report\x123\n" +
 	"\asent_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12)\n" +
 	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\fR\x06status\x12P\n" +
-	"\x16certificate_expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x14certificateExpiresAt\"\xa0\x01\n" +
+	"\x16certificate_expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x14certificateExpiresAt\x12N\n" +
+	"\x15certificate_starts_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x13certificateStartsAt\"\xa0\x01\n" +
 	"\x05Costs\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
@@ -859,17 +869,18 @@ var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	4,  // 4: soaig.sync.v1.ControlMessage.certificates:type_name -> soaig.sync.v1.Certificates
 	11, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
 	11, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 7: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
-	7,  // 8: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
-	9,  // 9: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
-	1,  // 10: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	8,  // 11: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
-	10, // 12: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	11, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
+	0,  // 8: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
+	7,  // 9: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
+	9,  // 10: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
+	1,  // 11: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	8,  // 12: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	10, // 13: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
+	11, // [11:14] is the sub-list for method output_type
+	8,  // [8:11] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_soaig_sync_v1_sync_proto_init() }
