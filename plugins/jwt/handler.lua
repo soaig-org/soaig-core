@@ -7,7 +7,7 @@ local lrucache = require "resty.lrucache"
 local pkey = require "resty.openssl.pkey"
 local soaig = require "soaig"
 
-local _M = { name = "jwt", version = "0.3.2", priority = 1010 }
+local _M = { name = "jwt", version = "0.3.3", priority = 1010 }
 
 local KEYS_TTL = 600
 -- An unknown key identifier may be a new key, or an attempt to flood the issuer.
@@ -324,13 +324,14 @@ function _M.access(conf)
     return reject(conf, message, ', error="invalid_token"')
   end
 
+  local credential = { name = "jwt", proof = token }
   local consumer = soaig.consumer.find(claims[conf.consumer_claim])
   if consumer then
-    soaig.consumer.authenticate(consumer.id, { name = "jwt" })
+    soaig.consumer.authenticate(consumer.id, credential)
   elseif conf.consumer_required then
     return soaig.response.error(403, "forbidden", "This token does not belong to a known consumer.")
   else
-    soaig.credentials.accept({ name = "jwt" })
+    soaig.credentials.accept(credential)
   end
   if conf.hide_credentials then
     soaig.request.clear_header("authorization")

@@ -97,6 +97,14 @@ type Store interface {
 	Alerts(ctx context.Context, workspace string) (store.Alerts, error)
 	PutAlerts(ctx context.Context, wanted store.Alerts, welcome *store.Email) error
 
+	SignUp(context.Context) (store.SignUp, error)
+	PutSignUp(context.Context, store.SignUp) error
+	RequestSignUp(ctx context.Context, hash string, link, known store.Email) error
+	SignUpRequested(ctx context.Context, hash string) (bool, error)
+	AcceptSignUp(ctx context.Context, hash, name string, profile store.Profile, passwordHash string) error
+	RequestExternalSignUp(context.Context, store.ExternalUser, store.SignInCode) error
+	AcceptExternalSignUp(ctx context.Context, hash, challenge, workspace string) (user string, err error)
+
 	status.Store
 	StatusPage(ctx context.Context, workspace string) (store.StatusPage, error)
 	PutStatusPage(context.Context, store.StatusPage) (store.StatusPage, error)
@@ -121,6 +129,8 @@ type Options struct {
 	Schemas fs.FS
 	// Portal serves the admin portal under portal.Path, if any.
 	Portal http.Handler
+	// PortalAddress is where people open it, for the links in the emails. Empty when it is not known.
+	PortalAddress string
 	// Addresses limits who may reach all of the above.
 	Addresses Addresses
 	// SingleSignOn is nil when people only sign in with a password.
@@ -133,7 +143,7 @@ type Options struct {
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
 	Signals *monitoring.Signals
-	// Emails is true when a server sends the alerts.
+	// Emails is true when a server sends the emails.
 	Emails bool
 	// MCP opens the monitoring to agents.
 	MCP    bool
@@ -176,6 +186,8 @@ func (s *server) accountRoutes() []route {
 		{"GET /v1/groups/{name}", administrator, s.getGroup},
 		{"PUT /v1/groups/{name}", administrator, s.putGroup},
 		{"DELETE /v1/groups/{name}", administrator, s.deleteGroup},
+		{"GET /v1/sign-up", administrator, s.getSignUp},
+		{"PUT /v1/sign-up", administrator, s.putSignUp},
 	}
 }
 
@@ -263,6 +275,8 @@ func New(options Options) http.Handler {
 	root.Handle("GET /v1/session/methods", s.handler(s.listMethods))
 	root.Handle("GET /v1/session/oidc", s.handler(s.beginSignIn))
 	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))
+	root.Handle("POST /v1/sign-up/requests", s.handler(s.requestSignUp))
+	root.Handle("POST /v1/sign-up/accounts", s.handler(s.acceptSignUp))
 	root.Handle("/v1/", s.authenticate(api))
 	root.Handle("GET /metrics", s.authenticate(api))
 	if options.MCP {

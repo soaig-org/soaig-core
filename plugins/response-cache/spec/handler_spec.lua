@@ -17,6 +17,7 @@ describe("response-cache", function()
     options.var = { http_host = "api.com", http_content_length = options.content_length }
     local request = helpers.context(options)
     local ctx = request.ctx.soaig
+    ctx.credential = options.credential
     plugin.access(conf)
     local body = request.body()
     local observer = not options.refused and (ctx.observers or {})[1]
@@ -55,10 +56,12 @@ describe("response-cache", function()
       {}, { consumer = ANN }, { consumer = { id = "c2", groups = { "gold" } } }, { consumer = { id = "c1", groups = {} } },
       { headers = { Authorization = "Bearer a" } }, { headers = { Authorization = "Bearer b" } },
       { headers = { Cookie = "session=1" } }, { consumer = ANN, headers = { Authorization = "Bearer a" } },
+      { credential = { proof = "a" } }, { credential = { proof = "b" } }, { consumer = ANN, credential = { proof = "a" } },
     }
     for round = 1, 2 do
       for i, client in ipairs(clients) do
-        local body = ask({ consumer = client.consumer, headers = client.headers, answer = round == 1 and "for " .. i or "wrong" })
+        client.answer = round == 1 and "for " .. i or "wrong"
+        local body = ask(client)
         assert.equal("for " .. i, body)
       end
     end
