@@ -193,7 +193,7 @@ func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Sto
 func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
 	return adminapi.Options{
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
-		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
+		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,

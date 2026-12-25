@@ -5,29 +5,32 @@ local store = require "plugins.response-cache.store"
 
 -- After everything that may refuse, count or change the request. Before upstream-auth,
 -- which replaces the credentials that tell the clients apart.
-local _M = { name = "response-cache", version = "0.1.1", priority = 745 }
+local _M = { name = "response-cache", version = "0.1.2", priority = 745 }
 
 local REQUESTS = "soaig_cache_requests_total"
 soaig.metrics.define(REQUESTS, "counter", "Requests that the cache could answer, by result.")
 
 local CHANGES = { POST = true, PUT = true, PATCH = true, DELETE = true }
 
---- What tells the clients apart, as a list.
+--- What tells the clients apart, as a list. A missing value is false: nil would end it.
 local function client_of(conf)
   local headers = soaig.request.headers()
   local client = {}
+  local function add(value)
+    client[#client + 1] = value or false
+  end
   if conf.per_client then
-    local consumer = soaig.consumer.get()
-    client = {
-      consumer and consumer.id or false,
-      -- The service receives them, and an administrator may change them.
-      consumer and consumer.groups or false,
-      headers.authorization or false,
-      headers.cookie or false,
-    }
+    local consumer = soaig.consumer.get() or {}
+    add(consumer.id)
+    -- The service receives them, and an administrator may change them.
+    add(consumer.groups)
+    add(headers.authorization)
+    -- The plugin that accepted it may have removed it from the headers.
+    add(soaig.credentials.proof())
+    add(headers.cookie)
   end
   for _, name in ipairs(conf.vary_headers) do
-    client[#client + 1] = headers[name:lower()] or false
+    add(headers[name:lower()])
   end
   return client
 end

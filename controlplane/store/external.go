@@ -29,8 +29,8 @@ type SignInCode struct {
 	ExpiresAt       time.Time
 }
 
-// AcceptExternalUser saves a person with the rights of their groups, and the code
-// that opens their session. It returns ErrNoRole when the groups give no right:
+// AcceptExternalUser saves a person with the rights of their groups, the workspace that
+// they created, and the code that opens their session. It returns ErrNoRole without any right:
 // the sessions that the person still has lose theirs. It returns ErrConflict when
 // another user has the name.
 func (s *Store) AcceptExternalUser(ctx context.Context, person ExternalUser, code SignInCode) error {
@@ -42,6 +42,9 @@ func (s *Store) AcceptExternalUser(ctx context.Context, person ExternalUser, cod
 			return err
 		}
 		rights := sum(groups)
+		if err := addOwnWorkspace(ctx, tx, person.Subject, rights); err != nil {
+			return err
+		}
 		refused = rights.none()
 		name, err := saveExternalUser(ctx, tx, person, rights)
 		if err != nil || refused {

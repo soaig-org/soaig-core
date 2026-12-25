@@ -126,6 +126,23 @@ func (p *provider) answer() url.Values {
 	return url.Values{"state": {p.asked.Get("state")}, "code": {"valid"}}
 }
 
+func TestAddressThatNobodyChecked(t *testing.T) {
+	p := newProvider(t)
+	for _, c := range []struct {
+		verified any
+		denied   bool
+	}{{nil, false}, {true, false}, {"true", false}, {false, true}, {"false", true}} {
+		p.claims = map[string]any{"email": "ada@example.com"}
+		if c.verified != nil {
+			p.claims["email_verified"] = c.verified
+		}
+		p.begin(p.client("shared"))
+		if person, _, err := p.client("shared").Finish(t.Context(), p.answer(), time.Now()); err != nil || person.EmailDenied != c.denied {
+			t.Errorf("%v: %+v, %v", c.verified, person, err)
+		}
+	}
+}
+
 func TestSignIn(t *testing.T) {
 	p := newProvider(t)
 	for _, c := range []struct {
