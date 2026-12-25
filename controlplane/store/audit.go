@@ -14,6 +14,7 @@ import (
 const (
 	kindWorkspace config.Kind = "workspace"
 	kindUser      config.Kind = "user"
+	kindToken     config.Kind = "token"
 	// Not "plugin", which is the configuration of one.
 	kindInstalledPlugin config.Kind = "installed_plugin"
 )

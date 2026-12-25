@@ -116,6 +116,14 @@ func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
 	return identity{name: pod.Name, cluster: cluster, account: pod.ServiceAccount}, nil
 }
 
+// lifetime is nil for a pod.
+func (i identity) lifetime() (start, end *time.Time) {
+	if i.certificate == nil {
+		return nil, nil
+	}
+	return &i.certificate.NotBefore, &i.certificate.NotAfter
+}
+
 // join names the data plane. What it says about its cluster must be what its
 // identity proves: a project that made a mistake must know it, and not receive
 // the configuration of another one.

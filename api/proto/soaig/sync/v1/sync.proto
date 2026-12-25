@@ -78,6 +78,11 @@ message Report {
   uint64 snapshot_version = 2;
   // Status document of the gateway, as served on its /status endpoint.
   bytes status = 3;
+  // When the certificate that the agent has on its disk expires. The one of an open
+  // connection may be older. Absent with the token of a pod.
+  google.protobuf.Timestamp certificate_expires_at = 4;
+  // When this certificate started: one that lives for a few days is replaced later.
+  google.protobuf.Timestamp certificate_starts_at = 5;
 }
 
 // Calls that have a price, counted since the gateway started. These are totals: the

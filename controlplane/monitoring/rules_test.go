@@ -140,6 +140,58 @@ func TestCertificates(t *testing.T) {
 		"certificate_not_issued:w::failing", "certificate_not_issued:w::refused")
 }
 
+func TestFileCertificates(t *testing.T) {
+	in := func(cluster, host string, left time.Duration) monitoring.FileCertificate {
+		return monitoring.FileCertificate{Cluster: cluster, Host: host, NotAfter: now.Add(left)}
+	}
+	check(t, "files", monitoring.Observation{FileCertificates: []monitoring.FileCertificate{
+		in("eu", "fine", 15*24*time.Hour), in("eu", "soon", time.Hour), in("eu", "soon", 48*time.Hour), in("us", "soon", 300*24*time.Hour),
+		// One gateway missed the replacement.
+		in("", "over", 300*24*time.Hour), in("", "over", -time.Hour),
+	}}, "certificate_expired:::over", "certificate_expiring::eu:soon")
+}
+
+func TestGatewayCertificates(t *testing.T) {
+	gateway := func(name, cluster string, ephemeral bool, silence, left time.Duration) monitoring.Gateway {
+		return monitoring.Gateway{
+			Name: name, Cluster: cluster, Ephemeral: ephemeral, Silence: silence, Online: silence < time.Minute, Certificate: &monitoring.Lifetime{Start: now.Add(left - 365*24*time.Hour), End: now.Add(left)},
+		}
+	}
+	o := monitoring.Observation{Gateways: []monitoring.Gateway{
+		gateway("fine", "", false, 0, 15*24*time.Hour), gateway("soon", "", false, 0, time.Hour), {Name: "pod", Online: true},
+		gateway("eu.a", "eu", true, 0, time.Hour), gateway("eu.b", "eu", true, 0, 2*time.Hour),
+		// Stopped before its certificate was replaced.
+		gateway("us.a", "us", true, time.Hour, time.Hour), gateway("us.b", "us", true, 0, 300*24*time.Hour),
+		gateway("cut", "", false, time.Hour, -time.Hour), gateway("forgotten", "", false, 25*time.Hour, -time.Hour),
+	}}
+	check(t, "gateways", o, "certificate_expired:::cut", "certificate_expiring:::soon", "certificate_expiring::eu:", "gateway_offline:::cut")
+	for _, p := range monitoring.Detect(o) {
+		if p.Cluster == "eu" && !strings.HasPrefix(p.Message, "The certificate that links the cluster eu to the control plane expires on ") {
+			t.Error(p.Message)
+		}
+	}
+}
+
+// One that is replaced every few days is not a problem from its first day.
+func TestShortCertificates(t *testing.T) {
+	for days, left := range map[int]time.Duration{1: 8, 10: 80, 30: 240, 42: 336, 3650: 336} {
+		lasting := func(left time.Duration) monitoring.Observation {
+			end := now.Add(left)
+			return monitoring.Observation{ControlPlaneCertificate: &monitoring.Lifetime{Start: end.AddDate(0, 0, -days), End: end}}
+		}
+		check(t, "far", lasting(left*time.Hour))
+		check(t, "soon", lasting(left*time.Hour-time.Second), "control_plane_certificate:::")
+	}
+}
+
+func TestControlPlaneCertificate(t *testing.T) {
+	check(t, "far", monitoring.Observation{ControlPlaneCertificate: &monitoring.Lifetime{End: now.Add(15 * 24 * time.Hour)}})
+	check(t, "soon", monitoring.Observation{ControlPlaneCertificate: &monitoring.Lifetime{End: now.Add(time.Hour)}}, "control_plane_certificate:::")
+	if !monitoring.OfPlatform(monitoring.ControlPlaneCertificate) {
+		t.Error("it is for the administrators only")
+	}
+}
+
 func TestControlPlane(t *testing.T) {
 	check(t, "a forgotten password", monitoring.Observation{WrongPasswords: 9})
 	check(t, "all", monitoring.Observation{WrongPasswords: 10, RefusedGateways: []string{"old"}, Administrators: []string{"user ada"}},

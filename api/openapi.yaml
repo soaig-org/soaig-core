@@ -2788,7 +2788,7 @@ paths:
       - Audit
       operationId: listChanges
       summary: List what changed, the latest first
-      description: Only what the caller may read. Changes of users and clusters are for administrators.
+      description: Only what the caller may read. Changes of users, of their tokens and of clusters are for administrators.
       parameters:
       - name: workspace
         in: query
@@ -3407,7 +3407,7 @@ components:
           - delete
         workspace:
           type: string
-          description: Absent when a user, a group, a cluster or an installed plugin changed.
+          description: Absent when a user, a token of a user, a group, a cluster or an installed plugin changed.
         kind:
           enum:
           - upstream
@@ -3418,6 +3418,7 @@ components:
           - plugin
           - workspace
           - user
+          - token
           - cluster
           - group
           - ban
@@ -4073,6 +4074,11 @@ components:
               description: Load of each worker over the last minute. One that has just started is missing.
               items:
                 $ref: '#/components/schemas/WorkerLoad'
+        certificate_expires_at:
+          type: string
+          format: date-time
+          description: |-
+            When the certificate that links it to the control plane expires. Missing for a pod, which proves its identity with a token.
         first_seen_at:
           $ref: '#/components/schemas/Time'
         last_seen_at:

@@ -27,6 +27,12 @@ func reload(dir string) (*tls.Certificate, error) {
 	return &cert, err
 }
 
+// Certificate reads the one of dir, as the next handshake will show it.
+func Certificate(dir string) (*x509.Certificate, error) {
+	cert, err := reload(dir)
+	return cert.Leaf, err
+}
+
 // ServerTLS requires a client certificate signed by the authority of dir.
 func ServerTLS(dir string) (*tls.Config, error) {
 	pool, err := loadPool(dir)

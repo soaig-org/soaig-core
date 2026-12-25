@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/controlplane/syncserver"
@@ -162,10 +163,10 @@ func start(t *testing.T, secure bool) fixture {
 func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure bool) fixture {
 	t.Helper()
 	dir := t.TempDir()
-	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1", "not a name"}); err != nil {
+	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1", "not a name"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
-	if err := pki.GenerateClusters(dir, []string{"payments", "new"}); err != nil {
+	if err := pki.GenerateClusters(dir, []string{"payments", "new"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	creds := insecure.NewCredentials()
@@ -304,7 +305,7 @@ func TestStateIsRecorded(t *testing.T) {
 		}
 	}
 	send(t, s, hello(0))
-	if got := next(); got.Name != "node-1" || got.AgentVersion != "1" {
+	if got := next(); got.Name != "node-1" || got.AgentVersion != "1" || got.CertificateStartsAt == nil || got.CertificateExpiresAt == nil {
 		t.Errorf("%+v", got)
 	}
 	ack := func(version uint64, problem string) {
@@ -320,6 +321,13 @@ func TestStateIsRecorded(t *testing.T) {
 	}
 	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: &syncpb.Report{SnapshotVersion: 4, Status: []byte(`{}`)}}})
 	if got := next(); got.SnapshotVersion != 4 || string(got.Status) != "{}" {
+		t.Errorf("%+v", got)
+	}
+	// The agent has a new certificate, that this connection does not show.
+	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: &syncpb.Report{
+		CertificateStartsAt: &timestamppb.Timestamp{Seconds: 30}, CertificateExpiresAt: &timestamppb.Timestamp{Seconds: 60},
+	}}})
+	if got := next(); got.CertificateStartsAt.Unix() != 30 || got.CertificateExpiresAt.Unix() != 60 {
 		t.Errorf("%+v", got)
 	}
 	if err := s.CloseSend(); err != nil {

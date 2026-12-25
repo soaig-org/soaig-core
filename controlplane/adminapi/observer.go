@@ -27,10 +27,11 @@ func NewObserver(options Options) func(context.Context) (monitoring.Observation,
 	everything := caller{Caller: store.Caller{Name: "monitoring", Rights: store.Rights{Administrator: true}}}
 	return func(ctx context.Context) (monitoring.Observation, error) {
 		o := monitoring.Observation{Now: s.Now(), Bans: map[string]int{}}
+		o.ControlPlaneCertificate = s.ownLifetime()
 		o.WrongPasswords, o.RefusedGateways = s.Signals.Recent()
 		ctx = context.WithValue(ctx, callerKey{}, everything)
 		for _, observe := range []func(context.Context, *monitoring.Observation) error{
-			s.observeGateways, s.observeServices, s.observeAttacks, s.observeBudgets, s.observeCostBudgets, s.observeCertificates, s.observeAdministrators,
+			s.observeGateways, s.observeServices, s.observeAttacks, s.observeBudgets, s.observeCostBudgets, s.observeCertificates, s.observeFileCertificates, s.observeAdministrators,
 		} {
 			if err := observe(ctx, &o); err != nil {
 				return o, err
@@ -47,6 +48,7 @@ func (s *server) observeGateways(ctx context.Context, o *monitoring.Observation)
 			Name: node.Name, Cluster: node.Cluster, Ephemeral: node.Ephemeral, Silence: o.Now.Sub(node.LastSeenAt),
 			Online: !s.silent(node.LastSeenAt), Saturated: loadOf(node).Saturated,
 			ConfigurationRefused: node.LastError != "", UpgradeNeeded: node.UpgradeNeeded,
+			Certificate: lifetimeOf(node.DataPlane),
 		})
 	}
 	return err
@@ -137,6 +139,52 @@ func (s *server) observeCertificates(ctx context.Context, o *monitoring.Observat
 		o.Certificates = append(o.Certificates, monitoring.Certificate(h))
 	}
 	return err
+}
+
+// lifetimeOf is nil for a pod.
+func lifetimeOf(node store.DataPlane) *monitoring.Lifetime {
+	if node.CertificateStartsAt == nil || node.CertificateExpiresAt == nil {
+		return nil
+	}
+	return &monitoring.Lifetime{Start: *node.CertificateStartsAt, End: *node.CertificateExpiresAt}
+}
+
+// ownLifetime is nil when the certificate cannot be read: the other problems must still
+// be found.
+func (s *server) ownLifetime() *monitoring.Lifetime {
+	if s.Certificate == nil {
+		return nil
+	}
+	certificate, err := s.Certificate()
+	if err != nil {
+		s.Logger.Error("cannot read the certificate of the control plane", "error", err)
+		return nil
+	}
+	return &monitoring.Lifetime{Start: certificate.NotBefore, End: certificate.NotAfter}
+}
+
+// certificateHost may have a wildcard. A sentence does not pass.
+var certificateHost = regexp.MustCompile(`^[a-z0-9*._-]{1,253}$`)
+
+func (s *server) observeFileCertificates(ctx context.Context, o *monitoring.Observation) error {
+	return s.joinReports(ctx, s.Store.FileCertificates, func(latest store.Report, _ func(string) bool) error {
+		// Written by dataplane/soaig/certificates.lua.
+		var report []struct {
+			Host      string   `json:"host"`
+			ExpiresAt unixTime `json:"expires_at"`
+		}
+		if err := json.Unmarshal(latest.Content, &report); err != nil {
+			return err
+		}
+		for _, c := range report {
+			if certificateHost.MatchString(c.Host) {
+				o.FileCertificates = append(o.FileCertificates, monitoring.FileCertificate{
+					Cluster: latest.Cluster, Host: c.Host, NotAfter: c.ExpiresAt.Time,
+				})
+			}
+		}
+		return nil
+	})
 }
 
 // observeAdministrators reads who received every right lately, a user or a group.

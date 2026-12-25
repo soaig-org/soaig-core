@@ -2,6 +2,7 @@
 local activity = require "soaig.activity"
 local bans = require "soaig.bans"
 local budgets = require "soaig.budgets"
+local certificates = require "soaig.certificates"
 local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local cost_budgets = require "soaig.cost_budgets"
@@ -110,6 +111,7 @@ function _M.report()
   status.activity.budgets = budgets.report(snapshot)
   status.activity.missing_secrets = secrets.missing(snapshot)
   status.activity.bans = bans.report(snapshot)
+  status.activity.certificates = certificates.report()
   for subject, items in pairs(plugins.reports()) do
     -- A plugin cannot replace what the gateway says itself.
     status.activity[subject] = status.activity[subject] or items

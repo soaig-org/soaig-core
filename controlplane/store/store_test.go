@@ -316,7 +316,7 @@ func TestDataPlanes(t *testing.T) {
 	for _, node := range []store.DataPlane{
 		{Name: "b", AgentVersion: "1"},
 		{Name: "a", SnapshotVersion: 2, Status: json.RawMessage(`{"workers":4}`), LastError: "oops"},
-		{Name: "a", SnapshotVersion: 3, Status: json.RawMessage(`{"workers":8}`)},
+		{Name: "a", SnapshotVersion: 3, Status: json.RawMessage(`{"workers":8}`), CertificateStartsAt: new(time.Unix(30, 0)), CertificateExpiresAt: new(time.Unix(60, 0))},
 	} {
 		if err := s.SaveDataPlane(ctx, node); err != nil {
 			t.Fatal(err)
@@ -329,6 +329,10 @@ func TestDataPlanes(t *testing.T) {
 	if a := nodes[0]; a.SnapshotVersion != 3 || a.LastError != "" || !strings.Contains(string(a.Status), "8") || a.LastSeenAt.IsZero() {
 		t.Errorf("%+v", a)
 	}
+	start, end := nodes[0].CertificateStartsAt, nodes[0].CertificateExpiresAt
+	if start == nil || start.Unix() != 30 || end == nil || end.Unix() != 60 || nodes[1].CertificateStartsAt != nil || nodes[1].CertificateExpiresAt != nil {
+		t.Errorf("%v, %v, %+v", start, end, nodes[1])
+	}
 	if string(nodes[1].Status) != "{}" {
 		t.Errorf("%s", nodes[1].Status)
 	}
@@ -337,7 +341,7 @@ func TestDataPlanes(t *testing.T) {
 func TestReports(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
-		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}],"countries":[{"country":"FR"}]}}`)},
+		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}],"countries":[{"country":"FR"}],"certificates":[{"host":"a"}]}}`)},
 		{Name: "b", Status: json.RawMessage(`{"activity":{"services":[]}}`)},
 		{Name: "older-version", Status: json.RawMessage(`{"workers":4}`)},
 	} {
@@ -363,6 +367,10 @@ func TestReports(t *testing.T) {
 	}
 	got, err = s.Countries(ctx)
 	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"country": "FR"}]` {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got, err = s.FileCertificates(ctx)
+	if err != nil || len(got) != 1 || got[0].Cluster != "shop" || string(got[0].Content) != `[{"host": "a"}]` {
 		t.Errorf("%+v, %v", got, err)
 	}
 	nodes, err := s.DataPlanes(ctx)
@@ -412,6 +420,7 @@ func TestLostDatabase(t *testing.T) {
 		"Activities":       func() error { _, err := s.Activities(ctx); return err },
 		"Findings":         func() error { _, err := s.Findings(ctx); return err },
 		"Countries":        func() error { _, err := s.Countries(ctx); return err },
+		"FileCertificates": func() error { _, err := s.FileCertificates(ctx); return err },
 		"TokenBudgets":     func() error { _, err := s.TokenBudgets(ctx); return err },
 		"Bans":             func() error { _, err := s.Bans(ctx); return err },
 		"LiftedBans":       func() error { _, err := s.LiftedBans(ctx); return err },
