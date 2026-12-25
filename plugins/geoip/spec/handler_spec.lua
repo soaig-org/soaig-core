@@ -1,24 +1,25 @@
 local soaig = require "soaig"
 local plugin = require "plugins.geoip.handler"
-local traffic = require "soaig.traffic"
+local countries = require "plugins.geoip.countries"
+local traffic = require "plugins.geoip.traffic"
 
 describe("geoip", function()
   local country
-  local find = soaig.request.country
+  local real = { of = countries.of, open = countries.open, refresh = countries.refresh }
 
   before_each(function()
     traffic.flush()
     helpers.reset()
-    soaig.request.country = function() return country end
+    countries.of = function(address) return address == "bytes" and country or nil end
   end)
   after_each(function()
-    soaig.request.country = find
+    countries.of, countries.open, countries.refresh = real.of, real.open, real.refresh
     helpers.reset()
   end)
 
   local function call(config, from, headers, address)
     country = from
-    local request = helpers.context({ headers = headers, var = { remote_addr = address } })
+    local request = helpers.context({ headers = headers, var = { remote_addr = address, binary_remote_addr = "bytes" } })
     plugin.access(plugin.prepare(config))
     return request
   end
@@ -72,6 +73,7 @@ describe("geoip", function()
   it("tells the country to the plugins that write logs, refused or not", function()
     assert.equal("FR", call({}, "FR").ctx.soaig.annotations.country)
     assert.equal("US", call({ deny = { "US" } }, "US").ctx.soaig.annotations.country)
+    assert.equal("US", soaig.request.country())
   end)
 
   it("shows the requests to the portal by country, refused or not", function()
@@ -83,5 +85,38 @@ describe("geoip", function()
       { workspace = "default", country = "FR", requests = 2 },
       { workspace = "default", country = "XX", requests = 1 },
     }, traffic.report())
+  end)
+
+  describe("beside the requests", function()
+    local now, opened, refreshed
+
+    before_each(function()
+      now, refreshed = 1000, {}
+      helpers.request().time = function() return now end
+      countries.open = function(given, folder) opened = { given, folder } end
+      countries.refresh = function(given, folder) refreshed[#refreshed + 1] = { given, folder } end
+      plugin.init("/plugins/geoip")
+    end)
+
+    it("reads the database of its folder when it starts", function()
+      assert.same({ nil, "/plugins/geoip" }, opened)
+    end)
+
+    it("shares its counts every second, for the control plane", function()
+      traffic.count("shop", "FR")
+      assert.same({}, plugin.report().countries)
+      plugin.every_second()
+      assert.same({ { workspace = "shop", country = "FR", requests = 1 } }, plugin.report().countries)
+    end)
+
+    it("looks at its database every minute", function()
+      now = now + 59
+      plugin.every_second()
+      assert.same({}, refreshed)
+      now = now + 1
+      plugin.every_second()
+      plugin.every_second()
+      assert.same({ { nil, "/plugins/geoip" } }, refreshed)
+    end)
   end)
 end)

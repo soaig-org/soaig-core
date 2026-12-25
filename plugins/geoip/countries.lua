@@ -1,12 +1,10 @@
 --- Countries of the addresses, from a database in the MaxMind DB format. The file
 -- can be replaced without a restart.
-local file = require "soaig.file"
-local mmdb = require "soaig.mmdb"
-local plugins = require "soaig.plugins"
+local file = require "plugins.geoip.file"
+local mmdb = require "plugins.geoip.mmdb"
 
 local _M = {}
 
-local SCAN_SECONDS = 60
 local IMAGE_DATABASE = "/opt/soaig/geoip/country.mmdb"
 local MAPPED = ("\0"):rep(10) .. "\255\255"
 
@@ -21,14 +19,13 @@ local function code_of(record)
 end
 
 --- Path of the database: the one that the operator gave, else the one in the package of
--- the plugin geoip, else the one of the image.
-function _M.path(given)
+-- the plugin, whose folder this is, else the one of the image.
+function _M.path(given, folder)
   if given and given ~= "" then
     return given
   end
-  local geoip = plugins.get("geoip")
-  local packaged = geoip and plugins.folder(geoip) .. "/country.mmdb"
-  return packaged and file.exists(packaged) and packaged or IMAGE_DATABASE
+  local packaged = folder .. "/country.mmdb"
+  return file.exists(packaged) and packaged or IMAGE_DATABASE
 end
 
 --- Loads the file if it changed. Returns nil and a message when it cannot be used:
@@ -81,23 +78,18 @@ function _M.of(address)
   return code or nil
 end
 
---- Reads the database in the master process, whose memory the workers share. A
--- gateway must not start without the countries that it has to refuse.
-function _M.init(given)
-  assert(load(_M.path(given)))
+--- Reads the database. A gateway must not start without the countries that it has to
+-- refuse.
+function _M.open(given, folder)
+  assert(load(_M.path(given, folder)))
 end
 
---- Follows the changes of the file, and of the installed plugin.
-function _M.init_worker(given)
-  assert(ngx.timer.every(SCAN_SECONDS, function(premature)
-    if premature then
-      return
-    end
-    local ok, err = load(_M.path(given))
-    if not ok then
-      ngx.log(ngx.ERR, "countries not loaded: ", err)
-    end
-  end))
+--- Follows the changes of the file.
+function _M.refresh(given, folder)
+  local ok, err = load(_M.path(given, folder))
+  if not ok then
+    ngx.log(ngx.ERR, "countries not loaded: ", err)
+  end
 end
 
 return _M

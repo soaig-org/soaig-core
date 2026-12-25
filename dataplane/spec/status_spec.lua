@@ -71,8 +71,18 @@ describe("status", function()
     assert.same({
       services = {}, consumers = {}, findings = { counts = {}, countries = {}, rules = {}, requests = {} }, bans = {}, budgets = {},
       missing_secrets = {},
-      countries = {},
     }, private.activity)
+  end)
+
+  it("adds what the plugins report, unless the gateway says it itself", function()
+    config.current = function() end
+    local plugins = require "soaig.plugins"
+    local reports = plugins.reports
+    plugins.reports = function() return { countries = { { country = "FR" } }, bans = { "mine" } } end
+    local _, private = answer("report")
+    plugins.reports = reports
+    assert.same({ { country = "FR" } }, private.activity.countries)
+    assert.same({}, private.activity.bans)
   end)
 
   it("gives the costs to the agent, once", function()

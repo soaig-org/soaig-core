@@ -9,7 +9,6 @@ local cjson = require "cjson.safe"
 local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
-local countries = require "soaig.countries"
 local engines = require "soaig.engines"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
@@ -17,6 +16,7 @@ local grpc = require "soaig.grpc"
 local held = require "soaig.held"
 local http = require "soaig.http"
 local lrucache = require "resty.lrucache"
+local memory = require "soaig.memory"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local queue = require "soaig.queue"
@@ -25,11 +25,10 @@ local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
-local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.7.0",
+  version = "0.8.0",
   request = {},
   response = {},
   route = {},
@@ -43,6 +42,8 @@ local soaig = {
   -- time leaves. With `shared`, they are also in Redis for the other gateways, and `get`
   -- is only for the access phase.
   cache = { get = cache.get, set = cache.set },
+  -- Counts of a plugin that the workers share, see soaig.memory: soaig.memory("my-plugin").
+  memory = memory.of,
   metrics = { define = metrics.define, labels = metrics.labels, inc = metrics.inc, observe = metrics.observe },
   -- Counters in memory, see soaig.counters.
   counters = { get = counters.get, add = counters.add, enter = counters.enter, leave = counters.leave },
@@ -65,7 +66,6 @@ local soaig = {
   costs = {},
   -- Clients refused for a while, see soaig.bans.
   bans = { use = bans.use, add = bans.add, claim = bans.claim, hold = bans.hold },
-  traffic = {},
   llm = {},
 }
 
@@ -90,6 +90,16 @@ end
 -- Takes the handler, and returns the socket.
 function soaig.start_engine(handler)
   return engines.want(handler.name, handler.version, plugins.folder(handler))
+end
+
+-- Reserved by ISO 3166 for private use: the plugin geoip writes it when it finds nothing.
+local UNKNOWN_COUNTRY = "XX"
+
+--- Country of the client, when a plugin found it before this one. Nobody looks for it
+-- on a route that does not ask for it.
+local function known_country(ctx)
+  local country = ctx.annotations and ctx.annotations.country
+  return country and country:match("^%u%u$")
 end
 
 -- request -------------------------------------------------------------------
@@ -152,10 +162,12 @@ function soaig.request.ip()
   return ngx.var.remote_addr
 end
 
---- Country of this address, as two letters such as "FR". Returns nil when it is not
--- known: a private address, for instance.
+--- Country of the client, as two letters such as "FR", once the plugin geoip found it
+-- on this route. Returns nil before that, and when it is not known: a private address,
+-- for instance.
 function soaig.request.country()
-  return countries.of(ngx.var.binary_remote_addr)
+  local country = known_country(context())
+  return country ~= UNKNOWN_COUNTRY and country or nil
 end
 
 --- Tells whether the plugins let the request go to its service, for the log phase.
@@ -610,13 +622,6 @@ function soaig.secrets.get(name)
   return secrets.get(context().route.workspace, name)
 end
 
---- Country of the client, when a plugin found it before this one. Nobody looks for it
--- on a route that does not ask for it.
-local function known_country(ctx)
-  local country = ctx.annotations and ctx.annotations.country
-  return country and country:match("^%u%u$")
-end
-
 --- Tells the other plugins what this one found in the request, without showing it. `found`
 -- has the fields of soaig.findings.record.
 function soaig.findings.note(found)
@@ -711,12 +716,6 @@ function soaig.bans.find(address)
   local client = bans.find(ctx.snapshot, ctx.route.workspace, addresses.holder(address))
   client.country = known_country(ctx)
   return client
-end
-
---- Shows a request on the map of the portal, under the country of its client: a code of
--- two letters, or XX when it is unknown. For the access phase, once for each request.
-function soaig.traffic.count_country(country)
-  traffic.count_country(context().route.workspace, country)
 end
 
 -- models --------------------------------------------------------------------

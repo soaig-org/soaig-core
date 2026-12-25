@@ -21,6 +21,9 @@ local own = {}
 local accepts_installed = false
 local installed = {}
 
+-- Versions before these call functions that left the SDK.
+local OLDEST = { geoip = "0.3.0" }
+
 local function validate(name, handler)
   if type(handler) ~= "table" then
     return nil, "handler.lua must return a table"
@@ -37,6 +40,17 @@ local function validate(name, handler)
     end
   end
   return nil, "no phase implemented"
+end
+
+--- Calls the optional function `init` of a plugin, with its folder, before it serves:
+-- in the master process for the plugins of the image, whose memory the workers then
+-- share. Its error refuses the plugin.
+local function start(handler, folder)
+  if not handler.init then
+    return true
+  end
+  local ok, err = pcall(handler.init, folder)
+  return ok, not ok and "it does not start: " .. tostring(err) or nil
 end
 
 local function is_older(version, other)
@@ -69,7 +83,16 @@ local function load_handler(name)
   if not valid then
     return nil, "plugin '" .. name .. "' is invalid: " .. err
   end
-  folders[handler] = (package.searchpath("plugins." .. name .. ".handler", package.path) or ""):match("^(.*)/")
+  if OLDEST[name] and is_older(handler.version, OLDEST[name]) then
+    return nil, "plugin '" .. name .. "' " .. handler.version .. " is too old for this gateway: install "
+      .. OLDEST[name] .. " or later"
+  end
+  local folder = (package.searchpath("plugins." .. name .. ".handler", package.path) or ""):match("^(.*)/")
+  folders[handler] = folder
+  valid, err = start(handler, folder)
+  if not valid then
+    return nil, "plugin '" .. name .. "' cannot be loaded: " .. err
+  end
   local newer = _M.outdated(handler)
   if newer then
     ngx.log(ngx.WARN, "the installed plugin ", name, " ", handler.version, " replaces the version ", newer,
@@ -133,6 +156,13 @@ local function load_version(name, version, folder)
   return handler, previous
 end
 
+--- Tells whether the control plane sends a version that calls what left the SDK, when
+-- the image has one that works. Refusing it would refuse the whole configuration, and a
+-- gateway that restarts after its update would serve nothing.
+local function is_left_behind(name, version)
+  return OLDEST[name] ~= nil and own[name] ~= nil and is_older(version, OLDEST[name])
+end
+
 --- Makes the plugins that come with a configuration available, before it is compiled.
 -- `packages` holds their versions by name. Returns a function that undoes it, or nil and a
 -- message.
@@ -150,7 +180,11 @@ function _M.install(packages, folder)
   end
   for name, wanted_package in pairs(accepts_installed and packages or {}) do
     local handler = installed[name]
-    if not handler or handler.version ~= wanted_package.version then
+    if is_left_behind(name, wanted_package.version) then
+      ngx.log(ngx.WARN, "the installed plugin ", name, " ", wanted_package.version,
+        " is too old for this gateway, which uses its own: install ", OLDEST[name], " or later")
+      handler = own[name]
+    elseif not handler or handler.version ~= wanted_package.version then
       local previous
       handler, previous = load_version(name, wanted_package.version, folder)
       if not handler then
@@ -176,6 +210,43 @@ end
 
 function _M.get(name)
   return registry[name]
+end
+
+--- Calls the optional function `every_second` of the plugins, in each worker: there, they
+-- share what they counted, or look at what changed. A failure of one does not stop the
+-- others.
+function _M.every_second()
+  for name, handler in pairs(registry) do
+    if handler.every_second then
+      local ok, err = xpcall(handler.every_second, debug.traceback)
+      if not ok then
+        ngx.log(ngx.ERR, "plugin ", name, " failed in every_second: ", err)
+      end
+    end
+  end
+end
+
+--- What a plugin tells the control plane, from its optional function `report`: a table of
+-- lists by name, which join the activity of the gateway.
+local function report_of(name, handler)
+  if not handler.report then
+    return {}
+  end
+  local ok, report = pcall(handler.report)
+  if not ok then
+    ngx.log(ngx.ERR, "plugin ", name, " failed in report: ", report)
+  end
+  return ok and type(report) == "table" and report or {}
+end
+
+function _M.reports()
+  local reports = {}
+  for name, handler in pairs(registry) do
+    for subject, items in pairs(report_of(name, handler)) do
+      reports[subject] = items
+    end
+  end
+  return reports
 end
 
 function _M.versions()
