@@ -49,7 +49,7 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 	a.logger.Info("connected to the control plane", "address", a.ControlPlane, "snapshot", version)
 
 	go a.report(ctx, c, status, version)
-	return true, a.receive(ctx, c)
+	return true, a.receive(ctx, c, version)
 }
 
 // report sends the state of the gateway at regular intervals, starting with the
@@ -72,66 +72,119 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 	}
 }
 
-// receive applies and acknowledges snapshots until the stream ends. One that
-// failed for a reason that may pass, such as a full disk, is tried again: the
-// control plane only sends it once.
-func (a *agent) receive(ctx context.Context, c *connection) error {
-	snapshots := make(chan *syncpb.Snapshot)
-	ended := make(chan error, 1)
-	go func() { ended <- listen(ctx, c, snapshots) }()
+// inbox holds what the control plane sent and the gateway does not have yet.
+type inbox struct {
+	*connection
+	snapshot     *syncpb.Snapshot
+	certificates *syncpb.Certificates
+	// running is the version of the snapshot that the gateway runs.
+	running uint64
+	// refusal is the last error of the snapshots, and unsaved the one of the certificates.
+	refusal, unsaved string
+}
 
-	var pending *syncpb.Snapshot
+// receive applies what the control plane sends until the stream ends. What failed for a
+// reason that may pass, such as a full disk, is tried again: the control plane only sends
+// it once.
+func (a *agent) receive(ctx context.Context, c *connection, version uint64) error {
+	messages := make(chan *syncpb.ControlMessage)
+	ended := make(chan error, 1)
+	go func() { ended <- listen(ctx, c, messages) }()
+
+	box := &inbox{connection: c, running: version}
 	var retry <-chan time.Time // nil, so never ready, when nothing is pending
 	for {
 		select {
 		case err := <-ended:
 			return err
-		case pending = <-snapshots:
+		case message := <-messages: // one of a newer control plane holds neither
+			if snapshot := message.GetSnapshot(); snapshot != nil {
+				box.snapshot = snapshot
+			}
+			if certificates := message.GetCertificates(); certificates != nil {
+				box.certificates = certificates
+			}
 		case <-retry:
 		}
-		again, err := a.answer(ctx, c, pending)
-		if err != nil {
+		if err := a.empty(ctx, box); err != nil {
 			return err
 		}
 		retry = nil
-		if again {
+		if box.snapshot != nil || box.certificates != nil {
 			retry = time.After(a.RetryPeriod)
 		}
 	}
 }
 
-// listen passes on the snapshots until the stream ends.
-func listen(ctx context.Context, c *connection, snapshots chan<- *syncpb.Snapshot) error {
+// listen passes on the messages until the stream ends.
+func listen(ctx context.Context, c *connection, messages chan<- *syncpb.ControlMessage) error {
 	for {
 		message, err := c.stream.Recv()
 		if err != nil {
 			return err
 		}
-		snapshot := message.GetSnapshot()
-		if snapshot == nil {
-			continue // sent by a newer control plane
-		}
 		select {
-		case snapshots <- snapshot:
+		case messages <- message:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
 }
 
-// answer applies a snapshot and acknowledges it. It returns whether to try again.
-func (a *agent) answer(ctx context.Context, c *connection, snapshot *syncpb.Snapshot) (again bool, err error) {
-	ack := &syncpb.Ack{Version: snapshot.GetVersion()}
-	if err := a.apply(ctx, snapshot); err != nil {
-		again = !isFinal(err)
-		a.logger.Error("snapshot not applied, the gateway keeps the previous one", "version", snapshot.GetVersion(), "error", err, "retry", again)
-		ack.Error = err.Error()
-	} else {
-		a.logger.Info("snapshot applied", "version", snapshot.GetVersion())
-		select {
-		case a.applied <- struct{}{}:
-		default: // already told
+// empty gives the gateway what waits for it. What must be tried again stays in the box.
+func (a *agent) empty(ctx context.Context, box *inbox) error {
+	if box.certificates != nil {
+		if err := a.answerCertificates(box); err != nil {
+			return err
 		}
 	}
-	return again, c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Ack{Ack: ack}})
+	if box.snapshot == nil {
+		return nil
+	}
+	return a.answer(ctx, box)
+}
+
+// answer applies the snapshot and acknowledges it.
+func (a *agent) answer(ctx context.Context, box *inbox) error {
+	version := box.snapshot.GetVersion()
+	err := a.apply(ctx, box.snapshot)
+	again := err != nil && !isFinal(err)
+	if !again {
+		box.snapshot = nil
+	}
+	if err != nil {
+		a.logger.Error("snapshot not applied, the gateway keeps the previous one", "version", version, "error", err, "retry", again)
+		box.refusal = err.Error()
+		return box.acknowledge(version, box.refusal)
+	}
+	a.logger.Info("snapshot applied", "version", version)
+	box.running, box.refusal = version, ""
+	select {
+	case a.applied <- struct{}{}:
+	default: // already told
+	}
+	return box.acknowledge(version, "")
+}
+
+// answerCertificates saves the certificates. The control plane only hears of them when
+// they fail, and when they work again.
+func (a *agent) answerCertificates(box *inbox) error {
+	err := a.keep(box.certificates)
+	if err == nil || isFinal(err) {
+		box.certificates = nil
+	}
+	if err != nil {
+		a.logger.Error("the gateway keeps its previous certificates", "error", err)
+		box.unsaved = err.Error()
+		return box.acknowledge(box.running, box.unsaved)
+	}
+	if box.unsaved == "" {
+		return nil
+	}
+	box.unsaved = ""
+	return box.acknowledge(box.running, box.refusal)
+}
+
+func (c *connection) acknowledge(version uint64, problem string) error {
+	return c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Ack{Ack: &syncpb.Ack{Version: version, Error: problem}}})
 }
