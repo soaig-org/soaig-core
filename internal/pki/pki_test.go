@@ -13,13 +13,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
 func generate(t *testing.T, dir string, hosts, nodes []string) {
 	t.Helper()
-	if err := pki.Generate(dir, hosts, nodes); err != nil {
+	if err := pki.Generate(dir, hosts, nodes, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -51,11 +52,11 @@ func handshake(t *testing.T, serverDir, clientDir, host string) (string, error) 
 
 func TestClusters(t *testing.T) {
 	dir := t.TempDir()
-	if err := pki.GenerateClusters(dir, []string{"payments"}); err == nil {
+	if err := pki.GenerateClusters(dir, []string{"payments"}, pki.DefaultLifetime); err == nil {
 		t.Error("a cluster has a certificate without authority")
 	}
 	generate(t, dir, []string{"control-plane"}, []string{"node-1"})
-	if err := pki.GenerateClusters(dir, []string{"payments"}); err != nil {
+	if err := pki.GenerateClusters(dir, []string{"payments"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
 	if name, err := handshake(t, filepath.Join(dir, "control-plane"), filepath.Join(dir, "payments"), "control-plane"); err != nil || name != "payments" {
@@ -73,7 +74,7 @@ func TestClusters(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := pki.GenerateClusters(dir, []string{"file"}); err == nil {
+	if err := pki.GenerateClusters(dir, []string{"file"}, pki.DefaultLifetime); err == nil {
 		t.Error("a folder that cannot be written is ignored")
 	}
 }
@@ -150,7 +151,7 @@ func TestEncryptionKey(t *testing.T) {
 	if err := errors.Join(os.Remove(authority), os.Mkdir(authority, 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pki.Generate(dir, []string{"cp"}, nil); err == nil {
+	if err := pki.Generate(dir, []string{"cp"}, nil, pki.DefaultLifetime); err == nil {
 		t.Error("a key that cannot be read is replaced")
 	}
 }
@@ -204,7 +205,7 @@ func TestGenerateFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := pki.Generate(filepath.Join(dir, "file"), []string{"cp"}, nil); err == nil {
+	if err := pki.Generate(filepath.Join(dir, "file"), []string{"cp"}, nil, pki.DefaultLifetime); err == nil {
 		t.Error("a file is accepted as a folder")
 	}
 	generate(t, dir, []string{"cp"}, nil)
@@ -213,7 +214,7 @@ func TestGenerateFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := pki.Generate(dir, nil, []string{"node"}); err == nil {
+	if err := pki.Generate(dir, nil, []string{"node"}, pki.DefaultLifetime); err == nil {
 		t.Error("a node that cannot be written must be reported")
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "control-plane")); err != nil {
@@ -222,10 +223,10 @@ func TestGenerateFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "control-plane"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := pki.Generate(dir, []string{"cp"}, nil); err == nil {
+	if err := pki.Generate(dir, []string{"cp"}, nil, pki.DefaultLifetime); err == nil {
 		t.Error("a control plane that cannot be written must be reported")
 	}
-	if err := pki.Generate(dir, []string{"é"}, nil); err == nil {
+	if err := pki.Generate(dir, []string{"é"}, nil, pki.DefaultLifetime); err == nil {
 		t.Error("a name that no certificate can hold is accepted")
 	}
 	for _, file := range []string{pki.VerifyingFile, pki.SigningFile} {
@@ -235,7 +236,7 @@ func TestGenerateFailures(t *testing.T) {
 	}
 	// The authority must never be replaced silently: existing nodes would be cut off.
 	before, _ := os.ReadFile(filepath.Join(dir, "authority", pki.CAFile))
-	_ = pki.Generate(dir, []string{"cp"}, nil)
+	_ = pki.Generate(dir, []string{"cp"}, nil, pki.DefaultLifetime)
 	after, _ := os.ReadFile(filepath.Join(dir, "authority", pki.CAFile))
 	if string(before) != string(after) {
 		t.Error("an incomplete authority was replaced")
@@ -263,7 +264,34 @@ func TestForeignAuthority(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := pki.Generate(dir, []string{"cp"}, nil); err == nil || !strings.Contains(err.Error(), "ECDSA") {
+	if err := pki.Generate(dir, []string{"cp"}, nil, pki.DefaultLifetime); err == nil || !strings.Contains(err.Error(), "ECDSA") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestLifetime(t *testing.T) {
+	dir := t.TempDir()
+	const day = 24 * time.Hour
+	lasts := func(name string) time.Duration {
+		certificate, err := pki.Certificate(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return time.Until(certificate.NotAfter).Round(day)
+	}
+	if err := errors.Join(
+		pki.Generate(dir, []string{"cp"}, []string{"node"}, 7*day), pki.GenerateClusters(dir, []string{"payments"}, 500*day),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if lasts("control-plane") != 7*day || lasts("node") != 7*day || lasts("payments") != 500*day {
+		t.Errorf("%s, %s, %s", lasts("control-plane"), lasts("node"), lasts("payments"))
+	}
+	// Not longer than the authority.
+	if err := pki.Generate(dir, nil, []string{"node"}, 5000*day); err != nil {
+		t.Fatal(err)
+	}
+	if lasts("node") != 3650*day {
+		t.Errorf("%s", lasts("node"))
 	}
 }

@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/soaig-org/soaig-core/internal/config"
 )
 
 // Token opens the Admin API to a script, with the rights of its user.
@@ -79,12 +82,18 @@ func (s *Store) Tokens(ctx context.Context, user string) ([]Token, error) {
 
 // CreateToken adds a token to a user, with the name, the end date and the scope of wanted.
 func (s *Store) CreateToken(ctx context.Context, user, hash string, wanted Token) (Token, error) {
-	rows, err := s.pool.Query(ctx, `INSERT INTO tokens (hash, user_name, name, expires_at, scope) VALUES ($1, $2, $3, $4, $5)
-		RETURNING name, created_at, expires_at, scope`, hash, user, wanted.Name, wanted.ExpiresAt, wanted.Scope)
-	if err != nil {
-		return Token{}, err
-	}
-	token, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Token])
+	var token Token
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `INSERT INTO tokens (hash, user_name, name, expires_at, scope) VALUES ($1, $2, $3, $4, $5)
+			RETURNING name, created_at, expires_at, scope`, hash, user, wanted.Name, wanted.ExpiresAt, wanted.Scope)
+		if err != nil {
+			return err
+		}
+		if token, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Token]); err != nil {
+			return err
+		}
+		return record(ctx, tx, AuditEntry{Action: config.ActionCreate, Kind: kindToken, Name: token.Name, After: describeToken(token)})
+	})
 	if sqlState(err) == uniqueViolation {
 		return Token{}, ErrConflict
 	}
@@ -93,9 +102,26 @@ func (s *Store) CreateToken(ctx context.Context, user, hash string, wanted Token
 
 // DeleteToken revokes a token of a user.
 func (s *Store) DeleteToken(ctx context.Context, user, name string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM tokens WHERE user_name = $1 AND name = $2", user, name)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `DELETE FROM tokens WHERE user_name = $1 AND name = $2
+			RETURNING name, created_at, expires_at, scope`, user, name)
+		if err != nil {
+			return err
+		}
+		token, err := one(pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Token]))
+		if err != nil {
+			return err
+		}
+		return record(ctx, tx, AuditEntry{Action: config.ActionDelete, Kind: kindToken, Name: name, Before: describeToken(token)})
+	})
+}
+
+// describeToken returns the document of a token in the audit log, never its hash.
+func describeToken(token Token) json.RawMessage {
+	document := struct {
+		ExpiresAt time.Time `json:"expires_at"`
+		Scope     string    `json:"scope,omitempty"`
+	}{token.ExpiresAt, token.Scope}
+	content, _ := json.Marshal(document) // a date and a string always encode
+	return content
 }

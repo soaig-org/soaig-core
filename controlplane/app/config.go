@@ -50,6 +50,8 @@ type Config struct {
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose plugins are trusted.
 	MarketplaceKeys marketplace.Keys
+	// PublicURL is the address of the control plane in the browsers. Empty when it is not known.
+	PublicURL string
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
 }
@@ -100,7 +102,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if err = c.readAddresses(getenv); err != nil {
 		return c, err
 	}
-	if c.OIDC, err = oidcFromEnv(getenv, or); err != nil {
+	if err = c.readPeople(getenv, or); err != nil {
 		return c, err
 	}
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))

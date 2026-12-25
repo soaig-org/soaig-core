@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -187,9 +188,9 @@ func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Sto
 func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
 	return adminapi.Options{
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
-		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger),
+		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
-		CertificateExpiry:    func() (time.Time, error) { return pki.Expiry(c.TLSDir) },
+		Certificate:          func() (*x509.Certificate, error) { return pki.Certificate(c.TLSDir) },
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
 		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,

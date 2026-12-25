@@ -2,6 +2,7 @@ package adminapi_test
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -177,7 +178,9 @@ func observe(t *testing.T, w watched, signals *monitoring.Signals) (monitoring.O
 	t.Helper()
 	return adminapi.NewObserver(adminapi.Options{
 		Store: w, Version: "0.5.0", Signals: signals, Now: func() time.Time { return now },
-		CertificateExpiry: func() (time.Time, error) { return now.Add(time.Hour), nil },
+		Certificate: func() (*x509.Certificate, error) {
+			return &x509.Certificate{NotBefore: now, NotAfter: now.Add(time.Hour)}, nil
+		},
 	})(t.Context())
 }
 
@@ -188,7 +191,7 @@ func TestObserver(t *testing.T) {
 	at := now.Unix()
 	w := watched{fakeStore: fakeStore{
 		nodes: []store.DataPlane{
-			{Name: "g1", Cluster: "shops", AgentVersion: "0.4.0", Status: []byte(`{"saturated":true}`), LastSeenAt: now, LastError: "bad", SnapshotVersion: 5, CertificateExpiresAt: new(now)},
+			{Name: "g1", Cluster: "shops", AgentVersion: "0.4.0", Status: []byte(`{"saturated":true}`), LastSeenAt: now, LastError: "bad", SnapshotVersion: 5, CertificateStartsAt: new(now.Add(-time.Hour)), CertificateExpiresAt: new(now)},
 			{Name: "g2", Cluster: "banks", Status: []byte(`{}`), LastSeenAt: now.Add(-time.Minute), Ephemeral: true},
 		},
 		activities:       []store.Report{report("", 0, `{"services":[{"workspace":"shop","name":"orders","requests":10,"errors":9},{"workspace":"shop","name":"ignore this","requests":1}]}`)},
@@ -225,8 +228,11 @@ func TestObserver(t *testing.T) {
 	if want := (monitoring.FileCertificate{Cluster: "shops", Host: "*.shop.test", NotAfter: time.Unix(60, 0).UTC()}); !slices.Equal(o.FileCertificates, []monitoring.FileCertificate{want}) {
 		t.Errorf("%+v", o.FileCertificates)
 	}
-	if !g.CertificateExpiresAt.Equal(now) || !o.ControlPlaneCertificate.Equal(now.Add(time.Hour)) {
-		t.Errorf("%v, %v", g.CertificateExpiresAt, o.ControlPlaneCertificate)
+	hour := func(start time.Time) monitoring.Lifetime {
+		return monitoring.Lifetime{Start: start, End: start.Add(time.Hour)}
+	}
+	if *g.Certificate != hour(now.Add(-time.Hour)) || *o.ControlPlaneCertificate != hour(now) || o.Gateways[1].Certificate != nil {
+		t.Errorf("%v, %v", o.Gateways, o.ControlPlaneCertificate)
 	}
 	if !slices.Equal(o.Administrators, []string{"user eve", "group (name with unusual characters)"}) {
 		t.Errorf("%q", o.Administrators)
@@ -254,9 +260,9 @@ func TestObserverWithUnreadableCertificates(t *testing.T) {
 	w := watched{fakeStore: fakeStore{fileCertificates: []store.Report{report("", 0, "{}")}}}
 	o, err := adminapi.NewObserver(adminapi.Options{
 		Store: w, Logger: slog.New(slog.NewTextHandler(&logs, nil)), Now: func() time.Time { return now },
-		CertificateExpiry: func() (time.Time, error) { return time.Time{}, errBroken },
+		Certificate: func() (*x509.Certificate, error) { return nil, errBroken },
 	})(t.Context())
-	if err != nil || !o.ControlPlaneCertificate.IsZero() || !strings.Contains(logs.String(), "certificate of the control plane") || !strings.Contains(logs.String(), "unreadable report") {
+	if err != nil || o.ControlPlaneCertificate != nil || !strings.Contains(logs.String(), "certificate of the control plane") || !strings.Contains(logs.String(), "unreadable report") {
 		t.Errorf("%v, %v, %s", o.ControlPlaneCertificate, err, &logs)
 	}
 }

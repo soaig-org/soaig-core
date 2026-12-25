@@ -83,15 +83,19 @@ func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
 // CreateWorkspace adds an empty workspace, with its settings.
 func (s *Store) CreateWorkspace(ctx context.Context, name string, settings Settings) (Workspace, error) {
 	created, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
-		workspace, err := queryWorkspace(ctx, tx,
-			"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates) VALUES ($1, $2, $3, $4, $5) RETURNING *) "+
-				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates)
+		workspace, err := insertWorkspace(ctx, tx, name, settings)
 		return workspace, AuditEntry{Action: config.ActionCreate}, err
 	})
 	if sqlState(err) == uniqueViolation {
 		return Workspace{}, ErrConflict
 	}
 	return created, err
+}
+
+func insertWorkspace(ctx context.Context, tx pgx.Tx, name string, settings Settings) (Workspace, error) {
+	return queryWorkspace(ctx, tx,
+		"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates) VALUES ($1, $2, $3, $4, $5) RETURNING *) "+
+			selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates)
 }
 
 // UpdateWorkspace changes the settings of a workspace. No other write runs between
