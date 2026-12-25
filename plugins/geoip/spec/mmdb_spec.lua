@@ -1,5 +1,5 @@
-local mmdb = require "soaig.mmdb"
-local writer = dofile("dataplane/spec/mmdb_file.lua")
+local mmdb = require "plugins.geoip.mmdb"
+local writer = dofile("plugins/geoip/spec/mmdb_file.lua")
 
 describe("mmdb", function()
   local function read(content, address)

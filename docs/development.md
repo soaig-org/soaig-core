@@ -21,7 +21,7 @@ The plugin `pricing` counts the calls that have a price in [`costs.lua`](../data
 
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
-The plugin `geoip` asks the SDK for the country of the client: [`countries.lua`](../dataplane/soaig/countries.lua) finds it in a database that [`mmdb.lua`](../dataplane/soaig/mmdb.lua) reads. The package of the plugin brings its own. [`traffic.lua`](../dataplane/soaig/traffic.lua) counts the requests by country, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
+The plugin `geoip` holds all its code: [`countries.lua`](../plugins/geoip/countries.lua) finds the country of the client in a database that [`mmdb.lua`](../plugins/geoip/mmdb.lua) reads, and that the package of the plugin brings. [`traffic.lua`](../plugins/geoip/traffic.lua) counts the requests by country in [`memory.lua`](../dataplane/soaig/memory.lua), the plugin reports them, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
 
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
@@ -124,6 +124,8 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 | Counters or answers in common between gateways | `shared` |
 
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
+
+**Let a plugin work apart from the requests.** Give its handler `init(folder)` to read a file before it serves, `every_second()` to work in each worker, and `report()` to tell the control plane. Counts that the workers share go in `soaig.memory("my-plugin")`. The plugin `geoip` uses the four, see [ADR 0052](adr/0052-geoip-outside-the-core.md).
 
 **Give a program to a plugin.** Add an executable file `engine` to its folder, which answers on the Unix socket that it receives. Call `soaig.start_engine(_M)` in `prepare`: it returns this socket. [ADR 0051](adr/0051-programs-of-plugins.md) says how packages hold it.
 

@@ -152,7 +152,7 @@ function _M.reset()
   _G.ngx = real
   for _, name in ipairs({
     "soaig_activity", "soaig_bans", "soaig_budgets", "soaig_cache", "soaig_control", "soaig_costs", "soaig_counters",
-    "soaig_findings", "soaig_findings_details", "soaig_health", "soaig_metrics", "soaig_traffic",
+    "soaig_findings", "soaig_findings_details", "soaig_health", "soaig_metrics", "soaig_plugins",
   }) do
     real.shared[name]:flush_all()
   end

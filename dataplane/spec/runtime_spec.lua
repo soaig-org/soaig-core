@@ -60,7 +60,7 @@ describe("runtime", function()
     config.current = real_current
     local request = helpers.request()
     request.worker = { id = function() return 0 end, pid = function() return 1 end, count = function() return 1 end }
-    local writer = dofile("dataplane/spec/mmdb_file.lua")
+    local writer = dofile("plugins/geoip/spec/mmdb_file.lua")
     local database = helpers.write(writer.build({ { writer.ipv4("0"), 0 } }, writer.encode({ country_code = "FR" })))
     local getenv = os.getenv
     rawset(os, "getenv", function(name) return name == "SOAIG_GEOIP_DATABASE" and database or nil end)
@@ -68,35 +68,37 @@ describe("runtime", function()
     runtime.init_worker()
     rawset(os, "getenv", getenv)
     os.remove(database)
-    assert.equal("FR", require("soaig.countries").of("\10\0\0\1"))
+    assert.equal("FR", require("plugins.geoip.countries").of("\10\0\0\1"))
     assert.equal("acl", require("soaig.plugins").get("acl").name)
   end)
 
   describe("every second", function()
-    local metrics, traffic, real_flush
+    local metrics, plugins, real_flush, real_every_second, called
 
     before_each(function()
-      metrics, traffic = require "soaig.metrics", require "soaig.traffic"
-      real_flush = metrics.flush
+      metrics, plugins = require "soaig.metrics", require "soaig.plugins"
+      real_flush, real_every_second = metrics.flush, plugins.every_second
+      called = 0
+      plugins.every_second = function() called = called + 1 end
     end)
 
     after_each(function()
-      metrics.flush = real_flush
+      metrics.flush, plugins.every_second = real_flush, real_every_second
     end)
 
-    it("shares what the worker counted", function()
+    it("shares what the worker counted, then lets the plugins do the same", function()
       helpers.request()
-      traffic.count_country("shop", "FR")
+      metrics.inc("hits_total", "")
       runtime.flush()
-      assert.equal(1, #traffic.report())
+      assert.matches("hits_total 1", metrics.render())
+      assert.equal(1, called)
     end)
 
     it("shares the other counts when one fails", function()
       local request = helpers.request()
       metrics.flush = function() error("no memory") end
-      traffic.count_country("shop", "FR")
       runtime.flush()
-      assert.equal(1, #traffic.report())
+      assert.equal(1, called)
       assert.matches("counts not shared: .*no memory", request.logs[#request.logs].message)
     end)
   end)
