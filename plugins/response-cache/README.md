@@ -35,7 +35,7 @@ Never kept:
 
 ## Who receives an answer
 
-Two requests share an answer when they have the same route, scheme, host, path and query, and the same value of every header that the service lists in `Vary`. By default, they must also come from the same client: the same consumer, with the same groups, and the same headers `Authorization` and `Cookie`. A token that `jwt` hides from the service still counts.
+Two requests share an answer when they have the same route, scheme, host, path and query, and the same value of every header that the service lists in `Vary`. By default, they must also come from the same client: the same consumer, with the same groups, and the same headers `Authorization` and `Cookie`. A token that `jwt` or `oidc` hides from the service still counts, and so does a session of `oidc`.
 
 - When the service gives everyone the same answers, `per_client: false` shares them between all the clients. They still need their key: the cache comes after the authentication and the quotas.
 - When another header changes the answer and the service does not say it in `Vary`, list it in `vary_headers`. This matters for a service that checks a key by itself, in a header such as `X-API-Key`: without it, a client could receive the answer of another.
