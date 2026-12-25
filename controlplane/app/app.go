@@ -191,7 +191,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          func() (*x509.Certificate, error) { return pki.Certificate(c.TLSDir) },
-		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
+		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer), NewerRelease: updates.Newer,
 		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}

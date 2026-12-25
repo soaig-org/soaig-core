@@ -41,6 +41,8 @@ An administrator gives a certificate to a workspace with [`adminapi/certificates
 
 When an administrator opens the sign-up, [`adminapi/signup.go`](../controlplane/adminapi/signup.go) sends a link to those who ask for an account, and [`store/signup.go`](../controlplane/store/signup.go) creates the user and their workspace together. Those who come from the identity provider without any right go through [`store/external_signup.go`](../controlplane/store/external_signup.go).
 
+The command `soaig-control-plane admin-link` writes the link of the first administrator, in [`app/adminlink.go`](../controlplane/app/adminlink.go). [`adminapi/adminlink.go`](../controlplane/adminapi/adminlink.go) receives its code, and [`store/adminlink.go`](../controlplane/store/adminlink.go) keeps its hash.
+
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email, and [`controlplane/status`](../controlplane/status) turns them into the public status pages. A tool never repeats a text that a client of the gateways can choose.
 
 ### A change of configuration

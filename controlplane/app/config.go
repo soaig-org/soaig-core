@@ -22,6 +22,7 @@ const (
 // Config is read from the environment.
 type Config struct {
 	DatabaseURL string
+	// AdminToken is empty when only users come in.
 	AdminToken  string
 	AdminListen string
 	SyncListen  string
@@ -77,36 +78,39 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
-	if err != nil {
-		return c, err
+	// Every problem at once: who installs Soaig does not restart it to find the next one.
+	return c, errors.Join(c.checkRequired(), c.readSwitches(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
+		c.readAddresses(getenv), c.readPeople(getenv, or), c.readServiceAccounts(getenv))
+}
+
+func (c *Config) checkRequired() error {
+	var problems []error
+	if c.DatabaseURL == "" {
+		problems = append(problems, errors.New("SOAIG_DATABASE_URL is required"))
 	}
+	if c.AdminToken != "" && len(c.AdminToken) < minTokenLength {
+		problems = append(problems, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength))
+	}
+	if !strings.HasPrefix(c.CertificateAuthority, "https://") {
+		problems = append(problems, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS"))
+	}
+	return errors.Join(problems...)
+}
+
+// readSwitches reads what is on by default.
+func (c *Config) readSwitches(or func(name, fallback string) string) error {
+	withPortal, portalErr := onOrOff("SOAIG_PORTAL", "on", or)
 	if withPortal {
 		c.PortalDir = portalDir
 	}
-	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
-		return c, err
-	}
-	if err = errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
-		return c, err
-	}
-	if c.DatabaseURL == "" {
-		return c, errors.New("SOAIG_DATABASE_URL is required")
-	}
-	if len(c.AdminToken) < minTokenLength {
-		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
-	}
-	if !strings.HasPrefix(c.CertificateAuthority, "https://") {
-		return c, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS")
-	}
-	if err = c.readAddresses(getenv); err != nil {
-		return c, err
-	}
-	if err = c.readPeople(getenv, or); err != nil {
-		return c, err
-	}
+	updateCheck, updateErr := onOrOff("SOAIG_UPDATE_CHECK", "on", or)
+	c.UpdateCheck = updateCheck
+	return errors.Join(portalErr, updateErr)
+}
+
+func (c *Config) readServiceAccounts(getenv func(string) string) (err error) {
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
-	return c, err
+	return err
 }
 
 // readAddresses reads who may reach the Admin API.

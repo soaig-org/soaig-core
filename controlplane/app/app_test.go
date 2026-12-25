@@ -72,6 +72,25 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
+func TestEveryProblemAtOnce(t *testing.T) {
+	_, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_ADMIN_TOKEN": "short", "SOAIG_PORTAL": "yes", "SOAIG_MCP": "1"}))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	for _, name := range []string{"SOAIG_DATABASE_URL", "SOAIG_ADMIN_TOKEN", "SOAIG_PORTAL", "SOAIG_MCP"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("%s is not in %q", name, err)
+		}
+	}
+}
+
+func TestTheAdministratorTokenIsOptional(t *testing.T) {
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x"}))
+	if err != nil || c.AdminToken != "" {
+		t.Errorf("%+v, %v", c, err)
+	}
+}
+
 func TestWhatCanBeTurnedOff(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_PORTAL": "off", "SOAIG_UPDATE_CHECK": "off", "SOAIG_MARKETPLACE": "off"}))
 	if err != nil || c.PortalDir != "" || c.Marketplace != "" || c.UpdateCheck {

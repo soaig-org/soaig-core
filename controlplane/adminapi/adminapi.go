@@ -72,6 +72,9 @@ type Store interface {
 	CreateUser(ctx context.Context, name string, profile store.Profile, rights store.Rights, passwordHash string) (store.User, error)
 	UpdateUser(ctx context.Context, name string, profile store.ProfileUpdate, rights store.Rights, passwordHash string) (store.User, error)
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
+	HasUsers(context.Context) (bool, error)
+	AdminLinkWorks(ctx context.Context, hash string) (bool, error)
+	UseAdminLink(ctx context.Context, hash, name, passwordHash string) error
 	DeleteUser(ctx context.Context, name string) error
 
 	AcceptExternalUser(context.Context, store.ExternalUser, store.SignInCode) error
@@ -122,7 +125,7 @@ type Options struct {
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose packages may be installed.
 	MarketplaceKeys marketplace.Keys
-	// Token opens everything, without a user. It creates the first one.
+	// Token opens everything, without a user. Without it, only users come in.
 	Token   string
 	OpenAPI []byte
 	// Schemas holds the files that OpenAPI refers to, in schemas/.
@@ -272,6 +275,7 @@ func New(options Options) http.Handler {
 	})
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
 	root.Handle("POST /v1/session", s.handler(s.openSession))
+	root.Handle("POST /v1/session/admin-link", s.handler(s.useAdminLink))
 	root.Handle("GET /v1/session/methods", s.handler(s.listMethods))
 	root.Handle("GET /v1/session/oidc", s.handler(s.beginSignIn))
 	root.Handle("GET /v1/session/oidc/callback", s.handler(s.finishSignIn))

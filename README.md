@@ -194,7 +194,17 @@ plugins:
 
 This quota also counts the requests that `key-auth` then refuses. Be careful with what depends on another plugin: before `key-auth` or `jwt`, nobody knows the consumer. That is why a plugin limited to a consumer has no `priority`. `GET /v1/plugins` gives the number of each type. A gateway of version 0.4.0 or earlier ignores this field.
 
-Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
+### Create the first administrator
+
+Beside the control plane, `soaig-control-plane admin-link` writes a link that opens the portal. Choose a name and a password there:
+
+```bash
+docker exec soaig-control-plane soaig-control-plane admin-link
+```
+
+The link works once, for an hour. The same command helps an administrator who lost a password: with the name of an account that exists, it gets the new password and all the rights. `SOAIG_PUBLIC_URL` gives the link its address. Without it, the link opens the portal on the machine itself.
+
+Give each person an account rather than the administrator token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
 ```bash
 curl -X POST http://localhost:8001/v1/users \
@@ -417,7 +427,7 @@ Control plane:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
-| `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
+| `SOAIG_ADMIN_TOKEN` | none | Token that opens everything, for scripts, 32 characters or more. People use an account: see [the first administrator](#create-the-first-administrator) |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
 | `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. The status pages stay open. Everyone without it |
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |

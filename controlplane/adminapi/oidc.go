@@ -45,7 +45,11 @@ func (s *server) listMethods(w http.ResponseWriter, r *http.Request) error {
 		Password bool        `json:"password"`
 		OIDC     *provider   `json:"oidc"`
 		SignUp   *invitation `json:"sign_up"`
-	}{Password: true}
+		// AdminToken is false when the control plane has none.
+		AdminToken bool `json:"admin_token"`
+		// FirstAdministrator is true while nobody has an account.
+		FirstAdministrator bool `json:"first_administrator"`
+	}{Password: true, AdminToken: s.Token != ""}
 	if s.SingleSignOn != nil {
 		methods.OIDC = &provider{s.SingleSignOn.Name}
 	}
@@ -53,6 +57,11 @@ func (s *server) listMethods(w http.ResponseWriter, r *http.Request) error {
 	if methods.SignUp, err = s.invitation(r.Context()); err != nil {
 		return err
 	}
+	hasUsers, err := s.Store.HasUsers(r.Context())
+	if err != nil {
+		return err
+	}
+	methods.FirstAdministrator = !hasUsers
 	reply(w, http.StatusOK, methods)
 	return nil
 }

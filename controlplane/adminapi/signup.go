@@ -252,7 +252,7 @@ func (s *server) createLocalAccount(ctx context.Context, account newAccount) (us
 }
 
 func checkLabel(name string) error {
-	if !validLabel.MatchString(name) || name == adminTokenName {
+	if !validLabel.MatchString(name) || name == adminTokenName || name == adminLinkName {
 		return invalidField("name", "must have lowercase letters, digits and hyphens only, 63 at most")
 	}
 	return nil

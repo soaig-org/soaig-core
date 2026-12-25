@@ -1,5 +1,7 @@
 # 0008. Give people an account, a role by workspace, and keep a trace
 
+[0060](0060-first-administrator.md) replaces a part of it: `SOAIG_ADMIN_TOKEN` is optional, and a link creates the first user.
+
 ## Context
 
 The Admin API has one token. Everyone who holds it can do everything, nobody can be told apart, and removing one person means changing it for all. The portal needs people to sign in, and a team should only change its own workspace.
