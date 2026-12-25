@@ -49,13 +49,14 @@ describe("receiver", function()
   end)
 
   it("gives each entry an envelope for Splunk", function()
-    assert.equal("Splunk default/token", send({ format = "splunk", secret = "token" }, { { at = 1.5, host = "a.test" }, { at = 2 } }).Authorization)
+    local entries = { { at = 1.5, host = "a.test", refused = false }, { at = 2 } }
+    assert.equal("Splunk default/token", send({ format = "splunk", secret = "token" }, entries).Authorization)
     local events = {}
     for line in sent.body:gmatch("[^\n]+") do
       events[#events + 1] = cjson.decode(line)
     end
     assert.same({
-      { time = 1.5, host = "a.test", source = "soaig", sourcetype = "soaig:test", event = { at = 1.5, host = "a.test" } },
+      { time = 1.5, host = "a.test", source = "soaig", sourcetype = "soaig:test", event = { at = 1.5, refused = false } },
       { time = 2, source = "soaig", sourcetype = "soaig:test", event = { at = 2 } },
     }, events)
   end)
