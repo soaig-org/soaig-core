@@ -1,17 +1,17 @@
-describe("traffic", function()
+describe("geoip traffic", function()
   local traffic, now
 
   before_each(function()
     helpers.reset()
     now = 6000
     helpers.request().time = function() return now end
-    traffic = helpers.fresh("soaig.traffic")
+    traffic = helpers.fresh("plugins.geoip.traffic")
   end)
   after_each(helpers.reset)
 
   local function count(workspace, ...)
     for _, country in ipairs({ ... }) do
-      traffic.count_country(workspace, country)
+      traffic.count(workspace, country)
     end
     traffic.flush()
   end
@@ -45,7 +45,7 @@ describe("traffic", function()
 
   it("limits the size of the report", function()
     for i = 1, 2001 do
-      traffic.count_country("w" .. i, "FR")
+      traffic.count("w" .. i, "FR")
     end
     traffic.flush()
     assert.equal(2000, #traffic.report())

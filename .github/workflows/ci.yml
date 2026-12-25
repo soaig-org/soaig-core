@@ -23,6 +23,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Branch name
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: tools/check-branch-name.sh "$HEAD_REF" "$GITHUB_REPOSITORY"
       - name: Commit messages
         if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
         env:
