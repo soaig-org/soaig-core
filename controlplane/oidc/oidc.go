@@ -51,7 +51,9 @@ type Person struct {
 	Name string
 	// What the provider tells about the person, empty when it does not.
 	FirstName, LastName, Email string
-	Groups                     []string
+	// EmailDenied is true when the provider says that nobody checked the address. Many say nothing.
+	EmailDenied bool
+	Groups      []string
 }
 
 // Client talks to one provider.
@@ -156,7 +158,9 @@ func (c *Client) person(token *oidc.IDToken) (Person, error) {
 		FirstName: text(claims["given_name"]),
 		LastName:  text(claims["family_name"]),
 		Email:     text(claims["email"]),
-		Groups:    texts(claims[c.config.GroupsClaim]),
+		// Some providers send a text.
+		EmailDenied: claims["email_verified"] == false || claims["email_verified"] == "false",
+		Groups:      texts(claims[c.config.GroupsClaim]),
 	}, nil
 }
 
