@@ -27,7 +27,7 @@ Every option is in [`schema.json`](schema.json).
 
 ## The same request
 
-Two calls share an answer when the provider would receive the same bytes: the same path and query, the same body, and the same headers `Anthropic-*` and `OpenAI-*`. One more space, another `temperature` or a date in the prompt makes another request. Nothing compares the meaning of two prompts, so a client never receives the answer to a question that is only close to its own.
+Two calls share an answer when the provider would receive the same bytes: the same path and query, the same body, and the same headers `Anthropic-*` and `OpenAI-*`. One more space, another `temperature` or a date in the prompt makes another request. Nothing compares the meaning of two prompts, so a client never receives the answer to a question that is only close to its own. [`semantic-cache`](../semantic-cache) does it, for agents.
 
 By default the calls must also come from the same consumer, or from the same IP address without one. `per_client: false` shares the answers between everyone. The clients still need their key.
 

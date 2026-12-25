@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/semantic-cache.json",
+  "title": "semantic-cache",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ttl", "embeddings", "judge"],
+  "properties": {
+    "mode": {
+      "description": "`observe` looks for the answers and serves none: the logs and the metrics tell what it would have given. `serve` gives them.",
+      "enum": ["observe", "serve"],
+      "default": "observe"
+    },
+    "ttl": {
+      "description": "Seconds to keep an answer, up to a week.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 604800
+    },
+    "embeddings": {
+      "description": "Model that turns the questions into vectors, to find the close ones.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": {
+          "description": "`openai`, `mistral`, `gemini` or `ollama`, whose address Soaig knows, or a service of the workspace that speaks the format of OpenAI.",
+          "type": "string",
+          "minLength": 1,
+          "x-soaig-entity": "service"
+        },
+        "model": {
+          "description": "Name of the model, as the provider knows it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "secret": {
+          "description": "Name of the file that holds the key of the provider, in the folder of the workspace in SOAIG_SECRETS_DIR. Without it, the name of the provider. Ollama and your own services then have no key.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        }
+      }
+    },
+    "judge": {
+      "description": "Small model that says whether two close questions want the same answer. Without its yes, the call goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": {
+          "description": "`openai`, `mistral`, `gemini` or `ollama`, whose address Soaig knows, or a service of the workspace that speaks the format of OpenAI.",
+          "type": "string",
+          "minLength": 1,
+          "x-soaig-entity": "service"
+        },
+        "model": {
+          "description": "Name of the model, as the provider knows it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "secret": {
+          "description": "Name of the file that holds the key of the provider, in the folder of the workspace in SOAIG_SECRETS_DIR. Without it, the name of the provider. Ollama and your own services then have no key.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        }
+      }
+    },
+    "similarity": {
+      "description": "How close two questions must be before `judge` compares them, from 0 to 1. The right value depends on the model of `embeddings`.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.8
+    },
+    "tools": {
+      "description": "Tools whose result is the same for everyone and changes nothing, such as a search in a documentation. The answer of an agent that called another tool is not kept.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true,
+      "default": []
+    },
+    "per_client": {
+      "description": "Keep the answers of each client apart: by consumer, or by IP address without one. Turn it off to share them between everyone.",
+      "type": "boolean",
+      "default": true
+    },
+    "timeout": {
+      "description": "Milliseconds that `embeddings` and `judge` each have to answer. Past it, the call goes on without the cache.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30000,
+      "default": 2000
+    },
+    "max_bytes": {
+      "description": "Largest answer to keep, in bytes. The memory for all of them is set by SOAIG_CACHE_SIZE.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "default": 1048576
+    },
+    "log_questions": {
+      "description": "Write in the logs the question and the close one that was found, to check what `observe` would give. Questions may hold personal data.",
+      "type": "boolean",
+      "default": false
+    },
+    "generation": {
+      "description": "Raise this number to forget everything kept until now, on every gateway.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    }
+  }
+}
