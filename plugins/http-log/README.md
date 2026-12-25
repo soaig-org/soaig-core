@@ -29,7 +29,7 @@ config:
   secret: splunk
 ```
 
-The entries have the source `soaig` and the sourcetype `soaig:access`. The certificate of Splunk must be valid for the gateway: the one that Splunk creates by itself is refused.
+The entries have the source `soaig` and the sourcetype `soaig:access`. Their `host` is the domain of the request. The certificate of Splunk must be valid for the gateway: the one that Splunk creates by itself is refused.
 
 ## Datadog
 
