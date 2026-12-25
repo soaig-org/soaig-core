@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -246,33 +247,37 @@ func TestSignInsAreKept(t *testing.T) {
 	nobody.Failed(store.SignIn{}, "wrong_password")
 }
 
+// repairedStore fails six times, and keeps when it was called.
+type repairedStore struct{ calls []time.Time }
+
+func (r *repairedStore) Forward(context.Context, func(context.Context, store.Forwarded) error) (bool, error) {
+	r.calls = append(r.calls, time.Now())
+	if len(r.calls) <= 6 {
+		return false, errors.New("database down")
+	}
+	return false, nil
+}
+
 func TestRunWaitsLongerWhenItFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		s := &fakeStore{err: errors.New("database down")}
-		sender := newSender(t, s, siem.Settings{URL: "https://siem.test"}, &log)
-		ctx, stop := context.WithCancel(t.Context())
-		go sender.Run(ctx)
-		for _, wait := range []time.Duration{5, 10, 20, 40, 60, 60} {
-			before := s.calls
-			time.Sleep(wait*time.Second - time.Millisecond)
-			synctest.Wait()
-			if s.calls != before {
-				t.Errorf("tried again before %d seconds", wait)
-			}
-			time.Sleep(time.Millisecond)
-			synctest.Wait()
-			if s.calls != before+1 {
-				t.Errorf("not tried after %d seconds", wait)
-			}
+		s := &repairedStore{}
+		sender := newSender(t, &fakeStore{}, siem.Settings{URL: "https://siem.test"}, &log)
+		sender.Store = s
+		ctx, stop := context.WithTimeout(t.Context(), 261*time.Second)
+		defer stop()
+		last := time.Now()
+		sender.Run(ctx)
+		var waits []time.Duration
+		for _, call := range s.calls {
+			waits = append(waits, call.Sub(last)/time.Second)
+			last = call
 		}
-		s.err = nil
-		time.Sleep(65 * time.Second)
-		synctest.Wait()
-		if s.calls != 8 || strings.Count(log.String(), "database down") != 6 {
-			t.Errorf("%d calls, log %s", s.calls, &log)
+		if want := []time.Duration{5, 10, 20, 40, 60, 60, 60, 5}; !slices.Equal(waits, want) {
+			t.Errorf("waited %d seconds, want %d", waits, want)
 		}
-		stop()
-		synctest.Wait()
+		if strings.Count(log.String(), "database down") != 6 {
+			t.Errorf("log %s", &log)
+		}
 	})
 }

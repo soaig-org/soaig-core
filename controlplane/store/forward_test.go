@@ -121,9 +121,13 @@ func TestForwardWaitsForTheAuditLog(t *testing.T) {
 	if err := write(connections[1], "fast").Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	time.AfterFunc(300*time.Millisecond, func() { _ = slow.Commit(context.Background()) })
+	committed := make(chan error)
+	time.AfterFunc(300*time.Millisecond, func() { committed <- slow.Commit(context.Background()) })
 	if got, _ := f.next(); len(got.Audit) != 2 || got.Audit[0].Name != "slow" {
 		t.Errorf("%+v", got.Audit)
+	}
+	if err := <-committed; err != nil {
+		t.Error(err)
 	}
 }
 
