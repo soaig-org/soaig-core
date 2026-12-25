@@ -10,7 +10,6 @@ local cjson = require "cjson.safe"
 local config = require "soaig.config"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
-local countries = require "soaig.countries"
 local dns = require "soaig.dns"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
@@ -24,7 +23,6 @@ local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
-local traffic = require "soaig.traffic"
 local uri = require "soaig.uri"
 
 local gsub = string.gsub
@@ -88,12 +86,11 @@ function _M.init()
   config.init()
   certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
-  countries.init(os.getenv("SOAIG_GEOIP_DATABASE"))
   node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end
 
 -- Each of these counts in the memory of its worker, where the request path takes no lock.
-local COUNTED = { metrics, activity, budgets, costs, findings, traffic }
+local COUNTED = { metrics, activity, budgets, costs, findings }
 local FLUSH_SECONDS = 1
 
 --- Gives what this worker counted to the dictionaries that all of them share. A failure
@@ -105,6 +102,7 @@ function _M.flush()
       ngx.log(ngx.ERR, "counts not shared: ", err)
     end
   end
+  plugins.every_second()
 end
 
 function _M.init_worker()
@@ -118,7 +116,6 @@ function _M.init_worker()
   health.init_worker(config.current)
   certificates.init_worker(os.getenv("SOAIG_CERTIFICATES_DIR"))
   secrets.init_worker(os.getenv("SOAIG_SECRETS_DIR"))
-  countries.init_worker(os.getenv("SOAIG_GEOIP_DATABASE"))
 end
 
 --- The agent, which only runs with a control plane, finds the last costs beside the snapshot.

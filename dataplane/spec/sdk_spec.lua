@@ -61,14 +61,24 @@ describe("soaig SDK", function()
     assert.equal("GET /a%2Fb?c=%27 HTTP/1.1", soaig.request.line())
   end)
 
-  it("gives the country of the client", function()
-    local countries = require "soaig.countries"
-    local find = countries.of
-    countries.of = function(address) return address == "\192\0\2\1" and "FR" or nil end
-    helpers.context({ var = { binary_remote_addr = "\192\0\2\1" } })
-    assert.equal("FR", soaig.request.country())
-    countries.of = find
+  it("gives the country of the client once a plugin found it", function()
+    helpers.context()
     assert.is_nil(soaig.request.country())
+    soaig.request.annotate("country", "FR")
+    assert.equal("FR", soaig.request.country())
+    soaig.request.annotate("country", "XX")
+    assert.is_nil(soaig.request.country())
+  end)
+
+  it("gives each plugin its own memory", function()
+    helpers.request()
+    local mine, other = soaig.memory("mine"), soaig.memory("other")
+    assert.equal(2, mine.add("hits", 2, 60))
+    assert.equal(5, mine.add("hits", 3, 60))
+    other.add("hits", 1, 60)
+    assert.equal(5, mine.get("hits"))
+    assert.is_nil(mine.get("misses"))
+    assert.same({ "hits" }, mine.keys())
   end)
 
   it("adds the findings of the plugins to the summary", function()

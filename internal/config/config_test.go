@@ -702,6 +702,9 @@ func (o option) undescribed(path string) []string {
 	return names
 }
 
+// besideRequests names the functions of a handler that are not phases of a request.
+var besideRequests = []string{"prepare", "secrets", "init", "every_second", "report"}
+
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
@@ -719,7 +722,7 @@ func TestLuaMatchesManifests(t *testing.T) {
 		}
 		var phases []string
 		for _, match := range regexp.MustCompile(`function _M\.(\w+)\(`).FindAllStringSubmatch(string(source), -1) {
-			if match[1] != "prepare" && match[1] != "secrets" {
+			if !slices.Contains(besideRequests, match[1]) {
 				phases = append(phases, match[1])
 			}
 		}

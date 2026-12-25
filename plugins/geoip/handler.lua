@@ -1,10 +1,16 @@
 --- Finds the country of a client from its address, and allows or denies it.
+local countries = require "plugins.geoip.countries"
 local soaig = require "soaig"
+local traffic = require "plugins.geoip.traffic"
 
-local _M = { name = "geoip", version = "0.2.0", priority = 1890 }
+local _M = { name = "geoip", version = "0.3.0", priority = 1890 }
 
 -- Reserved by ISO 3166 for private use: it never becomes the code of a country.
 local UNKNOWN = "XX"
+local SCAN_SECONDS = 60
+
+-- Where the package of the plugin is, and when its database was last looked at.
+local folder, scanned_at
 
 local function set(list)
   if not list then
@@ -15,6 +21,28 @@ local function set(list)
     members[country] = true
   end
   return members
+end
+
+--- Reads the database before the first request: in the master process for the plugin of
+-- the image, whose workers then share its memory.
+function _M.init(plugin_folder)
+  folder, scanned_at = plugin_folder, ngx.time()
+  countries.open(os.getenv("SOAIG_GEOIP_DATABASE"), folder)
+end
+
+--- Shares the counts of this worker, and follows the changes of the database.
+function _M.every_second()
+  traffic.flush()
+  local now = ngx.time()
+  if now - scanned_at >= SCAN_SECONDS then
+    scanned_at = now
+    countries.refresh(os.getenv("SOAIG_GEOIP_DATABASE"), folder)
+  end
+end
+
+--- The requests of the last hour by country, for the control plane.
+function _M.report()
+  return { countries = traffic.report() }
 end
 
 function _M.prepare(config)
@@ -39,9 +67,10 @@ local function is_exempt(conf)
 end
 
 function _M.access(conf)
-  local country = soaig.request.country() or UNKNOWN
+  local country = countries.of(ngx.var.binary_remote_addr) or UNKNOWN
+  -- The other plugins read it there, see soaig.request.country.
   soaig.request.annotate("country", country)
-  soaig.traffic.count_country(country)
+  traffic.count(soaig.route.get().workspace, country)
   if conf.header_name then
     soaig.request.set_header(conf.header_name, country)
   end

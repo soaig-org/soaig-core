@@ -13,7 +13,6 @@ local plugins = require "soaig.plugins"
 local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
 local soaig = require "soaig"
-local traffic = require "soaig.traffic"
 
 local _M = {}
 
@@ -111,7 +110,10 @@ function _M.report()
   status.activity.budgets = budgets.report(snapshot)
   status.activity.missing_secrets = secrets.missing(snapshot)
   status.activity.bans = bans.report(snapshot)
-  status.activity.countries = traffic.report()
+  for subject, items in pairs(plugins.reports()) do
+    -- A plugin cannot replace what the gateway says itself.
+    status.activity[subject] = status.activity[subject] or items
+  end
   return reply(200, status)
 end
 
