@@ -63,6 +63,7 @@ describe("semantic-cache", function()
       messages[3] = { role = "tool", content = "found" }
     end
     local request = helpers.context(options)
+    request.ctx.soaig.credential = options.credential
     request.time = function() return now end
     request.now = function() return now end
     if options.llm ~= false then
@@ -171,6 +172,19 @@ describe("semantic-cache", function()
     conf = plugin.prepare(config)
     assert.equal(final("new"), (ask("How do I pay?", { consumer = { id = "c1" } })))
     assert.equal("Soaig-Semantic; hit; detail=same", select(2, ask("How do I pay?", { consumer = { id = "c2" } })))
+  end)
+
+  it("keeps apart the people behind one address, by the token that was accepted", function()
+    local ann = { proof = "token-a" }
+    ask("How do I pay?", { credential = ann, answer = OLD.answer })
+    assert.equal(final("new"), (ask("How do I pay?", { credential = { proof = "token-b" } })))
+    assert.equal(final("new"), (ask("How do I pay?")))
+    assert.equal(OLD.answer, (ask("How do I pay?", { credential = ann })))
+  end)
+
+  it("knows a consumer again when its token is renewed", function()
+    ask("How do I pay?", { consumer = { id = "c1" }, credential = { proof = "token-a" }, answer = OLD.answer })
+    assert.equal(OLD.answer, (ask("How do I pay?", { consumer = { id = "c1" }, credential = { proof = "token-b" } })))
   end)
 
   it("lets the client ask for a new answer", function()

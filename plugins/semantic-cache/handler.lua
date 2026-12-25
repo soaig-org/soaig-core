@@ -51,7 +51,12 @@ local function client_of(conf)
     return "all"
   end
   local consumer = soaig.consumer.get()
-  return consumer and "consumer:" .. consumer.id or "ip:" .. soaig.request.ip()
+  if consumer then
+    return "consumer:" .. consumer.id
+  end
+  -- Several people may share an address: what each one presented tells them apart.
+  local proof = soaig.credentials.proof()
+  return proof and "proof:" .. proof or "ip:" .. soaig.request.ip()
 end
 
 --- Headers by which a client chooses a version or a feature of the provider.

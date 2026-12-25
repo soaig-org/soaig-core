@@ -80,7 +80,7 @@
       "default": []
     },
     "per_client": {
-      "description": "Keep the answers of each client apart: by consumer, or by IP address without one. Turn it off to share them between everyone.",
+      "description": "Keep the answers of each client apart: by consumer, else by the token that `jwt` accepted, else by IP address. Turn it off to share them between everyone.",
       "type": "boolean",
       "default": true
     },

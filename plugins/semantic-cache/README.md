@@ -77,7 +77,11 @@ An answer may be old by `ttl` seconds, with what the tools said then. A client t
 
 ## Who receives an answer
 
-By default, only the consumer whose agent received it first, or the same IP address without one. `per_client: false` shares the answers between everyone.
+By default, only the client whose agent received it first. `per_client: false` shares the answers between everyone. A client is:
+
+1. its consumer;
+2. without a consumer, the token that [`jwt`](../jwt) accepted. A renewed token is a new client, which starts without any answer;
+3. without a token either, its IP address. People behind the same address then share their answers.
 
 The gateway knows the key of the agent, not the person who talks to it. When the instructions or the field `user` name this person, the answers stay apart. When only a tool knows who it is, do not put this tool in `tools`.
 
@@ -87,7 +91,7 @@ The gateway knows the key of the agent, not the person who talks to it. When the
 
 When a model does not answer within `timeout`, the call goes on, and the worker does without this model for 10 seconds.
 
-Their tokens are in the metric `soaig_semantic_cache_tokens_total`. They count in no [`token-budget`](../token-budget). An answer from the cache takes nothing from a budget either.
+Their tokens are in the metric `soaig_semantic_cache_tokens_total`. They count in no [`token-budget`](../token-budget), and [`pricing`](../pricing) does not know their cost: watch this metric, or set a limit at the provider. An answer from the cache takes nothing from a budget either.
 
 ## Limits
 
