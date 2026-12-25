@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -33,7 +35,7 @@ func TestKubernetesCerts(t *testing.T) {
 	certsInCluster(t, api).want(t, 0, "")
 	first := api.Data("secrets/x-control-plane-tls")
 	trust := api.Data("configmaps/x-gateway-trust")
-	if len(first) != 5 || len(trust) != 2 || !strings.Contains(trust["signing.pub"].(string), "PUBLIC KEY") {
+	if len(first) != 6 || len(trust) != 2 || !strings.Contains(trust["signing.pub"].(string), "PUBLIC KEY") {
 		t.Fatalf("control plane: %d files, gateways: %v", len(first), trust)
 	}
 
@@ -101,6 +103,51 @@ func TestKubernetesCertsAddTheEncryptionKey(t *testing.T) {
 	if api.Data(controlPlane)["encryption.key"] != nil {
 		t.Error("the control plane uses a key that is not saved")
 	}
+}
+
+// An authority near its end lasts longer, once this is saved.
+func TestKubernetesCertsExtendTheAuthority(t *testing.T) {
+	const authority = "secrets/x-authority"
+	api := testkube.New(t)
+	certsInCluster(t, api).want(t, 0, "")
+	old := maps.Clone(api.Data(authority))
+	old["ca.crt"] = nearItsEnd(t, old)
+	api.Put(authority, old)
+	api.Protect(authority)
+	certsInCluster(t, api).want(t, 0, "the next run tries again")
+	if api.Data("secrets/x-control-plane-tls")["encryption.key"] == nil {
+		t.Error("the control plane lost its key")
+	}
+
+	api = testkube.New(t)
+	api.Put(authority, old)
+	certsInCluster(t, api).want(t, 0, "")
+	saved := api.Data(authority)
+	if saved["ca.crt"] == old["ca.crt"] || saved["ca.key"] != old["ca.key"] {
+		t.Error("the authority is not extended")
+	}
+}
+
+// nearItsEnd returns the certificate of an authority that ends in a year.
+func nearItsEnd(t *testing.T, authority map[string]any) string {
+	t.Helper()
+	file := func(name string) []byte {
+		content, err := base64.StdEncoding.DecodeString(authority[name].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return content
+	}
+	pair, err := tls.X509KeyPair(file("ca.crt"), file("ca.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair.Leaf.NotAfter = time.Now().AddDate(1, 0, 0)
+	der, err := x509.CreateCertificate(rand.Reader, pair.Leaf, pair.Leaf, pair.Leaf.PublicKey, pair.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
 func TestKubernetesCertsFailures(t *testing.T) {

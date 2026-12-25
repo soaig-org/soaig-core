@@ -17,6 +17,8 @@ service ConfigSync {
   // Archive of a plugin that a snapshot lists. Apart from the stream, so that a large
   // one does not hold the configurations and the reports back.
   rpc GetPackage(PackageRequest) returns (Package);
+  // Next certificate of the gateway that shows a valid one.
+  rpc RenewCertificate(CertificateRequest) returns (RenewedCertificate);
 }
 
 message AgentMessage {
@@ -118,4 +120,17 @@ message Package {
   bytes content = 1;
   // Ed25519 signature of the marketplace, which the agent checks.
   bytes signature = 2;
+}
+
+message CertificateRequest {
+  // PKCS #10, in DER. Only its key counts: the name is the one of the current certificate.
+  bytes request = 1;
+}
+
+message RenewedCertificate {
+  // In PEM.
+  bytes certificate = 1;
+  // Certificate of the authority, in PEM. It has the same key as the one that the gateway
+  // knows, and may last longer.
+  bytes authority = 2;
 }

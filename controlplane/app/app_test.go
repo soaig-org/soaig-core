@@ -204,7 +204,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("got %s %s", response.Status, problems)
 	}
 
-	tlsConfig, err := pki.ClientTLS(filepath.Join(dir, "node"))
+	tlsConfig, err := pki.Gateway{Dir: filepath.Join(dir, "node")}.TLS()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestPodsNeedNoCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := pki.ClientTLS(filepath.Join(dir, "node"))
+	node, err := pki.Gateway{Dir: filepath.Join(dir, "node")}.TLS()
 	if err != nil {
 		t.Fatal(err)
 	}

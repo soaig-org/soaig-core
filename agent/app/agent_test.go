@@ -80,7 +80,10 @@ type controlPlane struct {
 	costs       chan *syncpb.Costs
 	refusals    atomic.Int32
 	packages    sync.Map // by hash
-	downloads   atomic.Int32
+	// renewal answers the requests of certificates. Without it, they are not implemented.
+	renewal   func([]byte) (*syncpb.RenewedCertificate, error)
+	renewals  atomic.Int32
+	downloads atomic.Int32
 }
 
 type connection struct {
@@ -115,7 +118,7 @@ func setup(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tlsConfig, err := pki.ServerTLS(filepath.Join(dir, "control-plane"))
+	tlsConfig, err := controlPlaneTLS(filepath.Join(dir, "control-plane"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +138,7 @@ func setup(t *testing.T) fixture {
 		config: app.Config{
 			ControlPlane: listener.Addr().String(), TLSDir: filepath.Join(dir, "node"),
 			Snapshot: filepath.Join(dir, "snapshot.json"), ControlSocket: filepath.Join(dir, "control.sock"),
-			ReportPeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
+			ReportPeriod: 20 * time.Millisecond, RenewPeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
 			ConnectTimeout: 5 * time.Second,
 		},
 	}
@@ -153,6 +156,11 @@ func (f fixture) startGateway(t *testing.T) {
 }
 
 func (f fixture) startAgent(t *testing.T) {
+	t.Helper()
+	f.startAgentWith(t, logger)
+}
+
+func (f fixture) startAgentWith(t *testing.T, logger *slog.Logger) {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -612,4 +620,13 @@ func TestUnreadableIdentity(t *testing.T) {
 	if err := app.Run(t.Context(), f.config, logger); err == nil {
 		t.Error("no error")
 	}
+}
+
+// controlPlaneTLS is what a control plane serves with this folder.
+func controlPlaneTLS(dir string) (*tls.Config, error) {
+	c, err := pki.LoadControlPlane(dir)
+	if err != nil {
+		return nil, err
+	}
+	return c.TLS()
 }

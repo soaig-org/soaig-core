@@ -25,6 +25,8 @@ type Config struct {
 	ReportPeriod time.Duration
 	// RetryPeriod is the delay before a snapshot that failed is tried again.
 	RetryPeriod time.Duration
+	// RenewPeriod is the delay between two looks at the age of the certificate.
+	RenewPeriod time.Duration
 	MinBackoff  time.Duration
 	MaxBackoff  time.Duration
 	// ConnectTimeout is how long an address that does not answer is tried.
@@ -48,6 +50,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),
 		ReportPeriod:  10 * time.Second,
 		RetryPeriod:   10 * time.Second,
+		RenewPeriod:   time.Hour,
 		MinBackoff:    time.Second,
 		MaxBackoff:    10 * time.Second,
 		// gRPC waits for 20 seconds. The address of a control plane that has just
