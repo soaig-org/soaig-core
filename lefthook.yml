@@ -33,6 +33,8 @@ commit-msg:
 pre-push:
   parallel: true
   jobs:
+    - name: branch name
+      run: tools/check-branch-name.sh "$(git branch --show-current)"
     - name: go lint
       glob: "*.go"
       run: golangci-lint run --build-tags=integration
