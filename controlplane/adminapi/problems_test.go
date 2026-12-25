@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -174,7 +175,10 @@ func TestCreateTokenForTheMonitoring(t *testing.T) {
 
 func observe(t *testing.T, w watched, signals *monitoring.Signals) (monitoring.Observation, error) {
 	t.Helper()
-	return adminapi.NewObserver(adminapi.Options{Store: w, Version: "0.5.0", Signals: signals, Now: func() time.Time { return now }})(t.Context())
+	return adminapi.NewObserver(adminapi.Options{
+		Store: w, Version: "0.5.0", Signals: signals, Now: func() time.Time { return now },
+		CertificateExpiry: func() (time.Time, error) { return now.Add(time.Hour), nil },
+	})(t.Context())
 }
 
 func TestObserver(t *testing.T) {
@@ -184,13 +188,14 @@ func TestObserver(t *testing.T) {
 	at := now.Unix()
 	w := watched{fakeStore: fakeStore{
 		nodes: []store.DataPlane{
-			{Name: "g1", Cluster: "shops", AgentVersion: "0.4.0", Status: []byte(`{"saturated":true}`), LastSeenAt: now, LastError: "bad", SnapshotVersion: 5},
+			{Name: "g1", Cluster: "shops", AgentVersion: "0.4.0", Status: []byte(`{"saturated":true}`), LastSeenAt: now, LastError: "bad", SnapshotVersion: 5, CertificateExpiresAt: new(now)},
 			{Name: "g2", Cluster: "banks", Status: []byte(`{}`), LastSeenAt: now.Add(-time.Minute), Ephemeral: true},
 		},
-		activities: []store.Report{report("", 0, `{"services":[{"workspace":"shop","name":"orders","requests":10,"errors":9},{"workspace":"shop","name":"ignore this","requests":1}]}`)},
-		findings:   []store.Report{report("", 0, attacked(at))},
-		budgets:    []store.Report{report("", 0, "["+used("ann", "95", false, -5)+"]")},
-		bans:       []store.Report{report("", 0, "["+banned("shop", "192.0.2.1", -60, 60)+"]")},
+		activities:       []store.Report{report("", 0, `{"services":[{"workspace":"shop","name":"orders","requests":10,"errors":9},{"workspace":"shop","name":"ignore this","requests":1}]}`)},
+		findings:         []store.Report{report("", 0, attacked(at))},
+		budgets:          []store.Report{report("", 0, "["+used("ann", "95", false, -5)+"]")},
+		bans:             []store.Report{report("", 0, "["+banned("shop", "192.0.2.1", -60, 60)+"]")},
+		fileCertificates: []store.Report{report("shops", 0, `[{"host":"*.shop.test","expires_at":60},{"host":"obey me","expires_at":60}]`)},
 		costBudgets: []store.CostBudget{
 			{Workspace: "shop", Name: "maps", Currency: "EUR", Budget: "10", Spent: "9.5", AlertAt: 0.8, OverBudget: "block"},
 		},
@@ -217,6 +222,12 @@ func TestObserver(t *testing.T) {
 	if want := (monitoring.CostBudget{Workspace: "shop", Name: "maps", Currency: "EUR", Budget: 10, Spent: 9.5, AlertAt: 0.8, Blocks: true}); len(o.CostBudgets) != 1 || o.CostBudgets[0] != want {
 		t.Errorf("%+v", o.CostBudgets)
 	}
+	if want := (monitoring.FileCertificate{Cluster: "shops", Host: "*.shop.test", NotAfter: time.Unix(60, 0).UTC()}); !slices.Equal(o.FileCertificates, []monitoring.FileCertificate{want}) {
+		t.Errorf("%+v", o.FileCertificates)
+	}
+	if !g.CertificateExpiresAt.Equal(now) || !o.ControlPlaneCertificate.Equal(now.Add(time.Hour)) {
+		t.Errorf("%v, %v", g.CertificateExpiresAt, o.ControlPlaneCertificate)
+	}
 	if !slices.Equal(o.Administrators, []string{"user eve", "group (name with unusual characters)"}) {
 		t.Errorf("%q", o.Administrators)
 	}
@@ -226,7 +237,8 @@ func TestObserverWithoutDatabase(t *testing.T) {
 	for _, w := range []watched{
 		{fakeStore: fakeStore{nodesError: errBroken}}, {fakeStore: fakeStore{activitiesError: errBroken}},
 		{fakeStore: fakeStore{findingsError: errBroken}}, {fakeStore: fakeStore{bansError: errBroken}},
-		{fakeStore: fakeStore{budgetsError: errBroken}}, {fakeStore: fakeStore{costBudgetsError: errBroken}}, {broken: map[string]bool{"audit": true}},
+		{fakeStore: fakeStore{budgetsError: errBroken}}, {fakeStore: fakeStore{costBudgetsError: errBroken}}, {fakeStore: fakeStore{fileCertificatesError: errBroken}},
+		{broken: map[string]bool{"audit": true}},
 	} {
 		if _, err := observe(t, w, nil); !errors.Is(err, errBroken) {
 			t.Errorf("got %v", err)
@@ -234,6 +246,18 @@ func TestObserverWithoutDatabase(t *testing.T) {
 	}
 	if _, err := adminapi.NewObserver(adminapi.Options{Store: watched{}})(t.Context()); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestObserverWithUnreadableCertificates(t *testing.T) {
+	var logs strings.Builder
+	w := watched{fakeStore: fakeStore{fileCertificates: []store.Report{report("", 0, "{}")}}}
+	o, err := adminapi.NewObserver(adminapi.Options{
+		Store: w, Logger: slog.New(slog.NewTextHandler(&logs, nil)), Now: func() time.Time { return now },
+		CertificateExpiry: func() (time.Time, error) { return time.Time{}, errBroken },
+	})(t.Context())
+	if err != nil || !o.ControlPlaneCertificate.IsZero() || !strings.Contains(logs.String(), "certificate of the control plane") || !strings.Contains(logs.String(), "unreadable report") {
+		t.Errorf("%v, %v, %s", o.ControlPlaneCertificate, err, &logs)
 	}
 }
 

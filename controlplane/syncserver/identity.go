@@ -116,6 +116,14 @@ func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
 	return identity{name: pod.Name, cluster: cluster, account: pod.ServiceAccount}, nil
 }
 
+// expiry is nil for a pod.
+func (i identity) expiry() *time.Time {
+	if i.certificate == nil {
+		return nil
+	}
+	return &i.certificate.NotAfter
+}
+
 // join names the data plane. What it says about its cluster must be what its
 // identity proves: a project that made a mistake must know it, and not receive
 // the configuration of another one.

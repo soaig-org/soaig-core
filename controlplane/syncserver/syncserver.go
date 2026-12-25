@@ -243,6 +243,7 @@ func (s *Server) serve(stream stream) error {
 
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
+	node.CertificateExpiresAt = identity.expiry()
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
 }
@@ -332,6 +333,10 @@ func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logge
 		if report := message.GetReport(); report != nil {
 			node.SnapshotVersion = report.GetSnapshotVersion()
 			node.Status = report.GetStatus()
+			// An older agent does not say it.
+			if expiry := report.GetCertificateExpiresAt(); expiry.IsValid() {
+				node.CertificateExpiresAt = new(expiry.AsTime())
+			}
 		}
 	}
 }

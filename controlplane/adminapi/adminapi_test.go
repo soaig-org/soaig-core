@@ -347,6 +347,9 @@ type fakeStore struct {
 	certificates      []store.HostCertificate
 	certificatesError error
 
+	fileCertificates      []store.Report
+	fileCertificatesError error
+
 	nodes                                          []store.DataPlane
 	activities, findings, budgets, bans, countries []store.Report
 	lifted                                         []config.SnapshotLiftedBan
@@ -404,6 +407,10 @@ func (f fakeStore) LiftedBans(context.Context) ([]config.SnapshotLiftedBan, erro
 
 func (f fakeStore) Countries(context.Context) ([]store.Report, error) {
 	return f.countries, f.countriesError
+}
+
+func (f fakeStore) FileCertificates(context.Context) ([]store.Report, error) {
+	return f.fileCertificates, f.fileCertificatesError
 }
 
 func (f fakeStore) Costs(_ context.Context, month, workspace string) ([]store.Cost, error) {

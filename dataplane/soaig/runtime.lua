@@ -92,7 +92,7 @@ function _M.init()
   costs.init()
   redis.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
-  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"), _M.received_certificates())
+  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"), _M.received_certificates(), os.getenv("SOAIG_TLS_CERTIFICATE"))
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
   node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end

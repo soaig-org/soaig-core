@@ -42,6 +42,8 @@ const (
 	CertificateExpiring   = "certificate_expiring"
 	CertificateExpired    = "certificate_expired"
 	CertificateNotIssued  = "certificate_not_issued"
+	// ControlPlaneCertificate is for the administrators only, unlike the others.
+	ControlPlaneCertificate = "control_plane_certificate"
 )
 
 // confirmAfter is a bit less than a period: a problem opens when the next pass still
@@ -57,20 +59,21 @@ type kind struct {
 }
 
 var kinds = map[string]kind{
-	ClusterDown:          {family: familyStability, severity: critical, confirmAfter: confirmAfter},
-	GatewayOffline:       {family: familyStability, severity: warning, confirmAfter: confirmAfter},
-	ConfigurationRefused: {family: familyStability, severity: warning, confirmAfter: confirmAfter},
-	GatewaySaturated:     {family: familyStability, severity: warning, confirmAfter: confirmAfter},
-	ServiceFailing:       {family: familyStability, severity: critical, confirmAfter: confirmAfter},
-	AttackWave:           {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
-	AttacksNotRefused:    {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
-	ManyBans:             {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
-	CertificateExpiring:  {family: familyStability, severity: warning, confirmAfter: confirmAfter},
-	CertificateExpired:   {family: familyStability, severity: critical, confirmAfter: confirmAfter},
-	CertificateNotIssued: {family: familyStability, severity: warning, confirmAfter: confirmAfter},
-	WrongPasswords:       {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
-	GatewayRefused:       {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
-	AdministratorAdded:   {family: familySecurity, severity: info, confirmAfter: 0, platform: true},
+	ClusterDown:             {family: familyStability, severity: critical, confirmAfter: confirmAfter},
+	GatewayOffline:          {family: familyStability, severity: warning, confirmAfter: confirmAfter},
+	ConfigurationRefused:    {family: familyStability, severity: warning, confirmAfter: confirmAfter},
+	GatewaySaturated:        {family: familyStability, severity: warning, confirmAfter: confirmAfter},
+	ServiceFailing:          {family: familyStability, severity: critical, confirmAfter: confirmAfter},
+	AttackWave:              {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
+	AttacksNotRefused:       {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
+	ManyBans:                {family: familyAttack, severity: warning, confirmAfter: confirmAfter},
+	CertificateExpiring:     {family: familyStability, severity: warning, confirmAfter: confirmAfter},
+	CertificateExpired:      {family: familyStability, severity: critical, confirmAfter: confirmAfter},
+	CertificateNotIssued:    {family: familyStability, severity: warning, confirmAfter: confirmAfter},
+	ControlPlaneCertificate: {family: familyStability, severity: warning, confirmAfter: confirmAfter, platform: true},
+	WrongPasswords:          {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
+	GatewayRefused:          {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
+	AdministratorAdded:      {family: familySecurity, severity: info, confirmAfter: 0, platform: true},
 	// During an update, every gateway is late for a while.
 	UpgradeNeeded:         {family: familySecurity, severity: info, confirmAfter: time.Hour},
 	BudgetNearlyUsed:      {family: familyQuota, severity: info, confirmAfter: confirmAfter},

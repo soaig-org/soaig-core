@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/internal"
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -59,7 +60,9 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 	defer ticker.Stop()
 	for {
 		if status != nil {
-			report := &syncpb.Report{SentAt: timestamppb.Now(), SnapshotVersion: version, Status: status}
+			report := &syncpb.Report{
+				SentAt: timestamppb.Now(), SnapshotVersion: version, Status: status, CertificateExpiresAt: a.certificateExpiry(),
+			}
 			// A failure also ends receive, which reconnects.
 			_ = c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: report}})
 		}
@@ -70,6 +73,20 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 			status, version = a.gateway.status(ctx)
 		}
 	}
+}
+
+// certificateExpiry is nil without a certificate. One that cannot be read now may be in
+// the middle of its replacement.
+func (a *agent) certificateExpiry() *timestamppb.Timestamp {
+	if a.TokenFile != "" {
+		return nil
+	}
+	expiry, err := pki.Expiry(a.TLSDir)
+	if err != nil {
+		a.logger.Warn("cannot read the certificate of this gateway", "error", err)
+		return nil
+	}
+	return timestamppb.New(expiry)
 }
 
 // inbox holds what the control plane sent and the gateway does not have yet.

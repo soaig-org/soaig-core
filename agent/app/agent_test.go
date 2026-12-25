@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/agent/app"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -423,6 +424,33 @@ func TestUnwritableFolder(t *testing.T) {
 }
 
 // In a pod, the token replaces the certificate and is read again each time.
+func TestCertificateExpiry(t *testing.T) {
+	f := setup(t)
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	c.push(t, `{"version":1}`, f.key)
+	expiry := func() *timestamppb.Timestamp {
+		for {
+			if report := c.next(t).GetReport(); report != nil {
+				return report.GetCertificateExpiresAt()
+			}
+		}
+	}
+	if left := time.Until(expiry().AsTime()); left < 364*24*time.Hour || left > 366*24*time.Hour {
+		t.Errorf("it expires in %s", left)
+	}
+	// In the middle of a replacement, nothing is said.
+	if err := os.Remove(filepath.Join(f.config.TLSDir, pki.KeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	for expiry() != nil {
+		continue
+	}
+	close(c.done)
+}
+
 func TestPodToken(t *testing.T) {
 	f := setup(t)
 	for _, file := range []string{pki.CertFile, pki.KeyFile} {
