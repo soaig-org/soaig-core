@@ -12,24 +12,25 @@ soaig.metrics.define(REQUESTS, "counter", "Requests that the cache could answer,
 
 local CHANGES = { POST = true, PUT = true, PATCH = true, DELETE = true }
 
---- What tells the clients apart, as a list.
+--- What tells the clients apart, as a list. A missing value is false: nil would end it.
 local function client_of(conf)
   local headers = soaig.request.headers()
   local client = {}
+  local function add(value)
+    client[#client + 1] = value or false
+  end
   if conf.per_client then
-    local consumer = soaig.consumer.get()
-    client = {
-      consumer and consumer.id or false,
-      -- The service receives them, and an administrator may change them.
-      consumer and consumer.groups or false,
-      headers.authorization or false,
-      -- The plugin that accepted it may have removed it from the headers.
-      soaig.credentials.proof() or false,
-      headers.cookie or false,
-    }
+    local consumer = soaig.consumer.get() or {}
+    add(consumer.id)
+    -- The service receives them, and an administrator may change them.
+    add(consumer.groups)
+    add(headers.authorization)
+    -- The plugin that accepted it may have removed it from the headers.
+    add(soaig.credentials.proof())
+    add(headers.cookie)
   end
   for _, name in ipairs(conf.vary_headers) do
-    client[#client + 1] = headers[name:lower()] or false
+    add(headers[name:lower()])
   end
   return client
 end
