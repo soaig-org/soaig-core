@@ -141,11 +141,10 @@ local children = {
 local Database = {}
 Database.__index = Database
 
---- Follows the bits of an address from a node, until the tree ends. `first` is the
--- first byte to read.
-local function descend(self, node, address, first)
+--- Follows the bits of an address from a node, until the tree ends.
+local function descend(self, node, address)
   local bytes, count, child = self.bytes, self.node_count, self.child
-  for i = first, #address do
+  for i = 1, #address do
     local octet = byte(address, i)
     for shift = 7, 0, -1 do
       if node >= count then
@@ -157,45 +156,12 @@ local function descend(self, node, address, first)
   return node
 end
 
--- How many values the first two bytes of an IPv4 address have.
-local PREFIXES = 65536
-
---- Writes the node that `size` prefixes lead to, from the prefix `from`. Half of them
--- follow each child of a node.
-local function fill_index(self, index, node, from, size)
-  if size == 1 or node >= self.node_count then
-    for prefix = from, from + size - 1 do
-      index[prefix] = node
-    end
-    return
-  end
-  local half = size / 2
-  fill_index(self, index, self.child(self.bytes, node, 0), from, half)
-  fill_index(self, index, self.child(self.bytes, node, 1), from + half, half)
-end
-
---- Node of each start of an IPv4 address. Most addresses end there: a search then
--- reads a number, rather than a node for each bit.
-local function index_ipv4(self, root)
-  local index = ffi.new("uint32_t[?]", PREFIXES)
-  fill_index(self, index, root, 0, PREFIXES)
-  return index
-end
-
---- Last node of an address, or nil when the database has no address of this size.
-local function last_node(self, address)
-  if #address == 4 then
-    local first, second = byte(address, 1, 2)
-    return descend(self, self.ipv4[first * 256 + second], address, 3)
-  end
-  return #address == 16 and self.has_ipv6 and descend(self, 0, address, 1) or nil
-end
-
 --- Identifies the record of an address, of 4 or 16 bytes in network order. Many
 -- addresses share one. Returns nil when the database does not know the address.
 function Database:find(address)
-  local node = last_node(self, address)
-  if node and node > self.node_count then
+  local root = self.roots[#address]
+  local node = root and descend(self, root, address) or self.node_count
+  if node > self.node_count then
     return node
   end
 end
@@ -235,9 +201,9 @@ local function parse(buffer, size)
     child = child,
     built_at = metadata.build_epoch,
   }, Database)
-  self.has_ipv6 = metadata.ip_version ~= 4
-  -- IPv4 addresses are the ones of IPv6 that start with 96 zeros.
-  self.ipv4 = index_ipv4(self, self.has_ipv6 and descend(self, 0, ("\0"):rep(12), 1) or 0)
+  self.roots = metadata.ip_version == 4 and { [4] = 0 }
+    -- IPv4 addresses are the ones of IPv6 that start with 96 zeros.
+    or { [4] = descend(self, 0, ("\0"):rep(12)), [16] = 0 }
   return self
 end
 

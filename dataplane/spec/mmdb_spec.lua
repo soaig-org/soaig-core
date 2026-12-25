@@ -34,28 +34,6 @@ describe("mmdb", function()
     assert.is_nil(read(content, ("\0"):rep(16)))
   end)
 
-  it("finds the networks smaller and larger than the index of IPv4", function()
-    local networks = {
-      { writer.ipv4("1"), 0 },
-      { writer.ipv4("0000101000000001"), 2 },
-      { writer.ipv4("00001010000000101"), 4 },
-      { writer.ipv4("000010100000001100000000" .. "00000111"), 6 },
-    }
-    local records = writer.encode("a") .. writer.encode("b") .. writer.encode("c") .. writer.encode("d")
-    for _, size in ipairs({ 24, 28, 32 }) do
-      local content = writer.build(networks, records, { record_size = size })
-      assert.equal("a", read(content, "\128\0\0\0"))
-      assert.equal("a", read(content, "\255\255\255\255"))
-      assert.equal("b", read(content, "\10\1\0\0"))
-      assert.equal("b", read(content, "\10\1\255\255"))
-      assert.is_nil(read(content, "\10\2\127\255"))
-      assert.equal("c", read(content, "\10\2\128\0"))
-      assert.equal("d", read(content, "\10\3\0\7"))
-      assert.is_nil(read(content, "\10\3\0\8"))
-      assert.is_nil(read(content, "\0\0\0\0"))
-    end
-  end)
-
   it("reads every type of value", function()
     local record = {
       text = "a", number = 70000, yes = true, no = false, list = { "a", { b = 1 } },
