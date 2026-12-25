@@ -49,13 +49,13 @@ describe("receiver", function()
   end)
 
   it("gives each entry an envelope for Splunk", function()
-    assert.equal("Splunk default/token", send({ format = "splunk", secret = "token" }, { { at = 1.5 }, { at = 2 } }).Authorization)
+    assert.equal("Splunk default/token", send({ format = "splunk", secret = "token" }, { { at = 1.5, host = "a.test" }, { at = 2 } }).Authorization)
     local events = {}
     for line in sent.body:gmatch("[^\n]+") do
       events[#events + 1] = cjson.decode(line)
     end
     assert.same({
-      { time = 1.5, source = "soaig", sourcetype = "soaig:test", event = { at = 1.5 } },
+      { time = 1.5, host = "a.test", source = "soaig", sourcetype = "soaig:test", event = { at = 1.5, host = "a.test" } },
       { time = 2, source = "soaig", sourcetype = "soaig:test", event = { at = 2 } },
     }, events)
   end)
@@ -72,6 +72,17 @@ describe("receiver", function()
     assert.equal("ApiKey default/key", send({ secret = "key", scheme = "ApiKey" }).Authorization)
     assert.equal("default/key", send({ secret = "key", scheme = "none" }).Authorization)
     assert.equal("default/key", send({ secret = "key", header_name = "X-Secret" })["X-Secret"])
+  end)
+
+  it("takes the token of the default workspace when no route matched", function()
+    local target = receiver.new({
+      name = "test", config = { url = "https://logs/", format = "json", secret = "key", batch_size = 10, flush_interval = 1 },
+    })
+    local fake = helpers.context({})
+    ngx.ctx.soaig.route = nil
+    target:push({ at = 1 })
+    fake.timer.callback(false, unpack(fake.timer.arguments))
+    assert.equal("Bearer default/key", sent.headers.Authorization)
   end)
 
   it("sends without a token that the gateway does not have", function()
