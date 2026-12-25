@@ -19,6 +19,7 @@ describe("llm-cache", function()
     local request = helpers.context(options)
     request.time = function() return now end
     request.ctx.soaig.max_body_size = options.limit or 1000
+    request.ctx.soaig.credential = options.credential
     if options.llm ~= false then
       soaig.llm.start({ operation = not options.free and "chat" or nil, request = options.request or {} })
     end
@@ -70,6 +71,7 @@ describe("llm-cache", function()
     local calls = {
       {}, { sent = '{"model": "m"}' }, { path = "/v1/messages" }, { args = "beta=true" },
       { consumer = { id = "c1" } }, { consumer = { id = "c2" } },
+      { credential = { proof = "a" } }, { credential = { proof = "b" } },
       { headers = { ["Anthropic-Beta"] = "a" } }, { headers = { ["Anthropic-Beta"] = "a", ["OpenAI-Project"] = "p" } },
     }
     for round = 1, 2 do
@@ -83,6 +85,11 @@ describe("llm-cache", function()
     end
     conf.generation = 2
     assert.equal('{"id":"new"}', (ask()))
+  end)
+
+  it("knows a consumer again when its token is renewed", function()
+    ask({ consumer = { id = "c1" }, credential = { proof = "a" }, answer = OLD.answer })
+    assert.equal(OLD.answer, (ask({ consumer = { id = "c1" }, credential = { proof = "b" } })))
   end)
 
   it("shares the answers when it is told to", function()
