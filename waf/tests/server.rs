@@ -27,7 +27,7 @@ fn start(name: &str) -> UnixStream {
 fn call(stream: &mut UnixStream, settings: &str, message: &str) -> (u16, String) {
     let sent = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
     let head = format!(
-        "POST / HTTP/1.1\r\nHost: waf\r\nSoaig-Settings: {settings}\r\nSoaig-Path: /routed\r\nSoaig-Sent: {sent:.3}\r\nContent-Length: {}\r\n\r\n",
+        "POST / HTTP/1.1\r\nHost: waf\r\nSoaig-Settings: {settings}\r\nSoaig-Path: /routed\r\nSoaig-Client: 192.0.2.7\r\nSoaig-Sent: {sent:.3}\r\nContent-Length: {}\r\n\r\n",
         message.len()
     );
     // In several parts, as a socket may give them.
@@ -70,10 +70,10 @@ fn answers_several_requests_on_a_connection() {
 }
 
 #[test]
-fn gives_the_path_of_the_gateway_to_the_rules() {
-    let settings = r#"{"paranoia_level":1,"threshold":5,"timeout":10000,"rules":[{"name":"path","field":"REQUEST_FILENAME","pattern":"^/routed$","score":5}]}"#;
+fn gives_what_the_gateway_knows_to_the_rules() {
+    let settings = r#"{"paranoia_level":1,"threshold":5,"timeout":10000,"rules":[{"name":"path","field":"REQUEST_FILENAME","pattern":"^/routed$"},{"name":"client","conditions":[{"field":"CLIENT_IP","operator":"in_range","values":["192.0.2.7"]}]}]}"#;
     let (_, body) = call(&mut start("path"), settings, "GET /sent HTTP/1.1\nhost: a.test\n\n");
-    assert!(body.contains(r#""name":"path""#), "{body}");
+    assert!(body.contains(r#""name":"path""#) && body.contains(r#""name":"client""#), "{body}");
 }
 
 /// The first inspection compiles the rules, which takes longer than this timeout.
@@ -107,7 +107,7 @@ fn needs_a_socket() {
 fn survives_what_it_cannot_read() {
     let mut stream = start("unreadable");
     let path = stream.peer_addr().unwrap().as_pathname().unwrap().to_owned();
-    let endless = format!("POST / HTTP/1.1\r\nA: {}", "a".repeat(600 << 10));
+    let endless = format!("POST / HTTP/1.1\r\nA: {}", "a".repeat(1200 << 10));
     for (text, answer) in [
         ("POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc", ""),
         ("POST / HTTP/1.1\r\n\r\n", "HTTP/1.1 400"),

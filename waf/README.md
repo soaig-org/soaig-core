@@ -6,7 +6,7 @@ The engine of the plugin [`waf`](../plugins/waf): it runs the rules of OWASP and
 | --- | --- |
 | `src/server.rs` | Reads the socket, and shares the connections between one thread for each processor |
 | `src/engine.rs` | Compiles the rules, inspects a request, writes the verdict |
-| `src/rules.rs`, `src/pattern.rs`, `src/field.rs` | Rules of the administrator, their expressions and their fields |
+| `src/rules.rs`, `src/condition.rs`, `src/pattern.rs`, `src/field.rs` | Rules of the administrator, their conditions, their expressions and their fields |
 | `src/limits.rs` | What is too long to be read, or is not a document |
 | `rules.conf` | Choices made for the rules of OWASP |
 | `rules.sh` | Copies these rules from the Go module |

@@ -5,6 +5,8 @@ pub struct Request {
     pub target: Vec<u8>,
     /// The path that the gateway made from the target to choose the route.
     pub path: Vec<u8>,
+    /// The address of the client, as the gateway knows it.
+    pub client: String,
     pub protocol: Vec<u8>,
     pub headers: Vec<(Vec<u8>, Vec<u8>)>,
     pub body: Vec<u8>,
@@ -27,6 +29,7 @@ impl Request {
             headers: headers.map(|(name, value)| (name.to_vec(), value.to_vec())).collect(),
             body: text[end + 2..].to_vec(),
             path: Vec::new(),
+            client: String::new(),
         })
     }
 

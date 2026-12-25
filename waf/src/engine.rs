@@ -10,10 +10,11 @@ use zentinel_modsec::{
 
 use crate::{
     cache::Cache,
+    condition::{CompiledCondition, Condition},
     field::Field,
     limits::{self, Readable},
     request::Request,
-    rules::{self, AddedRule, Rule},
+    rules::{self, CompiledRule, Rule},
 };
 
 const DIRECTIVES: &str = include_str!("../rules.conf");
@@ -33,8 +34,9 @@ const MAX_FIELD_LENGTH: usize = 100;
 /// Sets of exceptions kept compiled. Each one takes up to 10 MB.
 const MAX_RULESETS: usize = 32;
 
-/// Rules of the administrators kept compiled, some tens of kilobytes each for most.
-const MAX_ADDED_RULES: usize = 500;
+/// Conditions of the administrators kept compiled, some tens of kilobytes each for most:
+/// each one has a regular expression at most.
+const MAX_CONDITIONS: usize = 500;
 
 /// The choices of a route.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -96,13 +98,13 @@ fn is_zero(id: &u32) -> bool {
 pub struct Engine {
     folder: PathBuf,
     rulesets: Cache<Vec<Exception>, ModSecurity>,
-    added: Cache<Rule, AddedRule>,
+    conditions: Cache<Condition, CompiledCondition>,
 }
 
 impl Engine {
     /// The rules of OWASP are read in the folder at the first inspection.
     pub fn new(folder: &Path) -> Self {
-        Self { folder: folder.into(), rulesets: Cache::new(MAX_RULESETS), added: Cache::new(MAX_ADDED_RULES) }
+        Self { folder: folder.into(), rulesets: Cache::new(MAX_RULESETS), conditions: Cache::new(MAX_CONDITIONS) }
     }
 
     /// Evaluates the rules on a request.
@@ -139,15 +141,21 @@ impl Engine {
         if settings.rules.is_empty() {
             return Ok(());
         }
-        let compile = |rule: &Rule| self.added.get(rule, || AddedRule::compile(rule));
-        let added = settings.rules.iter().map(compile).collect::<Result<Vec<_>, _>>()?;
-        let (found, score) = rules::find(&added, request, readable)?;
+        let rules = settings.rules.iter().map(|rule| self.compile_rule(rule)).collect::<Result<Vec<_>, _>>()?;
+        let (found, score) = rules::find(&rules, request, readable)?;
         verdict.score += score;
         if !found.is_empty() && verdict.status == 0 && verdict.score >= settings.threshold {
             verdict.status = 403;
         }
         verdict.rules.splice(0..0, found);
         Ok(())
+    }
+
+    fn compile_rule<'a>(&self, rule: &'a Rule) -> Result<CompiledRule<'a>, String> {
+        let compile = |condition: &Condition| self.conditions.get(condition, || CompiledCondition::compile(condition));
+        let conditions = rule.conditions.iter().map(compile).collect::<Result<_, _>>();
+        let conditions = conditions.map_err(|error| format!("rule {:?}: {error}", rule.name))?;
+        Ok(CompiledRule { name: &rule.name, score: rule.score, conditions })
     }
 
     /// The exceptions are part of the compiled rules: zentinel-modsec has none for a

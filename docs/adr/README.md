@@ -58,3 +58,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0052](0052-certificates-of-workspaces.md) | Keep the certificates of the workspaces encrypted in the control plane |
 | [0053](0053-automatic-certificates.md) | Let the control plane obtain the certificates of the workspaces |
 | [0054](0054-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |
+| [0055](0055-conditions-of-waf-rules.md) | Write the rules of the plugin waf as conditions, not in a language |

@@ -23,12 +23,17 @@ const SETTINGS_HEADER: &str = "Soaig-Settings";
 /// Holds the path that the gateway made from the one of the client.
 const PATH_HEADER: &str = "Soaig-Path";
 
+/// Holds the address of the client.
+const CLIENT_HEADER: &str = "Soaig-Client";
+
 /// Holds the time when the gateway sent the request, in seconds.
 const SENT_HEADER: &str = "Soaig-Sent";
 
 /// The plugin sends at most 1 MiB of body, and nginx accepts less headers than that.
 const MAX_MESSAGE: usize = 2 << 20;
-const MAX_HEAD: usize = 512 << 10;
+
+/// The settings of the route are in the head, and 50 rules with many values take 600 KiB.
+const MAX_HEAD: usize = 1 << 20;
 const MAX_HEADERS: usize = 32;
 
 /// A log line has to stay readable, and the first rules are enough to understand.
@@ -148,6 +153,7 @@ impl Shared {
         }
         let mut request = Request::parse(&call.message).map_err(|error| (400, error.to_owned()))?;
         request.path.clone_from(&call.path);
+        request.client = String::from_utf8_lossy(&call.client).into_owned();
         let mut verdict = self.engine.inspect(&request, &settings).map_err(|error| {
             eprintln!(
                 "{}",
@@ -170,6 +176,7 @@ type Failure = (u16, String);
 struct Call {
     settings: Vec<u8>,
     path: Vec<u8>,
+    client: Vec<u8>,
     sent: Option<Duration>,
     message: Vec<u8>,
 }
@@ -208,7 +215,7 @@ fn read_call(stream: &mut UnixStream, buffer: &mut Vec<u8>) -> io::Result<Option
     }
     let message = buffer[head.size..end].to_vec();
     buffer.drain(..end);
-    Ok(Some(Ok(Call { settings: head.settings, path: head.path, sent: head.sent, message })))
+    Ok(Some(Ok(Call { settings: head.settings, path: head.path, client: head.client, sent: head.sent, message })))
 }
 
 fn fill(stream: &mut UnixStream, buffer: &mut Vec<u8>) -> io::Result<usize> {
@@ -223,6 +230,7 @@ struct Head {
     length: usize,
     settings: Vec<u8>,
     path: Vec<u8>,
+    client: Vec<u8>,
     sent: Option<Duration>,
 }
 
@@ -241,6 +249,7 @@ fn read_head(buffer: &[u8]) -> Result<Option<Head>, String> {
         length: length.ok_or("the request has no Content-Length")?,
         settings: value(SETTINGS_HEADER).unwrap_or_default().to_vec(),
         path: value(PATH_HEADER).unwrap_or_default().to_vec(),
+        client: value(CLIENT_HEADER).unwrap_or_default().to_vec(),
         sent: value(SENT_HEADER)
             .and_then(|text| Duration::try_from_secs_f64(str::from_utf8(text).ok()?.parse().ok()?).ok()),
     }))
