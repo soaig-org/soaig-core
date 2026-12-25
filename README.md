@@ -234,6 +234,22 @@ curl -X PUT http://localhost:8001/v1/workspaces/default \
 
 A plugin outside the list is refused, whoever configures it. A list that leaves out a plugin still in use, even disabled, is refused too: delete it from the workspace first. `null` allows every plugin again.
 
+### Give a certificate to a workspace
+
+The gateways serve the hosts of a workspace in HTTPS with its own certificates. An administrator adds one, in PEM, with the ones of its authority after it:
+
+```bash
+jq -n --rawfile certificate shop.crt --rawfile private_key shop.key '$ARGS.named' \
+  | curl -X PUT http://localhost:8001/v1/workspaces/shop/certificates/main \
+      -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" -d @-
+```
+
+The workspace needs a list of hosts, and the certificate must name one of them. It is only used for these hosts, 10 seconds later at most. Another `PUT` replaces it, without a restart. `GET /v1/workspaces/shop/certificates` tells when each one expires, never its private key.
+
+- Start the gateways with `SOAIG_HTTPS=on`, or with a default certificate.
+- The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates must be added again.
+- The Admin API refuses a private key that comes in clear from another machine. Put it behind a proxy with HTTPS that sets `X-Forwarded-Proto`, and name this proxy in `SOAIG_ADMIN_TRUSTED_PROXIES`.
+
 ### Install a plugin
 
 The control plane installs the plugins of the [marketplace](https://github.com/soaig-org/soaig-marketplace) on every gateway, without a restart. `GET /v1/marketplace` lists them, with their versions, and an administrator chooses:
@@ -338,7 +354,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month that warns or refuses the calls | Price of the tokens of a model |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
-| HTTPS | Certificates by host, renewed without restart | ACME |
+| HTTPS | Certificates by host, from files or given to a workspace, renewed without restart | ACME |
 | Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
 
 ## Settings
@@ -352,7 +368,8 @@ Gateway:
 | `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
 | `SOAIG_PLUGINS` | `bundled,installed` | Plugins that may run: `bundled` for those of the image, `installed` for those that the control plane installs, or names, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
-| `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate. They open port 8443 |
+| `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate |
+| `SOAIG_HTTPS` | `on` with a default certificate, else `off` | Opens the port 8443. Without a default certificate, a host that has none receives one that no client trusts |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |
 | `SOAIG_TLS_MIN_VERSION` | `1.2` | Oldest version of TLS that clients may use: `1.2` or `1.3`. TLS 1.0 and 1.1 are always refused |
 | `SOAIG_TLS_CIPHERS` | the ["intermediate"](https://docs.tlsref.org/server-side-tls.html) ones | Only ciphers that clients may use, with their OpenSSL names, such as `TLS_AES_256_GCM_SHA384,ECDHE-RSA-AES256-GCM-SHA384`. At least one for each version of TLS that is allowed. The gateway does not start with an unknown or weak one |
@@ -376,7 +393,7 @@ Control plane:
 | `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
 | `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. The status pages stay open. Everyone without it |
-| `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` header is believed |
+| `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
 | `SOAIG_OIDC_ISSUER` | | Address of the OpenID Connect provider. Without it, people sign in with a password |
 | `SOAIG_OIDC_CLIENT_ID`, `SOAIG_OIDC_CLIENT_SECRET` | | What the provider gave you for Soaig. Required with an issuer |
 | `SOAIG_PUBLIC_URL` | | Address of the control plane in the browsers, in HTTPS. Required with an issuer |

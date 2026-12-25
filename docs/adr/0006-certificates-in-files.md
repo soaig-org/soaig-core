@@ -1,5 +1,7 @@
 # 0006. Read public certificates from files, not from the control plane
 
+[0052](0052-certificates-of-workspaces.md) replaces a part of it: the workspaces can also have certificates in the control plane.
+
 ## Context
 
 A gateway that serves several hosts needs a certificate and a private key for each. The control plane could hold them, but every private key would then be in its database, in each snapshot and in the memory of anyone who can read the Admin API.
