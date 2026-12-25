@@ -128,7 +128,7 @@ Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
 
 ## Find the problems
 
-With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
+With `SOAIG_MONITORING=on`, the control plane looks for problems every 10 seconds: a cluster without gateway, a gateway that is silent, saturated or refuses its configuration, a service that fails, a wave of attacks, attacks that are only detected, many bans, wrong passwords, a refused gateway, a new administrator, a token budget that is nearly used, a certificate of a workspace that expires within 14 days or that cannot be obtained. `GET /v1/problems` lists them, and `soaig_problems` counts them on `/metrics`:
 
 ```yaml
       - alert: SoaigProblem
@@ -250,6 +250,22 @@ The workspace needs a list of hosts, and the certificate must name one of them. 
 - The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates must be added again.
 - The Admin API refuses a private key that comes in clear from another machine. Put it behind a proxy with HTTPS that sets `X-Forwarded-Proto`, and name this proxy in `SOAIG_ADMIN_TRUSTED_PROXIES`.
 
+The control plane can also obtain them from [Let's Encrypt](https://letsencrypt.org), and renew them in time:
+
+```bash
+curl -X PUT http://localhost:8001/v1/workspaces/shop \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"automatic_certificates":true}'
+```
+
+Each host of the workspace gets its own certificate, unless an administrator gave a valid one. Hosts with a wildcard are left out. The same `GET` tells what was obtained, what failed and why, and when the control plane tries again.
+
+- The DNS must lead each host to the gateways, and the port 80 of the Internet to their port 8000: Let's Encrypt checks it there. Start all of them with `SOAIG_HTTPS=on`, or with a default certificate.
+- The control plane needs an access to the Internet, the gateways do not.
+- This switch accepts the [terms](https://letsencrypt.org/repository/) of Let's Encrypt, which publishes the name of each host that it signs. `SOAIG_ACME_DIRECTORY` chooses another authority.
+
+`soaig_certificate_expiry_timestamp_seconds` tells on `/metrics` when the certificate of each host expires.
+
 ### Install a plugin
 
 The control plane installs the plugins of the [marketplace](https://github.com/soaig-org/soaig-marketplace) on every gateway, without a restart. `GET /v1/marketplace` lists them, with their versions, and an administrator chooses:
@@ -354,7 +370,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month that warns or refuses the calls | Price of the tokens of a model |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
-| HTTPS | Certificates by host, from files or given to a workspace, renewed without restart | ACME |
+| HTTPS | Certificates by host, from files, given to a workspace or obtained from Let's Encrypt, renewed without restart | Wildcards from Let's Encrypt |
 | Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
 
 ## Settings
@@ -402,6 +418,7 @@ Control plane:
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins. Give it the same plugins as the gateways |
 | `SOAIG_MARKETPLACE` | the one of Soaig | Where administrators install plugins from: address of a catalog, or folder that holds it with the packages, for a network without access to the Internet. `off` installs nothing |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
+| `SOAIG_ACME_DIRECTORY` | the one of Let's Encrypt | Address, in HTTPS, of the authority that signs the automatic certificates of the workspaces, with ACME. Never called when no workspace asks for them |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
 | `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
