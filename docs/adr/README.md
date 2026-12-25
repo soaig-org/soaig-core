@@ -60,3 +60,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0054](0054-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |
 | [0055](0055-conditions-of-waf-rules.md) | Write the rules of the plugin waf as conditions, not in a language |
 | [0058](0058-self-service-sign-up.md) | Let people create their own account and workspace |
+| [0064](0064-prices-of-tokens.md) | Price the tokens of the models in the plugin pricing, and give each consumer a budget |

@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md) and [0053](adr/0053-automatic-certificates.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md) and [0064](adr/0064-prices-of-tokens.md).
 
 ## Who talks to whom
 
@@ -86,14 +86,14 @@ The certificates of the workspaces are not in the snapshot, which the database k
 
 ## Costs
 
-The calls that the plugin `pricing` counts take another way, `ReportCosts`: a request with an answer, on the same connection. The control plane adds them to a history, so the agent must know what was saved. A gateway without this plugin never sends one.
+The calls and the tokens that the plugin `pricing` counts take another way, `ReportCosts`: a request with an answer, on the same connection. The control plane adds them to a history, so the agent must know what was saved. A gateway without this plugin never sends one.
 
 | Field | Content |
 | --- | --- |
 | `cluster`, `instance_id` | The same as in `Hello`, with the same checks |
 | `run` | Random name of one start of the gateway |
 | `sequence` | Grows with each new count of this run |
-| `items` | JSON list: calls since the start of the gateway, by month, consumer, route and price |
+| `items` | JSON list: calls since the start of the gateway, by month, consumer, route and price. The tokens of the models have items of their own, with `provider`, `model`, `token_type`, the price of a million and `tokens` in place of `calls` |
 | `budgets` | True when a budget may stop the calls of this gateway: the answer must tell what is spent |
 
 - The agent asks nginx for new counts every 10 seconds, with `GET /costs`. The answer is empty when the control plane has them all.
@@ -101,7 +101,7 @@ The calls that the plugin `pricing` counts take another way, `ReportCosts`: a re
 - When nginx stops, it writes its last totals in `costs-<run>.json`, beside the snapshot, and waits for 3 seconds at most. The agent looks for this file four times a second, sends it and removes it. If the control plane is away, the file waits for the next start of the gateway: keep its folder on a volume.
 - A gateway that is killed loses the calls that it had not reported.
 - The control plane leaves out the months before the last one, and what a cluster says of a workspace that it does not serve.
-- With `budgets`, the answer holds JSON: the current month, and what every gateway spent of each budget of the cluster, this report included. The agent gives it to nginx, with `POST /cost-budgets`. Such a gateway always reports, with the sequence 0 and no item when nothing is new, and once more as soon as it has a new configuration.
+- With `budgets`, the answer holds JSON: the current month, and what every gateway spent of each budget of the cluster, this report included. When each consumer has its own budget, its name follows the identifier: `<id>/<consumer>`. The agent gives it to nginx, with `POST /cost-budgets`. Such a gateway always reports, with the sequence 0 and no item when nothing is new, and once more as soon as it has a new configuration.
 - An older control plane leaves `budgets` out: each gateway then only counts its own calls.
 - An older control plane answers `UNIMPLEMENTED`. The agent tries again, so an update within the month loses nothing.
 

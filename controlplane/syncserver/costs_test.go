@@ -96,7 +96,7 @@ func TestCostsAnswerWhatIsSpent(t *testing.T) {
 	}
 	report.Budgets = true
 	saved, err = client.ReportCosts(t.Context(), report)
-	want := `{"month":"` + time.Now().UTC().Format("2006-01") + `","spent":{"b1":12.50}}`
+	want := `{"month":"` + time.Now().UTC().Format("2006-01") + `","spent":{"b1":12.50,"b1/ann":3}}`
 	if err != nil || string(saved.GetBudgets()) != want {
 		t.Errorf("got %s, %v", saved.GetBudgets(), err)
 	}

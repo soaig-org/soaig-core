@@ -40,7 +40,7 @@ describe("cost_budgets", function()
       return false
     end
     costs.record(ctx.route, ctx.consumer, price, currency or "EUR")
-    budgets.settle(ctx)
+    budgets.settle(ctx, price)
     return true
   end
 
@@ -112,6 +112,68 @@ describe("cost_budgets", function()
     assert.is_true(call(list, 9, { id = "ann", name = "ann" }))
     assert.is_false(call(list, 9, { id = "ann", name = "ann" }, "USD"))
     assert.is_true(call(list, 9))
+  end)
+
+  it("puts what a call cost in place of its estimate", function()
+    local list = { budget() }
+    local function spend(estimate, cost)
+      local ctx = context(list)
+      local held = budgets.hold(ctx, estimate, "EUR")
+      budgets.settle(ctx, cost)
+      return held or false
+    end
+    assert.is_true(spend(0.9, 0.1))
+    assert.is_true(spend(0, 0.8)) -- nothing was expected
+    assert.is_true(spend(0.5, 0.1))
+    assert.is_false(spend(0.1, 0))
+  end)
+
+  describe("of each consumer", function()
+    local ann, bob = { id = "c1", name = "ann" }, { id = "c2", name = "bob" }
+
+    local function read(changes)
+      return budgets.read({ consumer_cost_budgets = { budget(changes) } })
+    end
+
+    it("stop the one that spent its own", function()
+      local list = read()
+      assert.is_true(call(list, 1, ann))
+      assert.is_false(call(list, 1, ann))
+      assert.is_true(call(list, 1, bob))
+      assert.is_true(call(list, 1))
+      assert.is_false(call(list, 1)) -- the calls without consumer share one
+    end)
+
+    it("leave out the ones that have another", function()
+      local list = read({ except = { "c1" } })
+      assert.is_true(call(list, 5, ann))
+      assert.is_true(call(list, 5, ann))
+      assert.is_true(call(list, 5, bob))
+      assert.is_false(call(list, 5, bob))
+    end)
+
+    it("add to the budget of all of them", function()
+      local list = budgets.read({ cost_budgets = { budget({ id = "all", budget = 2 }) }, consumer_cost_budgets = { budget() } })
+      assert.is_true(call(list, 1, ann))
+      assert.is_true(call(list, 1, bob))
+      assert.is_false(call(list, 1, { id = "c3", name = "cid" }))
+    end)
+
+    it("know what the other gateways spent", function()
+      local list = read({ budget = 10 })
+      assert.is_true(call(list, 2, ann))
+      costs.flush()
+      costs.report(nil, list)
+      assert.is_true(call(list, 2, ann))
+      assert.is_true(answer({ ["b1/ann"] = 7, ["b1/bob"] = 10 })) -- with the 2 of the report
+      assert.is_false(call(list, 1, bob))
+      assert.is_true(call(list, 2, ann)) -- 9 are spent
+      assert.is_false(call(list, 2, ann) and call(list, 2, ann)) -- 11
+    end)
+  end)
+
+  it("reads nothing where there is no budget", function()
+    assert.is_nil(budgets.read({}))
   end)
 
   it("adds what the other gateways spent", function()

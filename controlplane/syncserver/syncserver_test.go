@@ -107,7 +107,9 @@ func (f *fakeStore) SaveCosts(_ context.Context, r store.CostReport) error {
 func (f *fakeStore) CostBudgets(_ context.Context, _, cluster string) ([]store.CostBudget, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return []store.CostBudget{{ID: "b1", Name: cluster, Spent: f.spent}}, f.lostBudgets
+	return []store.CostBudget{
+		{ID: "b1", Name: cluster, Spent: f.spent}, {ID: "b1", Consumer: "ann", Spent: "3", EachConsumer: true},
+	}, f.lostBudgets
 }
 
 func (f *fakeStore) ForgetCostReports(context.Context) error {

@@ -309,7 +309,9 @@ http {
         location = /status { content_by_lua_block { require("soaig.status").report() } }
         location = /costs { content_by_lua_block { require("soaig.status").costs() } }
         location = /cost-budgets {
-            client_body_buffer_size 1m;
+            # What the agent may receive: the answer names each consumer with a budget.
+            client_max_body_size 4m;
+            client_body_buffer_size 4m;
             content_by_lua_block { require("soaig.status").cost_budgets() }
         }
         # Lua cannot speak HTTP/2: soaig/health.lua asks nginx to call the target.

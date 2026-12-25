@@ -77,10 +77,11 @@ func writeCosts(w http.ResponseWriter, month string, costs []store.Cost) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"costs-%s.csv\"", month))
 	lines := csv.NewWriter(w)
-	_ = lines.Write([]string{"month", "workspace", "service", "route", "consumer", "price", "currency", "calls", "cost"})
+	_ = lines.Write([]string{"month", "workspace", "service", "route", "consumer", "price", "currency", "calls", "cost", "provider", "model", "token_type", "tokens"})
 	for _, c := range costs {
 		_ = lines.Write([]string{
 			month, c.Workspace, c.Service, c.Route, c.Consumer, c.Price.String(), c.Currency, strconv.FormatInt(c.Calls, 10), c.Cost.String(),
+			c.Provider, c.Model, c.TokenType, strconv.FormatInt(c.Tokens, 10),
 		})
 	}
 	lines.Flush() // the client may be gone

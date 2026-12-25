@@ -126,6 +126,21 @@ func TestCostBudgets(t *testing.T) {
 	}
 }
 
+func TestCostBudgetsOfEachConsumer(t *testing.T) {
+	budget := func(consumer string, spent float64) monitoring.CostBudget {
+		return monitoring.CostBudget{
+			Workspace: "w", Name: "ai", Currency: "EUR", Spent: spent, Budget: 10, AlertAt: 1, Blocks: true, EachConsumer: true, Consumer: consumer,
+		}
+	}
+	o := monitoring.Observation{CostBudgets: []monitoring.CostBudget{budget("ann", 10), budget("bob", 9), budget("", 11)}}
+	check(t, "budgets", o, "cost_budget_nearly_spent:w::ai", "cost_budget_nearly_spent:w::ai/ann", "cost_budget_spent:w::ai", "cost_budget_spent:w::ai/ann")
+	for _, p := range monitoring.Detect(o) {
+		if says := map[string]string{"ai": "calls without consumer", "ai/ann": "calls of the consumer ann"}[p.Object]; !strings.Contains(p.Message, says) {
+			t.Errorf("%s: %s", p.Object, p.Message)
+		}
+	}
+}
+
 func TestCertificates(t *testing.T) {
 	expires := func(host string, in time.Duration, automatic bool) monitoring.Certificate {
 		return monitoring.Certificate{Workspace: "w", Host: host, NotAfter: now.Add(in), Automatic: automatic}

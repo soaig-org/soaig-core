@@ -679,19 +679,24 @@ end
 
 --- Adds the request to the calls that have a price, in the log phase. The Admin API gives
 -- what they cost each month, by consumer, service and route. `price` is a number, and
--- `currency` a code of three capital letters.
-function soaig.costs.record(price, currency)
+-- `currency` a code of three capital letters. `tokens` is optional, a list of:
+--   provider  service that answered
+--   model     name of the model, in letters, digits and "._:/@-", or "" for the others
+--   kind      "input", "cached_input", "cache_write" or "output"
+--   price     of a million of these tokens
+--   count     how many of them
+function soaig.costs.record(price, currency, tokens)
   local ctx = context()
-  costs.record(ctx.route, ctx.consumer, price, currency)
-  cost_budgets.settle(ctx)
+  local cost = costs.record(ctx.route, ctx.consumer, price, currency, tokens)
+  cost_budgets.settle(ctx, cost)
 end
 
---- Holds the price of the request in the budgets that cover it, in the access phase. In
+--- Holds what the request may cost in the budgets that cover it, in the access phase. In
 -- the log phase, call soaig.costs.record if it counts, or else soaig.costs.release.
 -- Returns nil and the seconds before the next month when a budget is spent: the plugin
 -- then refuses the request.
-function soaig.costs.hold(price, currency)
-  return cost_budgets.hold(context(), price, currency)
+function soaig.costs.hold(amount, currency)
+  return cost_budgets.hold(context(), amount, currency)
 end
 
 --- Gives back what soaig.costs.hold took.
