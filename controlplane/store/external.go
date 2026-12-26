@@ -108,10 +108,9 @@ func saveExternalUser(ctx context.Context, tx pgx.Tx, person ExternalUser, right
 	})
 }
 
-// RedeemCode exchanges a code for a session.
-func (s *Store) RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var user string
+// RedeemCode exchanges a code for a session, and returns the name of its user.
+func (s *Store) RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) (user string, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `DELETE FROM sign_in_codes WHERE hash = $1 AND challenge = $2 AND expires_at > now()
 			RETURNING user_name`, hash, challenge).Scan(&user)
 		if _, err = one(user, err); err != nil {
@@ -119,6 +118,7 @@ func (s *Store) RedeemCode(ctx context.Context, hash, challenge, sessionHash str
 		}
 		return openSession(ctx, tx, user, sessionHash, expiresAt)
 	})
+	return user, err
 }
 
 // sum adds the rights of several groups: the strongest role wins.
