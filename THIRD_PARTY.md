@@ -198,6 +198,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | react | MIT |
 | react-dom | MIT |
 | scheduler | MIT |
+| uqr | MIT |
 | yaml | ISC |
 
 ## Alpine packages: image of the gateway
