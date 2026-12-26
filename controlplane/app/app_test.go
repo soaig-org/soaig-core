@@ -48,7 +48,7 @@ func TestConfigFromEnv(t *testing.T) {
 	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
 		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
-		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys}
+		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys, Settings: c.Settings}
 	if err != nil || len(c.MarketplaceKeys) != 1 || !reflect.DeepEqual(c, want) {
 		t.Errorf("%+v, %v", c, err)
 	}
@@ -80,6 +80,40 @@ func TestEveryProblemAtOnce(t *testing.T) {
 	for _, name := range []string{"SOAIG_DATABASE_URL", "SOAIG_ADMIN_TOKEN", "SOAIG_PORTAL", "SOAIG_MCP"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("%s is not in %q", name, err)
+		}
+	}
+}
+
+func TestSettings(t *testing.T) {
+	required := map[string]string{"SOAIG_DATABASE_URL": "postgres://user:hush@x", "SOAIG_ADMIN_TOKEN": token}
+	c, err := app.ConfigFromEnv(environment(required))
+	if err != nil {
+		t.Fatal(err)
+	}
+	explicit := maps.Clone(required)
+	for _, setting := range c.Settings {
+		if _, needed := required[setting.Name]; needed != setting.Changed {
+			t.Errorf("%+v", setting)
+		}
+		if strings.Contains(setting.Value, "hush") || strings.Contains(setting.Value, token) {
+			t.Errorf("%s tells a secret", setting.Name)
+		}
+		if setting.Default != "" {
+			explicit[setting.Name] = setting.Default
+		}
+	}
+	// The defaults that are shown are the ones that apply.
+	if same, err := app.ConfigFromEnv(environment(explicit)); err != nil || !reflect.DeepEqual(same, c) {
+		t.Errorf("%+v, %v", same, err)
+	}
+
+	required["SOAIG_MCP"] = "on"
+	if c, err = app.ConfigFromEnv(environment(required)); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range c.Settings {
+		if setting.Name == "SOAIG_MONITORING" && (setting.Value != "on" || !setting.Changed) {
+			t.Errorf("the agents turn the monitoring on: %+v", setting)
 		}
 	}
 }
