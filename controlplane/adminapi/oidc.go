@@ -159,6 +159,7 @@ func (s *server) redeemCode(w http.ResponseWriter, r *http.Request, code, verifi
 	token, hash, expiresAt := s.newSession()
 	name, err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challengeOf(verifier), hash, expiresAt)
 	if errors.Is(err, store.ErrNotFound) {
+		s.noteFailure(r, methodOIDC, "", "wrong_code")
 		return wrongCode()
 	}
 	if err != nil {

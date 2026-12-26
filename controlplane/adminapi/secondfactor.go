@@ -126,6 +126,9 @@ func (s *server) askSecondFactor(w http.ResponseWriter, r *http.Request, user st
 	} else {
 		asked, err = s.askApp(r.Context(), user, isNew)
 	}
+	if errors.Is(err, store.ErrTooManyEmails) {
+		s.noteFailure(r, methodPassword, user, "too_many_emails")
+	}
 	if err != nil {
 		return err
 	}
