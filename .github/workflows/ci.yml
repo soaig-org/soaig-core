@@ -192,10 +192,14 @@ jobs:
         with:
           context: .
           file: docker/demo.Dockerfile
-          # The two images above, instead of the published ones.
+          # The two images above. These names exist nowhere else: the build fails
+          # rather than take the published images.
+          build-args: |
+            GATEWAY_IMAGE=built-gateway
+            CONTROL_PLANE_IMAGE=built-control-plane
           build-contexts: |
-            ltoinel/soaig-gateway:latest=oci-layout://${{ runner.temp }}/images/gateway@${{ steps.gateway.outputs.digest }}
-            ltoinel/soaig-control-plane:latest=oci-layout://${{ runner.temp }}/images/control-plane@${{ steps.control-plane.outputs.digest }}
+            built-gateway=oci-layout://${{ runner.temp }}/images/gateway@${{ steps.gateway.outputs.digest }}
+            built-control-plane=oci-layout://${{ runner.temp }}/images/control-plane@${{ steps.control-plane.outputs.digest }}
           provenance: mode=max
           sbom: true
           labels: ${{ steps.metadata.outputs.labels }}

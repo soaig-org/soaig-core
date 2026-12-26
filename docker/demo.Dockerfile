@@ -15,6 +15,7 @@ COPY --from=control-plane /usr/local/bin/soaig-control-plane /usr/local/bin/
 COPY --from=control-plane /usr/share/soaig /usr/share/soaig
 COPY --from=gateway /usr/share/licenses/soaig /usr/share/licenses/soaig-gateway
 COPY --from=control-plane /usr/share/licenses/soaig /usr/share/licenses/soaig-control-plane
+COPY licenses/texts/postgresql.txt /usr/share/licenses/postgresql/COPYRIGHT
 COPY deploy/demo /opt/demo
 # The corrections of Alpine since this version of PostgreSQL. Nothing uses gosu here.
 RUN apk upgrade --no-cache && rm /usr/local/bin/gosu

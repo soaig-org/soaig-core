@@ -35,6 +35,7 @@ jobs:
       contents: read
       id-token: write # keyless signature
     strategy:
+      fail-fast: false # an image that fails does not stop the others halfway
       matrix:
         image: [gateway, control-plane, demo]
     steps:
