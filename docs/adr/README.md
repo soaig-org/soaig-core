@@ -65,3 +65,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |
 | [0063](0063-events-for-a-siem.md) | Send the security events to a SIEM from the gateways and from the control plane |
 | [0066](0066-forced-cache-duration.md) | Let the administrator force the duration of a cached answer |
+| [0068](0068-kubernetes-ingress.md) | Serve the Ingress objects of Kubernetes with a controller apart |

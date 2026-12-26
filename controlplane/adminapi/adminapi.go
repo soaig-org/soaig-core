@@ -87,6 +87,7 @@ type Store interface {
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
 
 	KeepsCertificates() bool
+	ServedHosts(ctx context.Context, workspace string) ([]string, error)
 	Certificates(ctx context.Context, workspace string) ([]store.Certificate, error)
 	PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (store.Certificate, error)
 	DeleteCertificate(ctx context.Context, workspace, name string) error
@@ -144,6 +145,10 @@ type Options struct {
 	CertificateAuthority string
 	// Certificate reads the one that the gateways check. Only the monitoring needs it.
 	Certificate func() (*x509.Certificate, error)
+	// Pods recognizes the pods that act as a Kubernetes account. Nil outside Kubernetes.
+	Pods PodVerifier
+	// Controllers gives the workspace that each of these accounts manages, by "namespace:name".
+	Controllers map[string]string
 	// Monitoring is true when something looks for problems.
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
@@ -243,8 +248,8 @@ func (s *server) workspaceRoutes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"GET /v1/workspaces/{workspace}/certificates", viewer, s.listCertificates},
-		{"PUT /v1/workspaces/{workspace}/certificates/{name}", administrator, s.putCertificate},
-		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", administrator, s.deleteCertificate},
+		{"PUT /v1/workspaces/{workspace}/certificates/{name}", certifier, s.putCertificate},
+		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", certifier, s.deleteCertificate},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
