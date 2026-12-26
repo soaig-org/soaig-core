@@ -161,8 +161,8 @@ func (s *server) identify(r *http.Request) (caller, error) {
 	}
 	hash := apikey.Hash(token)
 	found, err := s.Store.Authenticate(r.Context(), hash)
-	if errors.Is(err, store.ErrNotFound) && s.Pods != nil && looksSigned(token) {
-		return s.identifyPod(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) && s.Pods != nil && s.namesController(token) {
+		return s.identifyPod(r, token)
 	}
 	return caller{Caller: found, tokenHash: hash}, err
 }

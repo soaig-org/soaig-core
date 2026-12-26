@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -21,11 +20,21 @@ type PodVerifier interface {
 	Verify(ctx context.Context, token string) (kubernetes.Pod, error)
 }
 
-// looksSigned tells whether a token may come from Kubernetes: the ones of Soaig have no dot.
-func looksSigned(token string) bool { return strings.Count(token, ".") == 2 }
+// namesController tells whether a token says that it belongs to a controller. The ones of
+// Soaig say nothing.
+func (s *server) namesController(token string) bool {
+	_, known := s.Controllers[kubernetes.ClaimedAccount(token)]
+	return known
+}
 
 // identifyPod finds the controller behind a token of Kubernetes. It edits its workspace only.
-func (s *server) identifyPod(ctx context.Context, token string) (caller, error) {
+// Anybody can write the name of a controller in a token: each address has a limited number
+// of refusals, so that Kubernetes does not answer for all of them.
+func (s *server) identifyPod(r *http.Request, token string) (caller, error) {
+	ctx, address := r.Context(), s.Addresses.client(r).String()
+	if !s.reviews.start(address, s.Now()) {
+		return caller{}, &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many tokens were refused. Try again in a minute."}
+	}
 	pod, err := s.Pods.Verify(ctx, token)
 	if err != nil {
 		s.Logger.WarnContext(ctx, "a token of Kubernetes is refused", "error", err)
@@ -35,6 +44,7 @@ func (s *server) identifyPod(ctx context.Context, token string) (caller, error) 
 	if !known {
 		return caller{}, store.ErrNotFound
 	}
+	s.reviews.succeed(address)
 	rights := store.Rights{Roles: map[string]store.Role{workspace: store.RoleEditor}}
 	return caller{Caller: store.Caller{Name: pod.ServiceAccount, Rights: rights}, manages: workspace}, nil
 }

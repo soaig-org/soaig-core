@@ -3,6 +3,7 @@ package adminapi_test
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,29 +16,61 @@ import (
 	"github.com/soaig-org/soaig-core/internal/testcert"
 )
 
-// fakePods knows tokens that are the name of an account between dots.
-type fakePods struct{}
+// fakePods knows the tokens of podToken, and counts what it is asked.
+type fakePods struct{ asked *int }
 
-func (fakePods) Verify(_ context.Context, token string) (kubernetes.Pod, error) {
+func (f fakePods) Verify(_ context.Context, token string) (kubernetes.Pod, error) {
+	*f.asked++
 	if !strings.HasPrefix(token, "pod.") {
 		return kubernetes.Pod{}, errors.New("unknown")
 	}
-	return kubernetes.Pod{ServiceAccount: strings.Split(token, ".")[1]}, nil
+	return kubernetes.Pod{ServiceAccount: kubernetes.ClaimedAccount(token)}, nil
+}
+
+// podToken is a token of an account. Only the ones whose issuer is "pod" are valid.
+func podToken(issuer, account string) string {
+	claims := `{"sub":"system:serviceaccount:` + account + `"}`
+	return issuer + "." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".x"
+}
+
+func TestTokenReviewsAreLimited(t *testing.T) {
+	c, s := newClient(t)
+	asked, now := 0, time.Now()
+	c.handler = handlerWith(t, s, func(o *adminapi.Options) {
+		o.Pods, o.Controllers = fakePods{&asked}, map[string]string{"soaig:ingress": "kubernetes"}
+		o.Now = func() time.Time { return now }
+	})
+	for _, stranger := range []string{podToken("pod", "soaig:other"), "nobody.x.y", "short"} {
+		c.as(stranger).do("GET", "/v1/me", "", http.StatusUnauthorized)
+	}
+	if asked != 0 {
+		t.Errorf("Kubernetes was asked %d times about strangers", asked)
+	}
+
+	controller, forged := c.as(podToken("pod", "soaig:ingress")), c.as(podToken("forged", "soaig:ingress"))
+	for range 10 {
+		controller.do("GET", "/v1/me", "", http.StatusOK)
+	}
+	for range 5 {
+		forged.do("GET", "/v1/me", "", http.StatusUnauthorized)
+	}
+	asked = 0
+	if code := c.code(forged.do("GET", "/v1/me", "", http.StatusTooManyRequests)); code != "too_many_attempts" || asked != 0 {
+		t.Errorf("got %s, and Kubernetes was asked %d times", code, asked)
+	}
+	now = now.Add(2 * time.Minute)
+	controller.do("GET", "/v1/me", "", http.StatusOK)
 }
 
 func TestControllers(t *testing.T) {
 	c, s := newClient(t)
 	withKeys(t, s)
 	c.handler = handlerWith(t, s, func(o *adminapi.Options) {
-		o.Pods, o.Controllers = fakePods{}, map[string]string{"soaig:ingress": "kubernetes"}
+		o.Pods, o.Controllers = fakePods{new(int)}, map[string]string{"soaig:ingress": "kubernetes"}
 	})
 	const workspace = "/v1/workspaces/kubernetes"
 	c.do("POST", "/v1/workspaces", `{"name":"kubernetes"}`, http.StatusCreated)
-	controller := c.as("pod.soaig:ingress.x")
-
-	for _, stranger := range []string{"pod.soaig:other.x", "nobody.x.y", "short"} {
-		c.as(stranger).do("GET", "/v1/me", "", http.StatusUnauthorized)
-	}
+	controller := c.as(podToken("pod", "soaig:ingress"))
 	controller.do("GET", "/v1/workspaces/default", "", http.StatusNotFound)
 	controller.do("PUT", "/v1/workspaces/default/config", `{"format":"soaig/v1"}`, http.StatusNotFound)
 	controller.do("PUT", workspace, `{}`, http.StatusForbidden)
