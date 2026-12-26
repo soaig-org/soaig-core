@@ -331,7 +331,7 @@ routes:
 	if got := decode(t, body); got.Headers["x-forwarded-for"] != "203.0.113.9, "+got.Headers["x-real-ip"] {
 		t.Errorf("%v", got.Headers)
 	}
-	if _, body := send(t, host, "GET", "/keep", "", nil); decode(t, body).Host != host {
+	if _, body := send(t, host, "GET", "/keep/a", "", nil); decode(t, body).Host != host {
 		t.Errorf("%s", body)
 	}
 	if response, body := send(t, host, "POST", "/api", strings.Repeat("x", 11<<20), nil); response.StatusCode != 413 || !strings.Contains(body, "request_too_large") {

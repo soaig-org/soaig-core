@@ -57,8 +57,10 @@ type warning struct {
 // Run serves until ctx ends.
 func (c *Controller) Run(ctx context.Context) {
 	wake := make(chan struct{}, 1)
-	go follow(ctx, c, kubernetes.IngressesPath, &c.ingresses, wake)
-	go follow(ctx, c, kubernetes.ServicesPath, &c.services, wake)
+	var followers sync.WaitGroup
+	defer followers.Wait()
+	followers.Go(func() { follow(ctx, c, kubernetes.IngressesPath, &c.ingresses, wake) })
+	followers.Go(func() { follow(ctx, c, kubernetes.ServicesPath, &c.services, wake) })
 	c.Logger.Info("ingress controller started", "class", c.Class, "workspace", c.Admin.Workspace)
 	next := time.NewTimer(resync)
 	for {
