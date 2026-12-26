@@ -24,7 +24,7 @@ const (
 	EncryptionFile = "encryption.key"
 )
 
-// AuthorityDir holds the keys that issue everything else. Keep it offline.
+// AuthorityDir holds the keys that issue everything else. Keep a copy of it.
 const AuthorityDir = "authority"
 
 const controlPlaneDir = "control-plane"
@@ -49,6 +49,12 @@ func Generate(dir string, hosts, dataPlanes []string, lifetime time.Duration) er
 	if err != nil {
 		return fmt.Errorf("loading the authority: %w", err)
 	}
+	if err := ca.extend(time.Now()); err != nil {
+		return fmt.Errorf("extending the authority: %w", err)
+	}
+	if err := writeAll(authorityPath, map[string][]byte{CAFile: ca.pem}); err != nil {
+		return err
+	}
 
 	if len(hosts) > 0 {
 		if err := ca.issueControlPlane(filepath.Join(dir, controlPlaneDir), authorityPath, hosts, lifetime); err != nil {
@@ -63,8 +69,9 @@ func Generate(dir string, hosts, dataPlanes []string, lifetime time.Duration) er
 	return nil
 }
 
-// issueControlPlane writes the folder of the control plane. authorityPath keeps the key
-// that encrypts its database.
+// issueControlPlane writes the folder of the control plane. It holds the key of the
+// authority, to renew the certificates. authorityPath keeps the key that encrypts its
+// database.
 func (a *authority) issueControlPlane(dir, authorityPath string, hosts []string, lifetime time.Duration) error {
 	encryption, err := encryptionKey(authorityPath)
 	if err != nil {
@@ -75,7 +82,8 @@ func (a *authority) issueControlPlane(dir, authorityPath string, hosts []string,
 		return err
 	}
 	files := map[string][]byte{
-		CAFile: a.pem, CertFile: cert, KeyFile: key, SigningFile: a.signing, EncryptionFile: encryption,
+		CAFile: a.pem, authorityKeyFile: encodePrivate(a.key), CertFile: cert, KeyFile: key,
+		SigningFile: a.signing, EncryptionFile: encryption,
 	}
 	if a.revoked != nil {
 		files[RevokedFile] = a.revoked

@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -35,6 +36,7 @@ type agent struct {
 	key      ed25519.PublicKey
 	gateway  *gateway
 	instance instance
+	identity pki.Gateway
 	// applied tells that the gateway has a new snapshot.
 	applied chan struct{}
 }
@@ -42,16 +44,16 @@ type agent struct {
 // dial prepares the connection. The agent proves who it is with the token of its
 // pod if it has one, or else with a certificate.
 func dial(c Config) (*grpc.ClientConn, error) {
-	loadTLS := pki.ClientTLS
+	loadTLS := identityOf(c).TLS
 	if c.TokenFile != "" {
-		loadTLS = pki.AnonymousTLS
+		loadTLS = func() (*tls.Config, error) { return pki.AnonymousTLS(c.TLSDir) }
 	}
-	tlsConfig, err := loadTLS(c.TLSDir)
+	tlsConfig, err := loadTLS()
 	if err != nil {
 		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
 	}
 	options := []grpc.DialOption{
-		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
+		grpc.WithTransportCredentials(freshTLS{credentials.NewTLS(tlsConfig), loadTLS}),
 		grpc.WithDefaultServiceConfig(anyControlPlane),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxSnapshotBytes)),
 		grpc.WithConnectParams(grpc.ConnectParams{Backoff: delays(c), MinConnectTimeout: c.ConnectTimeout}),
@@ -88,7 +90,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	}
 
 	client := syncpb.NewConfigSyncClient(conn)
-	a := &agent{Config: c, logger: logger, client: client, key: key, gateway: newGateway(c.ControlSocket), instance: self, applied: make(chan struct{}, 1)}
+	a := &agent{Config: c, logger: logger, client: client, key: key, gateway: newGateway(c.ControlSocket), instance: self, identity: identityOf(c), applied: make(chan struct{}, 1)}
 	go (&costs{agent: a}).follow(ctx)
 	backoff := c.MinBackoff
 	for {

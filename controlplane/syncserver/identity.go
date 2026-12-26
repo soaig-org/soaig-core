@@ -84,18 +84,18 @@ func (s *Server) stillValid(i identity) error {
 	if i.certificate == nil {
 		return nil
 	}
-	reason := ""
-	switch {
-	case time.Now().After(i.certificate.NotAfter):
-		reason = "the certificate has expired"
-	case s.Revocations.Revoked(i.certificate):
-		reason = "the certificate is revoked"
-	default:
-		return nil
+	name := i.certificate.Subject.CommonName
+	if s.Revocations.Revoked(i.certificate) {
+		s.Logger.Warn("data plane refused", "certificate", name, "error", "the certificate is revoked")
+		s.Refused(name)
+		return status.Error(codes.Unauthenticated, "the certificate is revoked")
 	}
-	s.Logger.Warn("data plane refused", "certificate", i.certificate.Subject.CommonName, "error", reason)
-	s.Refused(i.certificate.Subject.CommonName)
-	return status.Error(codes.Unauthenticated, reason)
+	if time.Now().After(i.certificate.NotAfter) {
+		// Not a refusal: a gateway that renewed its certificate comes back with it.
+		s.Logger.Info("the certificate of a connection has expired", "certificate", name)
+		return status.Error(codes.Unauthenticated, "the certificate has expired")
+	}
+	return nil
 }
 
 func (s *Server) fromPod(pod kubernetes.Pod) (identity, error) {
