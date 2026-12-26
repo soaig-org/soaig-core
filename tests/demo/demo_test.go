@@ -124,7 +124,10 @@ func TestPages(t *testing.T) {
 	if home := ask(t, "GET", "/", "", french, 200); !strings.Contains(home, "Ouvrir le portail") {
 		t.Error("the home page is not in French for who asks for it")
 	}
-	ask(t, "GET", "/portal/", "", nil, 200)
+	if portal := ask(t, "GET", "/portal/", "", nil, 200); !strings.Contains(portal, `<script src="/session.js">`) {
+		t.Error("the portal asks the visitor to sign in")
+	}
+	ask(t, "GET", "/session.js", "", nil, 200)
 	for _, path := range []string{"/metrics", "/status", "/orders", "/models/v1/chat/completions"} {
 		ask(t, "GET", path, "", nil, 404)
 	}
