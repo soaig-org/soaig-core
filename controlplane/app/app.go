@@ -71,12 +71,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	updates := releases.New(internal.Version, http.DefaultTransport, logger)
-	if c.Monitoring {
-		deps.signals = monitoring.NewSignals(time.Now)
-	}
-	if c.SIEM != nil {
-		deps.signIns = &siem.SignIns{Store: deps.store, Logger: logger}
-	}
+	deps.observe(c, logger)
 	options := adminOptions(c, deps, updates, logger)
 	admin := newAdminServer(options, deps.certificates.ServerTLS())
 	configSync := syncserver.New(syncOptions(c, deps, logger))
@@ -111,6 +106,16 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return cause
 	}
 	return nil
+}
+
+// observe prepares what notes the problems and the sign-ins, when somebody receives them.
+func (d *dependencies) observe(c Config, logger *slog.Logger) {
+	if c.Monitoring {
+		d.signals = monitoring.NewSignals(time.Now)
+	}
+	if c.SIEM != nil {
+		d.signIns = &siem.SignIns{Store: d.store, Logger: logger}
+	}
 }
 
 // load reads the files and opens the database.
