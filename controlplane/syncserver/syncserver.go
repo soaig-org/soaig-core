@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/pki"
+	"github.com/soaig-org/soaig-core/internal/settings"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -244,8 +246,23 @@ func (s *Server) serve(stream stream) error {
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
 	node.CertificateStartsAt, node.CertificateExpiresAt = identity.lifetime()
+	node.Settings = readSettings(hello, logger)
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
+}
+
+// readSettings returns nil for an older agent, which does not tell its settings.
+func readSettings(hello *syncpb.Hello, logger *slog.Logger) []settings.Setting {
+	if len(hello.GetSettings()) == 0 {
+		return nil
+	}
+	var list []settings.Setting
+	if err := json.Unmarshal(hello.GetSettings(), &list); err != nil {
+		// They are only shown: the gateway still needs its configuration.
+		logger.Warn("cannot read the settings of the data plane", "error", err)
+		return nil
+	}
+	return list
 }
 
 // register makes a cluster that nobody declared visible to the administrators.

@@ -342,6 +342,24 @@ func TestStateIsRecorded(t *testing.T) {
 	}
 }
 
+func TestSettingsAreRecorded(t *testing.T) {
+	f := start(t, true)
+	for sent, want := range map[string]int{`[{"name":"SOAIG_WORKERS","value":"4"}]`: 1, "": 0, "broken": 0} {
+		message := hello(0)
+		message.GetHello().Settings = []byte(sent)
+		s := f.connect(t, nil)
+		send(t, s, message)
+		select {
+		case got := <-f.store.saved:
+			if len(got.Settings) != want {
+				t.Errorf("%q: %+v", sent, got.Settings)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was recorded")
+		}
+	}
+}
+
 func TestRefusedConnections(t *testing.T) {
 	f := start(t, true)
 	s := f.connect(t, nil)

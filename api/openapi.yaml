@@ -1546,6 +1546,54 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/settings:
+    get:
+      tags:
+      - Operations
+      operationId: getSettings
+      summary: Show the active settings
+      description: What the control plane that answers and each gateway read from their `SOAIG_` variables when they
+        started. A secret is never told, only whether it is set. Only for administrators.
+      responses:
+        '200':
+          description: The settings of the control plane, and those of the gateways by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - control_plane
+                - gateways
+                properties:
+                  control_plane:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Setting'
+                  gateways:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - name
+                      - settings
+                      properties:
+                        name:
+                          type: string
+                          description: The same as in `/v1/data-planes`.
+                        cluster:
+                          type: string
+                          description: Missing for a gateway that receives every workspace.
+                        settings:
+                          type:
+                          - array
+                          - 'null'
+                          description: Null for an older gateway, which does not tell them.
+                          items:
+                            $ref: '#/components/schemas/Setting'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/alerts:
     get:
       tags:
@@ -4075,6 +4123,31 @@ components:
           $ref: '#/components/schemas/Time'
         updated_at:
           $ref: '#/components/schemas/Time'
+    Setting:
+      type: object
+      required:
+      - name
+      - changed
+      - hidden
+      properties:
+        name:
+          type: string
+          description: Name of the variable, such as `SOAIG_WORKERS`.
+        description:
+          type: string
+          description: What it does. Missing for a setting of a gateway newer than the control plane.
+        value:
+          type: string
+          description: Active value. Missing when there is none, or when it is hidden.
+        default:
+          type: string
+          description: Value without the variable. Missing when there is none.
+        changed:
+          type: boolean
+          description: The active value is not the default one.
+        hidden:
+          type: boolean
+          description: The value is a secret, or an address that may hold one. `changed` tells whether it is set.
     DataPlane:
       type: object
       required:

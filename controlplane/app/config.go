@@ -11,6 +11,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/issuer"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/settings"
 )
 
 const (
@@ -55,6 +56,8 @@ type Config struct {
 	PublicURL string
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
+	// Settings describes all of the above to the administrators, without the secrets.
+	Settings []settings.Setting
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -79,8 +82,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		AccountDir:    kubernetes.AccountDir,
 	}
 	// Every problem at once: who installs Soaig does not restart it to find the next one.
-	return c, errors.Join(c.checkRequired(), c.readSwitches(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
+	err := errors.Join(c.checkRequired(), c.readSwitches(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
 		c.readAddresses(getenv), c.readPeople(getenv, or), c.readServiceAccounts(getenv))
+	c.Settings = c.activeSettings(getenv)
+	return c, err
 }
 
 func (c *Config) checkRequired() error {
@@ -136,7 +141,7 @@ func (c *Config) readMarketplace(getenv func(string) string, or func(name, fallb
 // readMonitoring reads what finds the problems, and what tells them. Agents and emails need
 // problems to tell: they turn the monitoring on.
 func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallback string) string) error {
-	monitored, err := onOrOff("SOAIG_MONITORING", "off", or)
+	monitored, err := onOrOff(monitoringSwitch, "off", or)
 	if err != nil {
 		return err
 	}

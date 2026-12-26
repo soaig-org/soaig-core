@@ -25,6 +25,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/agent/app"
 	"github.com/soaig-org/soaig-core/internal/pki"
+	"github.com/soaig-org/soaig-core/internal/settings"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -137,6 +138,7 @@ func setup(t *testing.T) fixture {
 			Snapshot: filepath.Join(dir, "snapshot.json"), ControlSocket: filepath.Join(dir, "control.sock"),
 			ReportPeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
 			ConnectTimeout: 5 * time.Second,
+			Settings:       []settings.Setting{{Name: "SOAIG_WORKERS", Value: "4", Changed: true}},
 		},
 	}
 }
@@ -223,7 +225,7 @@ func TestSnapshots(t *testing.T) {
 	f.startGateway(t)
 	f.startAgent(t)
 	c := f.accept(t)
-	if got := c.hello(t); got.GetSnapshotVersion() != 0 || got.GetAgentVersion() == "" {
+	if got := c.hello(t); got.GetSnapshotVersion() != 0 || got.GetAgentVersion() == "" || string(got.GetSettings()) != `[{"name":"SOAIG_WORKERS","value":"4","changed":true,"hidden":false}]` {
 		t.Errorf("%v", got)
 	}
 
