@@ -52,6 +52,8 @@ type AuditFilter struct {
 	Workspace, Kind, Name, Author string
 	// WorkspacesOnly leaves out what belongs to no workspace: users and clusters.
 	WorkspacesOnly bool
+	// CurrentOnly leaves out what an earlier workspace with the name in Workspace did.
+	CurrentOnly bool
 	// Before is the identifier where the previous page ended.
 	Before int64
 	Limit  int
@@ -62,7 +64,9 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 	rows, err := s.pool.Query(ctx, `SELECT id, at, author, action, workspace, kind, name, before, after FROM audit_log
 		WHERE ($1 = '' OR workspace = $1) AND ($2 = '' OR kind = $2) AND ($3 = '' OR name = $3)
 			AND ($4 = '' OR author = $4) AND ($5 = 0 OR id < $5) AND (workspace IS NOT NULL OR NOT $7)
-		ORDER BY id DESC LIMIT $6`, f.Workspace, f.Kind, f.Name, f.Author, f.Before, f.Limit, f.WorkspacesOnly)
+			AND (NOT $8 OR id >= coalesce(
+				(SELECT max(id) FROM audit_log WHERE workspace = $1 AND kind = 'workspace' AND action = 'create'), 0))
+		ORDER BY id DESC LIMIT $6`, f.Workspace, f.Kind, f.Name, f.Author, f.Before, f.Limit, f.WorkspacesOnly, f.CurrentOnly)
 	if err != nil {
 		return nil, err
 	}

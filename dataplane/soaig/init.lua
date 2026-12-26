@@ -21,6 +21,7 @@ local memory = require "soaig.memory"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local queue = require "soaig.queue"
+local receiver = require "soaig.receiver"
 local random_bytes = require("resty.random").bytes
 local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
@@ -29,7 +30,7 @@ local to_hex = require("resty.string").to_hex
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.8.0",
+  version = "0.9.0",
   request = {},
   response = {},
   route = {},
@@ -59,6 +60,8 @@ local soaig = {
   http = { request = http.request, post = http.post },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
+  -- Entries for Splunk, Datadog or any address, see soaig.receiver.
+  receiver = { new = receiver.new },
   -- Work done once for several requests, see soaig.shared.
   shared = { run = shared.run },
   secrets = {},

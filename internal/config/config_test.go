@@ -718,7 +718,7 @@ var besideRequests = []string{"prepare", "secrets", "init", "every_second", "rep
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 30 || infos[0].Name != "acl" {
+	if len(infos) != 31 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
