@@ -132,6 +132,7 @@ Each branch belongs to an issue of the repository, and is named after its type a
 | Who may pass | `allow` and `deny`, and `deny` wins |
 | Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
 | Counters or answers in common between gateways | `shared` |
+| Share of the requests, from 0 to 1 | `sampling_ratio` |
 
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
 

@@ -58,6 +58,26 @@ The key goes in the header `DD-API-KEY`. The entries have the source `soaig` and
 
 Other plugins add what they found, such as `country` with [`geoip`](../geoip) or `waf` with [`waf`](../waf).
 
+## Send only a share of the successes
+
+On a busy gateway, sending everything costs throughput, and products such as Splunk and Datadog bill what they receive. This keeps one success in ten, and every error:
+
+```yaml
+config:
+  url: https://logs.example.com/soaig
+  sampling_ratio: 0.1
+```
+
+These requests are always sent: those with a status of 400 or more, the failed gRPC calls, those that a plugin such as `waf` found suspicious, and those that a second service answered after the failure of the first. `0` sends nothing else.
+
+A success then has the field `sampling_ratio`, so that the totals can still be computed: it counts for 1 divided by this number, and an entry without the field counts for 1. In Splunk:
+
+```text
+sourcetype="soaig:access" | eval requests=1/coalesce(sampling_ratio, 1) | stats sum(requests) by route
+```
+
+The totals are then estimates. `prometheus` counts every request.
+
 ## Effect on the traffic
 
 Entries leave in batches, after the response. When the receiver is slow or down, each worker keeps up to 10,000 entries for five minutes. What does not fit, waits longer, or is refused three times, for instance for a wrong token, is dropped and counted in `soaig_queue_dropped_total`.

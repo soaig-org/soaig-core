@@ -53,6 +53,13 @@
       },
       "default": {}
     },
+    "sampling_ratio": {
+      "description": "Share of the successful requests to send, such as `0.1` for one in ten. The errors, with a status of 400 or more, and what a plugin such as waf found suspicious are always sent.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1
+    },
     "batch_size": {
       "description": "Largest number of entries sent together.",
       "type": "integer",
