@@ -92,18 +92,22 @@ type User struct {
 	Rights
 	// External is true when the identity provider vouches for the user, who then
 	// has no password, and the rights of their groups.
-	External   bool       `json:"external"`
+	External bool `json:"external"`
+	// Authenticator is true once the user added an application, for the second factor.
+	Authenticator bool `json:"authenticator"`
+
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 }
 
-const userColumns = "name, first_name, last_name, email, administrator, roles, created_at, updated_at, last_seen_at, subject IS NOT NULL"
+const userColumns = "name, first_name, last_name, email, administrator, roles, created_at, updated_at, last_seen_at, subject IS NOT NULL, " +
+	"EXISTS (SELECT FROM authenticators WHERE user_name = users.name)"
 
 func scanUser(row pgx.CollectableRow) (User, error) {
 	var u User
 	err := row.Scan(&u.Name, &u.FirstName, &u.LastName, &u.Email, &u.Administrator, &u.Roles,
-		&u.CreatedAt, &u.UpdatedAt, &u.LastSeenAt, &u.External)
+		&u.CreatedAt, &u.UpdatedAt, &u.LastSeenAt, &u.External, &u.Authenticator)
 	return u, err
 }
 
@@ -262,6 +266,10 @@ func replacePassword(ctx context.Context, tx pgx.Tx, name, passwordHash, keptSes
 	if _, err := tx.Exec(ctx, "UPDATE users SET password_hash = $2, updated_at = now() WHERE name = $1", name, passwordHash); err != nil {
 		return err
 	}
+	// A challenge proves the previous password.
+	if _, err := tx.Exec(ctx, "DELETE FROM challenges WHERE user_name = $1", name); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, "DELETE FROM tokens WHERE user_name = $1 AND name IS NULL AND hash <> $2", name, keptSession)
 	return err
 }
@@ -271,6 +279,9 @@ func replacePassword(ctx context.Context, tx pgx.Tx, name, passwordHash, keptSes
 type changes struct {
 	Password bool `json:"password_changed,omitempty"`
 	Profile  bool `json:"profile_changed,omitempty"`
+	// Authenticator is true when an application was added or removed.
+	Authenticator bool `json:"authenticator_changed,omitempty"`
+	RecoveryCode  bool `json:"recovery_code_used,omitempty"`
 }
 
 // describe returns the document of a user or of a group in the audit log.

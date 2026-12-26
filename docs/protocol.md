@@ -200,7 +200,7 @@ A new control plane creates its own, and a gateway that joins receives its own. 
 | `tls.crt`, `tls.key` | Its certificate | Its certificate, not needed with a token |
 | `signing.key` | Signs the snapshots and the certificates | |
 | `signing.pub` | | Checks them |
-| `encryption.key` | Encrypts the private keys of the workspaces in the database. Optional: without it, workspaces have no certificate | |
+| `encryption.key` | Encrypts the private keys of the workspaces and the authenticator applications of the users in the database. Optional: without it, there are none | |
 | `ca.key` | Signs the certificates of the gateways that join, and renews all of them. Optional: without it, someone issues them, and again before their end | |
 | `crl.pem` | Revoked certificates, optional, signed by an authority of `ca.crt` | |
 

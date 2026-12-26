@@ -46,6 +46,12 @@ var (
 	ErrNoManager = errors.New("the manager is not a user")
 	// ErrTooManySignUps is returned when too many links wait for their owner.
 	ErrTooManySignUps = errors.New("too many people are signing up")
+	// ErrWrongCode is returned when the code of a second factor is not the right one.
+	ErrWrongCode = errors.New("the code is wrong")
+	// ErrTooManyCodes is returned while a user must wait before another code.
+	ErrTooManyCodes = errors.New("too many wrong codes")
+	// ErrTooManyEmails is returned when a user leaves too many codes without answer.
+	ErrTooManyEmails = errors.New("too many codes were sent")
 	// ErrNoEncryptionKey is returned when a private key cannot be encrypted, or read.
 	ErrNoEncryptionKey = errors.New("the control plane has no encryption key")
 )
@@ -55,7 +61,7 @@ type Store struct {
 	pool    *pgxpool.Pool
 	bundled *config.Catalog
 	signer  ed25519.PrivateKey
-	// keys is nil when the private keys of certificates cannot be kept, see UseKeys.
+	// keys is nil when the private keys of certificates and the authenticators cannot be kept, see UseKeys.
 	keys *keyring.Keyring
 	// extended is what readCatalog returned the last time.
 	extended atomic.Pointer[extendedCatalog]

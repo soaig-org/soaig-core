@@ -49,6 +49,8 @@ When an administrator opens the sign-up, [`adminapi/signup.go`](../controlplane/
 
 The command `soaig-control-plane admin-link` writes the link of the first administrator, in [`app/adminlink.go`](../controlplane/app/adminlink.go). [`adminapi/adminlink.go`](../controlplane/adminapi/adminlink.go) receives its code, and [`store/adminlink.go`](../controlplane/store/adminlink.go) keeps its hash.
 
+When an administrator requires a second factor, [`adminapi/secondfactor.go`](../controlplane/adminapi/secondfactor.go) answers a right password with a challenge, and chooses between an application and an email. [`store/challenges.go`](../controlplane/store/challenges.go) checks the code and opens the session, in one transaction, and [`controlplane/totp`](../controlplane/totp) computes the codes of the applications.
+
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email, and [`controlplane/status`](../controlplane/status) turns them into the public status pages. A tool never repeats a text that a client of the gateways can choose.
 
 ### A change of configuration

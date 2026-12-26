@@ -204,7 +204,7 @@ Beside the control plane, `soaig-control-plane admin-link` writes a link that op
 docker exec soaig-control-plane soaig-control-plane admin-link
 ```
 
-The link works once, for an hour. The same command helps an administrator who lost a password: with the name of an account that exists, it gets the new password and all the rights. `SOAIG_PUBLIC_URL` gives the link its address. Without it, the link opens the portal on the machine itself.
+The link works once, for an hour. The same command helps an administrator who lost a password: with the name of an account that exists, it gets the new password and all the rights, and loses its authenticator application. `SOAIG_PUBLIC_URL` gives the link its address. Without it, the link opens the portal on the machine itself.
 
 Give each person an account rather than the administrator token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
@@ -236,6 +236,21 @@ curl -X PUT http://localhost:8001/v1/sign-up \
 ```
 
 Someone who chooses the name `shop` gets the workspace `shop`, which only serves `shop.apis.example.com`. Point `*.apis.example.com` to the gateways. An `editor` can make the gateways call any address that they reach: only list domains whose people you trust with this network.
+
+An administrator can require a second factor from everyone who signs in with a password, on the page of the users in the portal or through the API:
+
+```bash
+curl -X PUT http://localhost:8001/v1/second-factor \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"methods": ["app", "email"]}'
+```
+
+- `app` is a code of an authenticator application: Google Authenticator, Microsoft Authenticator or any other that knows TOTP. Each person scans a QR code at their next sign in, and receives ten recovery codes. The control plane needs `encryption.key`, like the certificates below.
+- `email` is a code sent to the address of the user. The control plane needs `SOAIG_SMTP_SERVER`.
+- With both, people start with the email, and may add an application on the page of their account. It then replaces the email.
+- An empty list asks for the password alone, which is the default.
+
+Every change closes the sessions of the others. The people of the identity provider keep the second factor of this provider. The tokens and `SOAIG_ADMIN_TOKEN` work without one: a script cannot answer. For someone who lost their application and their recovery codes, `DELETE /v1/users/ada/authenticator` removes it. If no administrator can sign in any more, use the command `admin-link` above.
 
 Workspaces share the hosts and the paths of the gateways. Without a limit, the route of an `editor` can take the traffic of another workspace. An administrator reserves hosts for a workspace, in the portal or through the API:
 
@@ -270,7 +285,7 @@ jq -n --rawfile certificate shop.crt --rawfile private_key shop.key '$ARGS.named
 The certificate must name a host of the workspace: one of its list or, without a list, one that its routes name. It is only used for these hosts, 10 seconds later at most. Another `PUT` replaces it, without a restart. `GET /v1/workspaces/shop/certificates` tells when each one expires, never its private key.
 
 - Start the gateways with `SOAIG_HTTPS=on`, or with a default certificate.
-- The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates must be added again.
+- The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates and the authenticator applications must be added again.
 - The Admin API refuses a private key that comes in clear from another machine. Open its HTTPS port with `SOAIG_ADMIN_TLS_LISTEN`, or put it behind a proxy with HTTPS that sets `X-Forwarded-Proto`, and name this proxy in `SOAIG_ADMIN_TRUSTED_PROXIES`.
 
 The control plane can also obtain them from [Let's Encrypt](https://letsencrypt.org), and renew them in time:
@@ -454,7 +469,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Kubernetes | Helm chart, gateways identified by their pod, `Ingress` objects with their certificates, from the workspace that they fill | Gateway API |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, from files, given to a workspace or obtained from Let's Encrypt, renewed without restart | Wildcards from Let's Encrypt |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, second factor, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -513,7 +528,7 @@ Control plane:
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
 | `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
-| `SOAIG_SMTP_SERVER` | | Server that sends the problems and the sign-up links by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SMTP_SERVER` | | Server that sends the problems, the sign-up links and the sign-in codes by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
 | `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |

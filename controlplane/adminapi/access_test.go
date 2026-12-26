@@ -372,6 +372,9 @@ var errBroken = errors.New("broken")
 func (brokenAccounts) Authenticate(context.Context, string) (store.Caller, error) {
 	return store.Caller{Name: "ada", Session: true}, nil
 }
+func (brokenAccounts) UserFactors(context.Context, string) (store.UserFactors, error) {
+	return store.UserFactors{}, nil
+}
 func (brokenAccounts) CloseSession(context.Context, string) error { return errBroken }
 func (brokenAccounts) Tokens(context.Context, string) ([]store.Token, error) {
 	return nil, errBroken

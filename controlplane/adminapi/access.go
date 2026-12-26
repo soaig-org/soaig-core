@@ -61,6 +61,17 @@ func localUser(c caller, r *http.Request) error {
 	return user(c, r)
 }
 
+// localSession leaves out the scripts too: a token must not replace what protects its user.
+func localSession(c caller, r *http.Request) error {
+	if err := localUser(c, r); err != nil {
+		return err
+	}
+	if !c.Session {
+		return forbidden("Sign in to do this: a token is not enough.")
+	}
+	return nil
+}
+
 func administrator(c caller, _ *http.Request) error {
 	if !c.Administrator {
 		return forbidden("Only an administrator may do this.")

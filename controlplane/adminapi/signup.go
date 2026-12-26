@@ -213,7 +213,10 @@ func (s *server) acceptSignUp(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return signUpProblem(err)
 	}
-	return s.enter(w, r, method, user)
+	if method == methodOIDC {
+		return s.enter(w, r, method, user)
+	}
+	return s.askSecondFactor(w, r, user, true)
 }
 
 func (s *server) createExternalAccount(ctx context.Context, account newAccount) (user string, err error) {

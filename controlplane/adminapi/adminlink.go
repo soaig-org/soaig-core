@@ -47,6 +47,7 @@ func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// Whoever runs the command holds the machine: a second factor would protect nothing.
 	return s.enter(w, r, methodAdminLink, body.Name)
 }
 
