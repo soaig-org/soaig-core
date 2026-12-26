@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -89,12 +90,8 @@ func (p publication) publish(ctx context.Context, hosts []string) error {
 	if err != nil {
 		return err
 	}
-	if authority != nil && authority[pki.EncryptionFile] == nil {
-		// Another run would draw another key: one that is not saved must not be used.
-		if err := client.ApplySecret(ctx, name+authoritySecret, created); err != nil {
-			delete(controlPlane, pki.EncryptionFile)
-			_, _ = fmt.Fprintf(p.warnings, "%s is not saved, workspaces cannot have certificates: %v\n", pki.EncryptionFile, err)
-		}
+	if authority != nil {
+		p.complete(ctx, authority, created, controlPlane)
 	}
 	trust := map[string]string{
 		pki.CAFile:        string(created[pki.CAFile]),
@@ -104,6 +101,26 @@ func (p publication) publish(ctx context.Context, hosts []string) error {
 		client.ApplySecret(ctx, name+controlPlaneSecret, controlPlane),
 		client.ApplyConfigMap(ctx, name+trustConfigMap, trust),
 	)
+}
+
+// complete saves what this run added to the authority: the key that encrypts the database,
+// or more years.
+func (p publication) complete(ctx context.Context, authority, created, controlPlane map[string][]byte) {
+	added := authority[pki.EncryptionFile] == nil
+	if !added && bytes.Equal(authority[pki.CAFile], created[pki.CAFile]) {
+		return
+	}
+	err := p.client.ApplySecret(ctx, p.name+authoritySecret, created)
+	if err == nil {
+		return
+	}
+	if !added {
+		_, _ = fmt.Fprintf(p.warnings, "the longer life of the authority is not saved, the next run tries again: %v\n", err)
+		return
+	}
+	// Another run would draw another key: one that is not saved must not be used.
+	delete(controlPlane, pki.EncryptionFile)
+	_, _ = fmt.Fprintf(p.warnings, "%s is not saved, workspaces cannot have certificates: %v\n", pki.EncryptionFile, err)
 }
 
 func writeFiles(dir string, files map[string][]byte) error {

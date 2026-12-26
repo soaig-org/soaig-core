@@ -164,6 +164,12 @@ func start(t *testing.T, secure bool) fixture {
 
 func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure bool) fixture {
 	t.Helper()
+	return startIn(t, issueAll(t), f, pods, secure)
+}
+
+// issueAll writes the certificates of the control plane and of the gateways.
+func issueAll(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node-1", "not a name"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
@@ -171,9 +177,18 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	if err := pki.GenerateClusters(dir, []string{"payments", "new"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+func startIn(t *testing.T, dir string, f *fakeStore, pods syncserver.PodVerifier, secure bool) fixture {
+	t.Helper()
+	certificates, err := pki.LoadControlPlane(filepath.Join(dir, "control-plane"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	creds := insecure.NewCredentials()
 	if secure {
-		tlsConfig, err := pki.ServerTLS(filepath.Join(dir, "control-plane"))
+		tlsConfig, err := certificates.TLS()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +206,7 @@ func startWith(t *testing.T, f *fakeStore, pods syncserver.PodVerifier, secure b
 	server := syncserver.New(syncserver.Options{
 		Refused: func(name string) { refused <- name },
 		Store:   f, Signer: signer, Pods: pods, ServiceAccounts: []string{"soaig:gateway"},
-		Revocations: revocations, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Revocations: revocations, Certificates: certificates, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -216,7 +231,7 @@ type stream = grpc.BidiStreamingClient[syncpb.AgentMessage, syncpb.ControlMessag
 func (f fixture) connect(t *testing.T, creds credentials.TransportCredentials) stream {
 	t.Helper()
 	if creds == nil {
-		config, err := pki.ClientTLS(filepath.Join(f.dir, "node-1"))
+		config, err := pki.Gateway{Dir: filepath.Join(f.dir, "node-1")}.TLS()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -377,7 +392,7 @@ func TestRefusedConnections(t *testing.T) {
 		t.Error("a stream without hello must fail")
 	}
 
-	tlsConfig, err := pki.ClientTLS(filepath.Join(f.dir, "not a name"))
+	tlsConfig, err := pki.Gateway{Dir: filepath.Join(f.dir, "not a name")}.TLS()
 	if err != nil {
 		t.Fatal(err)
 	}

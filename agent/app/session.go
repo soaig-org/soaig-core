@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/internal"
-	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -52,6 +51,7 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 	a.logger.Info("connected to the control plane", "address", a.ControlPlane, "snapshot", version)
 
 	go a.report(ctx, c, status, version)
+	go a.renew(ctx)
 	return true, a.receive(ctx, c, version)
 }
 
@@ -82,7 +82,7 @@ func (a *agent) certificateLifetime() (start, end *timestamppb.Timestamp) {
 	if a.TokenFile != "" {
 		return nil, nil
 	}
-	certificate, err := pki.Certificate(a.TLSDir)
+	certificate, err := a.identity.Certificate()
 	if err != nil {
 		a.logger.Warn("cannot read the certificate of this gateway", "error", err)
 		return nil, nil
