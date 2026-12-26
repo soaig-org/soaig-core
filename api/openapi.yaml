@@ -1943,8 +1943,9 @@ paths:
       - Operations
       operationId: listCosts
       summary: Tell what the calls of a month cost
-      description: Adds the calls that the plugin `pricing` counted, for the workspaces that the caller may read. A call
-        counts when a service received it and did not fail with a 5xx status. Each gateway reports every 10 seconds.
+      description: Adds the calls that the plugin `pricing` counted, and the tokens that the models consumed, for the
+        workspaces that the caller may read. A call counts when a service received it and did not fail with a 5xx status.
+        Each gateway reports every 10 seconds.
       parameters:
       - name: month
         in: query
@@ -1968,7 +1969,8 @@ paths:
           default: json
       responses:
         '200':
-          description: One line for each consumer, route and price, by workspace.
+          description: One line for each consumer, route and price, by workspace. The tokens have lines of their own, for
+            each model and kind of token.
           content:
             application/json:
               schema:
@@ -1992,7 +1994,8 @@ paths:
             text/csv:
               schema:
                 type: string
-                description: The columns are month, workspace, service, route, consumer, price, currency, calls and cost.
+                description: The columns are month, workspace, service, route, consumer, price, currency, calls, cost,
+                  provider, model, token_type and tokens.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -5136,16 +5139,37 @@ components:
           description: Missing for the calls without consumer.
         price:
           type: number
-          description: Price of one call. A price that changed during the month gives one line for each.
+          description: Price of one call, or of a million tokens in a line with `token_type`. A price that changed during the
+            month gives one line for each.
         currency:
           type: string
           description: Code of the currency, such as EUR.
         calls:
           type: integer
           format: int64
+          description: 0 in a line of tokens. Another line counts the calls that consumed them.
         cost:
           type: number
-          description: Calls multiplied by the price, not rounded.
+          description: Calls or tokens multiplied by the price, not rounded.
+        provider:
+          type: string
+          description: Service that answered, only for tokens. It is not `service` when that one failed and another took its
+            place.
+        model:
+          type: string
+          description: Model that consumed the tokens. Missing for the ones that no price names.
+        token_type:
+          type: string
+          description: Kind of the tokens. Missing in a line of calls. No token is in two kinds.
+          enum:
+          - input
+          - cached_input
+          - cache_write
+          - output
+        tokens:
+          type: integer
+          format: int64
+          description: Missing in a line of calls.
     CostBudget:
       type: object
       required:
@@ -5174,7 +5198,8 @@ components:
           description: Route whose calls count. Missing for the ones of every route.
         consumer:
           type: string
-          description: Consumer whose calls count. Missing for the ones of everybody.
+          description: Consumer whose calls count. Missing for the ones of everybody. With `each_consumer`, missing for the
+            calls without consumer.
         currency:
           type: string
           description: Only the calls with a price in this currency count.
@@ -5192,6 +5217,10 @@ components:
           enum:
           - alert
           - block
+        each_consumer:
+          type: boolean
+          description: True when each consumer has this budget for itself. There is one item for each one that spent something
+            this month.
     FindingName:
       type: string
       description: '`attack`: the score reached the threshold. `unreadable`: the body is not what its type says.

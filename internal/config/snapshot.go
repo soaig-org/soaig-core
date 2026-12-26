@@ -31,6 +31,9 @@ type Snapshot struct {
 	LiftedBans []SnapshotLiftedBan `json:"lifted_bans,omitempty"`
 	// CostBudgets are the ones that stop the calls once they are spent.
 	CostBudgets []SnapshotCostBudget `json:"cost_budgets,omitempty"`
+	// ConsumerCostBudgets are the ones that each consumer has for itself. An older gateway
+	// does not read them, and would take them for the budget of all in CostBudgets.
+	ConsumerCostBudgets []SnapshotCostBudget `json:"consumer_cost_budgets,omitempty"`
 	// Clusters tells the control plane what each cluster may receive. Restrict
 	// removes it.
 	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
@@ -61,6 +64,8 @@ type SnapshotCostBudget struct {
 	Consumer  string  `json:"consumer,omitempty"`
 	Currency  string  `json:"currency"`
 	Budget    float64 `json:"budget"`
+	// Except names the consumers that have another budget, when each one has its own.
+	Except []string `json:"except,omitempty"`
 }
 
 // SnapshotCluster is a group of gateways that serve some workspaces.
@@ -75,6 +80,9 @@ type SnapshotCluster struct {
 func (s *Snapshot) Restrict(cluster string) *Snapshot {
 	workspaces := s.Clusters[cluster].Workspaces
 	foreign := func(workspace string) bool { return !slices.Contains(workspaces, workspace) }
+	budgetsOf := func(all []SnapshotCostBudget) []SnapshotCostBudget {
+		return slices.DeleteFunc(slices.Clone(all), func(v SnapshotCostBudget) bool { return foreign(v.Workspace) })
+	}
 	restricted := &Snapshot{
 		Format:           s.Format,
 		Version:          s.Version,
@@ -86,7 +94,9 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 		GlobalPlugins:    s.GlobalPlugins,
 		InstalledPlugins: s.InstalledPlugins,
 		LiftedBans:       slices.DeleteFunc(slices.Clone(s.LiftedBans), func(v SnapshotLiftedBan) bool { return foreign(v.Workspace) }),
-		CostBudgets:      slices.DeleteFunc(slices.Clone(s.CostBudgets), func(v SnapshotCostBudget) bool { return foreign(v.Workspace) }),
+		CostBudgets:      budgetsOf(s.CostBudgets),
+
+		ConsumerCostBudgets: budgetsOf(s.ConsumerCostBudgets),
 	}
 	for _, service := range restricted.Services {
 		if upstream, used := s.Upstreams[service.Upstream]; used {

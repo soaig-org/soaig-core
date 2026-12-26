@@ -4,13 +4,52 @@
   "title": "pricing",
   "type": "object",
   "additionalProperties": false,
-  "required": ["price"],
   "properties": {
     "price": {
-      "description": "Price of one call, such as 0.002. A change applies to the next calls. With 0, calls are counted and cost nothing.",
+      "description": "Price of one call, such as 0.002. A change applies to the next calls. With 0, calls are counted and only their tokens cost something.",
       "type": "number",
       "minimum": 0,
-      "maximum": 1000000
+      "maximum": 1000000,
+      "default": 0
+    },
+    "token_prices": {
+      "description": "Prices of the tokens of the models that `llm-proxy` calls, for a million tokens, as the providers publish them. The first one that names the provider and the model applies.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["input", "output"],
+        "properties": {
+          "model": {
+            "description": "Name of the model, as the provider knows it. Without it, every model that has no price above.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$"
+          },
+          "provider": {
+            "description": "Service that answers, such as `openai`, or another one of the workspace. Every provider without it.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+          },
+          "input": {
+            "description": "Price of a million input tokens.",
+            "type": "number", "minimum": 0, "maximum": 1000000
+          },
+          "cached_input": {
+            "description": "Price of a million input tokens read from the cache of the provider. The one of `input` without it.",
+            "type": "number", "minimum": 0, "maximum": 1000000
+          },
+          "cache_write": {
+            "description": "Price of a million input tokens written to the cache of the provider. The one of `input` without it.",
+            "type": "number", "minimum": 0, "maximum": 1000000
+          },
+          "output": {
+            "description": "Price of a million output tokens.",
+            "type": "number", "minimum": 0, "maximum": 1000000
+          }
+        }
+      }
     },
     "currency": {
       "description": "Code of the currency, such as EUR or USD. Each currency has its own total.",
@@ -24,13 +63,19 @@
       "exclusiveMinimum": 0,
       "maximum": 1000000000000
     },
+    "consumer_budget": {
+      "description": "Most that the calls of each consumer may cost in a month, in the same currency. For another amount, give the consumer a `budget` with the same service and route. The calls without consumer share one.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000000000
+    },
     "over_budget": {
-      "description": "What happens once the budget is spent. `alert` only warns, and `block` also refuses the calls until the end of the month.",
+      "description": "What happens once a budget is spent. `alert` only warns, and `block` also refuses the calls until the end of the month.",
       "enum": ["alert", "block"],
       "default": "alert"
     },
     "alert_at": {
-      "description": "Part of the budget that gives a first warning, such as 0.8.",
+      "description": "Part of a budget that gives a first warning, such as 0.8.",
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 1,

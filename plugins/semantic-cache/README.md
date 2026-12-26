@@ -80,7 +80,7 @@ An answer may be old by `ttl` seconds, with what the tools said then. A client t
 By default, only the client whose agent received it first. `per_client: false` shares the answers between everyone. A client is:
 
 1. its consumer;
-2. without a consumer, the token that [`jwt`](../jwt) accepted. A renewed token is a new client, which starts without any answer;
+2. without a consumer, the token or the session that [`jwt`](../jwt) or [`oidc`](../oidc) accepted. A renewed one is a new client, which starts without any answer;
 3. without a token either, its IP address. People behind the same address then share their answers.
 
 The gateway knows the key of the agent, not the person who talks to it. When the instructions or the field `user` name this person, the answers stay apart. When only a tool knows who it is, do not put this tool in `tools`.

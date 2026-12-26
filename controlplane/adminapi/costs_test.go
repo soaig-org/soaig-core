@@ -18,6 +18,10 @@ func costsOf(months ...string) fakeStore {
 	s := fakeStore{costs: []store.Cost{
 		{Workspace: "bank", Service: "pay", Route: "pay", Price: "0.1", Currency: "EUR", Calls: 3, Cost: "0.3"},
 		{Workspace: "shop", Service: "orders", Route: "read", Consumer: "ann", Price: "0.00001", Currency: "EUR", Calls: 12, Cost: "0.00012"},
+		{
+			Workspace: "shop", Service: "ai", Route: "ai", Consumer: "ann", Price: "1.25", Currency: "USD", Cost: "0.005",
+			Provider: "openai", Model: "gpt-5", TokenType: "input", Tokens: 4000,
+		},
 	}}
 	for _, month := range months {
 		s.months = append(s.months, store.CostMonth{Month: month, Workspace: "bank"}, store.CostMonth{Month: month, Workspace: "shop"})
@@ -34,7 +38,7 @@ func costsClient(t *testing.T, s fakeStore) client {
 func TestCosts(t *testing.T) {
 	c := costsClient(t, costsOf("2026-01", "2025-12"))
 	for query, want := range map[string]string{
-		"":                               "2026-01 [2026-01 2025-12 2025-11] bank:0.3 shop:0.00012",
+		"":                               "2026-01 [2026-01 2025-12 2025-11] bank:0.3 shop:0.00012 shop:0.005",
 		"?month=2026-01&workspace=bank":  "2026-01 [2026-01 2025-12] bank:0.3",
 		"?month=2025-12&format=json":     "2025-12 [2026-01 2025-12 2025-11]",
 		"?month=2026-01&workspace=other": "2026-01 []",
@@ -62,9 +66,10 @@ func TestCostsAsAFile(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	handler(t, costsOf("2026-01"), func() time.Time { return now }).ServeHTTP(response, request)
-	const want = `month,workspace,service,route,consumer,price,currency,calls,cost
-2026-01,bank,pay,pay,,0.1,EUR,3,0.3
-2026-01,shop,orders,read,ann,0.00001,EUR,12,0.00012
+	const want = `month,workspace,service,route,consumer,price,currency,calls,cost,provider,model,token_type,tokens
+2026-01,bank,pay,pay,,0.1,EUR,3,0.3,,,,0
+2026-01,shop,orders,read,ann,0.00001,EUR,12,0.00012,,,,0
+2026-01,shop,ai,ai,ann,1.25,USD,0,0.005,openai,gpt-5,input,4000
 `
 	if got := response.Body.String(); got != want {
 		t.Errorf("got %s", got)

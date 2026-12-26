@@ -7,9 +7,11 @@ local balancer = require "soaig.balancer"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local consumption = require "soaig.consumption"
 local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local counters = require "soaig.counters"
+local documents = require "soaig.documents"
 local engines = require "soaig.engines"
 local fallback = require "soaig.fallback"
 local findings = require "soaig.findings"
@@ -27,6 +29,7 @@ local secrets = require "soaig.secrets"
 local shared = require "soaig.shared"
 local resty_sha256 = require "resty.sha256"
 local to_hex = require("resty.string").to_hex
+local tokens = require "soaig.tokens"
 local uri = require "soaig.uri"
 
 local soaig = {
@@ -58,6 +61,10 @@ local soaig = {
   },
   -- Calls to other services, see soaig.http.
   http = { request = http.request, post = http.post },
+  -- JSON documents of other servers, kept in memory, see soaig.documents.
+  documents = { new = documents.new },
+  -- JSON Web Tokens, see soaig.tokens.
+  tokens = { verifier = tokens.verifier, verify = tokens.verify, refusal = tokens.refusal },
   -- Batches sent outside of requests, see soaig.queue.
   queue = { new = queue.new },
   -- Entries for Splunk, Datadog or any address, see soaig.receiver.
@@ -344,7 +351,7 @@ local function printable(path)
 end
 
 --- What a model consumed, under the names of the logs.
-local function consumption(call)
+local function describe_call(call)
   if not call or not call.operation then
     return nil
   end
@@ -405,7 +412,7 @@ function soaig.request.summary()
     upstream_duration = upstream_duration,
     -- Services that failed before the one above answered.
     failures = ctx.failures,
-    llm = consumption(ctx.llm),
+    llm = describe_call(ctx.llm),
   }
   for name, value in pairs(ctx.annotations or {}) do
     summary[name] = value
@@ -710,19 +717,24 @@ end
 
 --- Adds the request to the calls that have a price, in the log phase. The Admin API gives
 -- what they cost each month, by consumer, service and route. `price` is a number, and
--- `currency` a code of three capital letters.
-function soaig.costs.record(price, currency)
+-- `currency` a code of three capital letters. `tokens` is optional, a list of:
+--   provider  service that answered
+--   model     name of the model, in letters, digits and "._:/@-", or "" for the others
+--   kind      "input", "cached_input", "cache_write" or "output"
+--   price     of a million of these tokens
+--   count     how many of them
+function soaig.costs.record(price, currency, tokens)
   local ctx = context()
-  costs.record(ctx.route, ctx.consumer, price, currency)
-  cost_budgets.settle(ctx)
+  local cost = costs.record(ctx.route, ctx.consumer, price, currency, tokens)
+  cost_budgets.settle(ctx, cost)
 end
 
---- Holds the price of the request in the budgets that cover it, in the access phase. In
+--- Holds what the request may cost in the budgets that cover it, in the access phase. In
 -- the log phase, call soaig.costs.record if it counts, or else soaig.costs.release.
 -- Returns nil and the seconds before the next month when a budget is spent: the plugin
 -- then refuses the request.
-function soaig.costs.hold(price, currency)
-  return cost_budgets.hold(context(), price, currency)
+function soaig.costs.hold(amount, currency)
+  return cost_budgets.hold(context(), amount, currency)
 end
 
 --- Gives back what soaig.costs.hold took.
@@ -783,6 +795,19 @@ end
 --- What the request asks a model, or nil when no plugin called soaig.llm.start.
 function soaig.llm.call()
   return context().llm
+end
+
+--- Tokens that the current call may consume, as input, cached_input, cache_write and
+-- output, without counting any of them twice. `most_output` bounds the output, which the
+-- request may bound too.
+function soaig.llm.estimate(most_output)
+  return consumption.estimate(context().llm, most_output)
+end
+
+--- Tokens that the current call consumed, in the log phase, with the same fields, or nil
+-- when it consumed none. The estimate stands for what the provider did not tell.
+function soaig.llm.consumed(estimate)
+  return consumption.final(context().llm, soaig.response.status(), estimate)
 end
 
 local ERROR_TYPES = {

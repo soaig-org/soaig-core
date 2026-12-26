@@ -52,6 +52,26 @@ describe("costs", function()
     }, cjson.decode((costs.report())).items[1])
   end)
 
+  it("adds the tokens of a model beside its calls", function()
+    local tokens = {
+      { provider = "openai", model = "gpt-5", kind = "input", price = 1.25, count = 2000 },
+      { provider = "openai", model = "", kind = "output", price = 10, count = 100 },
+    }
+    assert.is_true(math.abs(costs.record(route, nil, 0.5, "USD", tokens) - 0.5035) < 1e-12)
+    costs.record(route, nil, 0.5, "USD", tokens)
+    costs.flush()
+    local found = {}
+    for _, item in ipairs(cjson.decode((costs.report())).items) do
+      found[item.token_type or "calls"] = item
+    end
+    assert.equal(2, found.calls.calls)
+    assert.same({
+      month = "2026-12", workspace = "shop", service = "orders", route = "orders-read", consumer = "", price = 1.25,
+      currency = "USD", provider = "openai", model = "gpt-5", token_type = "input", tokens = 4000,
+    }, found.input)
+    assert.same({ "", 200 }, { found.output.model, found.output.tokens })
+  end)
+
   it("starts again with the month", function()
     costs.record(route, nil, 1, "EUR")
     costs.flush()

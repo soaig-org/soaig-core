@@ -53,3 +53,30 @@ func TestCostBudgets(t *testing.T) {
 		}
 	}
 }
+
+func TestCostBudgetsOfEachConsumer(t *testing.T) {
+	s := compile(t, parse(t, complete+`plugins:
+  - {name: a-each, plugin: pricing, config: {token_prices: [{input: 1, output: 2}], consumer_budget: 20, budget: 500, over_budget: block}}
+  - {name: b-app, plugin: pricing, consumer: app, config: {price: 0, budget: 100}}
+  - {name: c-batch, plugin: pricing, service: orders, consumer: batch, config: {price: 0, consumer_budget: 5, over_budget: block}}
+  - {name: d-told, plugin: pricing, service: orders, config: {price: 0, consumer_budget: 5}}
+`))
+	if got := budgetsOf(s); got != "default:// 500 EUR" {
+		t.Errorf("shared: got %s", got)
+	}
+	var lines []string
+	for _, b := range s.ConsumerCostBudgets {
+		who := ""
+		for _, id := range append([]string{b.Consumer}, b.Except...) {
+			who += "/" + s.Consumers[id].Name
+		}
+		lines = append(lines, fmt.Sprintf("%v%s", b.Budget, who))
+	}
+	if got := strings.Join(lines, ", "); got != "20//app, 5/batch" {
+		t.Errorf("got %s", got)
+	}
+	s.Clusters = map[string]config.SnapshotCluster{"one": {Workspaces: []string{"team"}}}
+	if got := s.Restrict("one").ConsumerCostBudgets; len(got) != 0 {
+		t.Errorf("a cluster received %v", got)
+	}
+}

@@ -1,4 +1,8 @@
 --- Stands in for the parts of the nginx API that need a request.
+local cjson = require "cjson.safe"
+local encode = require("ngx.base64").encode_base64url
+local pkey = require "resty.openssl.pkey"
+
 local real = ngx
 
 local _M = {}
@@ -138,6 +142,31 @@ end
 function _M.fresh(name)
   package.loaded[name] = nil
   return require(name)
+end
+
+--- Public part of a key, as an issuer publishes it.
+function _M.jwk(key, extra)
+  local document = cjson.decode(key:tostring("public", "JWK"))
+  for name, value in pairs(extra) do
+    document[name] = value
+  end
+  return document
+end
+
+--- A JSON Web Token signed with this key.
+function _M.sign(key, header, claims)
+  local signed = encode(cjson.encode(header)) .. "." .. encode(cjson.encode(claims))
+  local signature
+  if header.alg:sub(1, 2) == "ES" then
+    signature = key:sign(signed, "sha256", nil, { ecdsa_use_raw = true })
+  elseif header.alg == "PS256" then
+    signature = key:sign(signed, "sha256", pkey.PADDINGS.RSA_PKCS1_PSS_PADDING)
+  elseif header.alg == "EdDSA" then
+    signature = key:sign(signed)
+  else
+    signature = key:sign(signed, "sha256")
+  end
+  return signed .. "." .. encode(signature)
 end
 
 function _M.write(content)

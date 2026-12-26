@@ -1,7 +1,8 @@
---- Calls that have a price, by month, for the Admin API. As for the activity, each worker
--- counts in its own memory and flushes to the shared dictionary every second: the
--- request path takes no lock. The dictionary holds totals since nginx started, and the
--- control plane adds what is new in them: a report that is lost costs nothing.
+--- Calls that have a price, and the tokens that they consumed, by month, for the Admin
+-- API. As for the activity, each worker counts in its own memory and flushes to the shared
+-- dictionary every second: the request path takes no lock. The dictionary holds totals
+-- since nginx started, and the control plane adds what is new in them: a report that is
+-- lost costs nothing.
 local cost_budgets = require "soaig.cost_budgets"
 local ledger = require "soaig.ledger"
 local random = require "resty.random"
@@ -16,37 +17,50 @@ local POLL_SECONDS = 0.1
 
 local RUN, SEQUENCE, EXITS = "run", "sequence", "exits"
 
-local calls = {}
+local PER_CALL = '"price":%.14g,"currency":"%s"'
+local PER_TOKEN = PER_CALL .. ',"provider":"%s","model":"%s","token_type":"%s"'
+local TOKENS_IN_A_PRICE = 1e6
 
---- Counts a call. Names are kept, and not identifiers: the cost of a consumer outlives it.
-function _M.record(route, consumer, price, currency)
-  local consumer_name = consumer and consumer.name or ""
-  local key = table.concat({ route.id, consumer_name, price, currency }, "|")
-  local call = calls[key]
-  if not call then
-    -- The compiler only accepts names that need no escaping in JSON.
-    call = {
-      count = 0,
-      description = ('"workspace":"%s","service":"%s","route":"%s","consumer":"%s","price":%.14g,"currency":"%s"'):format(
-        route.workspace, route.service.name, route.name, consumer_name, price, currency),
-    }
-    calls[key] = call
+local lines = {}
+
+--- Adds to a line of the report. `unit` is the field that holds the total.
+local function count(owner, line, unit, amount)
+  local key = owner .. line
+  local found = lines[key]
+  if not found then
+    found = { count = 0, unit = unit }
+    lines[key] = found
   end
-  call.count = call.count + 1
+  found.count = found.count + amount
+end
+
+--- Counts a call, and the tokens that it consumed, see soaig.costs.record. Returns what it
+-- costs. Names are kept, and not identifiers: the cost of a consumer outlives it.
+function _M.record(route, consumer, price, currency, tokens)
+  -- The compiler only accepts names that need no escaping in JSON.
+  local owner = ('"workspace":"%s","service":"%s","route":"%s","consumer":"%s",'):format(
+    route.workspace, route.service.name, route.name, consumer and consumer.name or "")
+  count(owner, PER_CALL:format(price, currency), "calls", 1)
+  local cost = price
+  for _, item in ipairs(tokens or {}) do
+    count(owner, PER_TOKEN:format(item.price, currency, item.provider, item.model, item.kind), "tokens", item.count)
+    cost = cost + item.price * item.count / TOKENS_IN_A_PRICE
+  end
+  return cost
 end
 
 function _M.flush()
-  if not next(calls) then
+  if not next(lines) then
     return
   end
   local dict = ngx.shared.soaig_costs
-  local new_calls = calls
-  calls = {}
+  local new_lines = lines
+  lines = {}
   local month = os.date("!%Y-%m", ngx.time())
-  for _, call in pairs(new_calls) do
-    local total, err = ledger.add('{"month":"' .. month .. '",' .. call.description, call.count)
+  for description, line in pairs(new_lines) do
+    local total, err = ledger.add(('{"month":"%s",%s,"%s":'):format(month, description, line.unit), line.count)
     if not total then
-      ngx.log(ngx.ERR, call.count, " calls are missing from the costs: ", err)
+      ngx.log(ngx.ERR, line.count, " ", line.unit, " are missing from the costs: ", err)
     end
   end
   -- After the totals: a report may hold more than its version says, never less.
@@ -58,9 +72,9 @@ end
 local function totals()
   local dict, items = ngx.shared.soaig_costs, {}
   for _, key in ipairs(dict:get_keys(0)) do
-    local count = key:sub(1, 1) == "{" and dict:get(key)
-    if count then
-      items[#items + 1] = key .. (',"calls":%d}'):format(count)
+    local total = key:sub(1, 1) == "{" and dict:get(key)
+    if total then
+      items[#items + 1] = key .. ("%d}"):format(total)
     end
   end
   return "[" .. table.concat(items, ",") .. "]"
@@ -71,7 +85,7 @@ end
 -- stop calls, the report always asks what is spent.
 function _M.report(known, budgets)
   if budgets then
-    cost_budgets.mark(budgets)
+    cost_budgets.mark()
   end
   local dict = ngx.shared.soaig_costs
   local run, sequence = dict:get(RUN), dict:get(SEQUENCE)
