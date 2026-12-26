@@ -1,6 +1,7 @@
 // Command soaig-control-plane serves the Admin API and configures the data
 // planes. With the argument "healthcheck", it probes a running instance, since
-// its image has neither shell nor curl.
+// its image has neither shell nor curl. With "admin-link", it writes the link that
+// creates the first administrator.
 package main
 
 import (
@@ -24,9 +25,16 @@ func run() int {
 		logger.Error("invalid settings", "error", err)
 		return 2
 	}
-	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+	command := ""
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	switch command {
+	case "healthcheck":
 		err = app.Healthcheck(ctx, config.AdminListen)
-	} else {
+	case "admin-link":
+		err = app.AdminLink(ctx, config, os.Stdout)
+	default:
 		err = app.Run(ctx, config, logger, nil)
 	}
 	if err != nil {

@@ -20,7 +20,7 @@ describe("response-cache", function()
     ctx.credential = options.credential
     plugin.access(conf)
     local body = request.body()
-    local observer = not options.refused and ctx.observer
+    local observer = not options.refused and (ctx.observers or {})[1]
     if observer then
       observer.head(options.gives_status or 200, options.gives or {})
     end

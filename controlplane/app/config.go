@@ -25,6 +25,7 @@ const (
 // Config is read from the environment.
 type Config struct {
 	DatabaseURL string
+	// AdminToken is empty when only users come in.
 	AdminToken  string
 	AdminListen string
 	SyncListen  string
@@ -92,29 +93,25 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	if err := c.readPortal(or); err != nil {
-		return c, err
-	}
-	if err := errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
-		return c, err
-	}
+	// Every problem at once: who installs Soaig does not restart it to find the next one.
+	err := errors.Join(c.checkRequired(), c.readPortal(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
+		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv))
+	c.Settings = c.activeSettings(getenv)
+	return c, err
+}
+
+func (c *Config) checkRequired() error {
+	var problems []error
 	if c.DatabaseURL == "" {
-		return c, errors.New("SOAIG_DATABASE_URL is required")
+		problems = append(problems, errors.New("SOAIG_DATABASE_URL is required"))
 	}
-	if len(c.AdminToken) < minTokenLength {
-		return c, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength)
+	if c.AdminToken != "" && len(c.AdminToken) < minTokenLength {
+		problems = append(problems, fmt.Errorf("SOAIG_ADMIN_TOKEN must have at least %d characters", minTokenLength))
 	}
 	if !strings.HasPrefix(c.CertificateAuthority, "https://") {
-		return c, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS")
+		problems = append(problems, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS"))
 	}
-	if err := c.readAddresses(getenv); err != nil {
-		return c, err
-	}
-	if err := c.readPeople(getenv, or); err != nil {
-		return c, err
-	}
-	c.Settings = c.activeSettings(getenv)
-	return c, c.readKubernetes(getenv)
+	return errors.Join(problems...)
 }
 
 // readKubernetes reads which accounts of the cluster are known here, and what for.
@@ -128,15 +125,13 @@ func (c *Config) readKubernetes(getenv func(string) string) (err error) {
 
 // readPortal reads whether the portal is served, and whether it tells the new releases.
 func (c *Config) readPortal(or func(name, fallback string) string) error {
-	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
-	if err != nil {
-		return err
-	}
+	withPortal, portalErr := onOrOff("SOAIG_PORTAL", "on", or)
 	if withPortal {
 		c.PortalDir = portalDir
 	}
-	c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or)
-	return err
+	updateCheck, updateErr := onOrOff("SOAIG_UPDATE_CHECK", "on", or)
+	c.UpdateCheck = updateCheck
+	return errors.Join(portalErr, updateErr)
 }
 
 // readAddresses reads who may reach the Admin API.

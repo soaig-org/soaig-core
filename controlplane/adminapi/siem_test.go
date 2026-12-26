@@ -13,6 +13,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/oidc"
 	"github.com/soaig-org/soaig-core/controlplane/siem"
+	"github.com/soaig-org/soaig-core/internal/apikey"
 )
 
 func TestSignInsReachTheSIEM(t *testing.T) {
@@ -72,11 +73,18 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	c.do("PUT", "/v1/sign-up", signUpOpen, http.StatusOK)
 	c.do("POST", "/v1/sign-up/requests", `{"email":"cyd@example.com"}`, http.StatusNoContent)
 	c.do("POST", "/v1/sign-up/accounts", `{"code":"`+link(t, s)+`","name":"cyd","password":"`+strings.Repeat("p", 12)+`"}`, http.StatusCreated)
+	code, hash := apikey.Generate()
+	c.do("POST", adminLinkPath, administratorNamed("secret", code), http.StatusUnauthorized)
+	if err := s.CreateAdminLink(t.Context(), hash); err != nil {
+		t.Fatal(err)
+	}
+	c.do("POST", adminLinkPath, administratorNamed("dan", code), http.StatusCreated)
 	pass()
 
 	want := slices.Concat(slices.Repeat([]string{"password ada wrong_password 192.0.2.1"}, 5), []string{
 		"password unknown too_many_attempts 192.0.2.1", "password unknown wrong_password 192.0.2.1", "oidc unknown no_role 192.0.2.1",
-		"password ada  192.0.2.1", "oidc bob  192.0.2.1", "password cyd  192.0.2.1",
+		"admin_link unknown wrong_link 192.0.2.1",
+		"password ada  192.0.2.1", "oidc bob  192.0.2.1", "password cyd  192.0.2.1", "admin_link dan  192.0.2.1",
 	})
 	if !slices.Equal(received, want) {
 		t.Errorf("got  %q\nwant %q", received, want)

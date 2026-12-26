@@ -16,8 +16,9 @@ const (
 	sessionDuration  = 12 * time.Hour
 	maxTokenDuration = 366 * 24 * time.Hour
 
-	methodPassword = "password"
-	methodOIDC     = "oidc"
+	methodPassword  = "password"
+	methodOIDC      = "oidc"
+	methodAdminLink = "admin_link"
 )
 
 // checkPassword compares a password with the one of a user, a limited number of

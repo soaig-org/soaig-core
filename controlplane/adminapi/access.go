@@ -145,7 +145,7 @@ func (s *server) identify(r *http.Request) (caller, error) {
 		return caller{}, store.ErrNotFound
 	}
 	sum := sha256.Sum256([]byte(token))
-	if subtle.ConstantTimeCompare(sum[:], s.tokenHash[:]) == 1 {
+	if s.Token != "" && subtle.ConstantTimeCompare(sum[:], s.tokenHash[:]) == 1 {
 		return caller{Caller: store.Caller{Name: adminTokenName, Rights: store.Rights{Administrator: true}}}, nil
 	}
 	hash := apikey.Hash(token)

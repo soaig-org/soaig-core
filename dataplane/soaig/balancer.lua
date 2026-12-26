@@ -12,7 +12,7 @@ local counters = setmetatable({}, { __mode = "k" })
 --- Next target in the rotation, without those that fail their health checks.
 -- When all of them do, the checks are more likely to be wrong than the whole
 -- service: every target is used.
-local function next_target(service)
+function _M.next_target(service)
   local sequence = service.targets
   local size = #sequence
   if size <= 1 then
@@ -48,14 +48,14 @@ local function choose_known(ctx, target)
       ctx.target, ctx.address = target, address
       return true
     end
-    target = next_target(ctx.service)
+    target = _M.next_target(ctx.service)
   end
 end
 
 --- Chooses the first target in the access phase, where DNS queries can yield.
 function _M.prepare(ctx)
   local service = ctx.service
-  local target = next_target(service)
+  local target = _M.next_target(service)
   if not target then
     return nil, "no target available"
   end
@@ -82,7 +82,7 @@ end
 local function choose_retry(ctx)
   local failed = ctx.target
   for _ = 1, #ctx.service.targets do
-    local target = next_target(ctx.service)
+    local target = _M.next_target(ctx.service)
     if target ~= failed then
       local address = dns.cached(target.host)
       if address then

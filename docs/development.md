@@ -15,6 +15,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
+The plugins `jwt` and `oidc` check tokens with [`tokens.lua`](../dataplane/soaig/tokens.lua). [`documents.lua`](../dataplane/soaig/documents.lua) reads the keys of their provider, and keeps them. To sign people in, [`sessions.lua`](../plugins/oidc/sessions.lua) puts everything in cookies that only the gateways can read.
+
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
 The plugin `pricing` counts the calls that have a price in [`costs.lua`](../dataplane/soaig/costs.lua). Their history is kept: the agent sends the counts with [`costs.go`](../agent/app/costs.go), and [`store/costs.go`](../controlplane/store/costs.go) adds what is new to the month. The answer tells the gateway what is spent of the budgets, and [`cost_budgets.lua`](../dataplane/soaig/cost_budgets.lua) refuses the calls over them. [`consumption.lua`](../dataplane/soaig/consumption.lua) tells `pricing` and `token-budget` how many tokens a call to a model consumes, before and after it.
@@ -33,6 +35,8 @@ The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
+The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](../plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](../plugins/semantic-cache/questions.lua) the ones that are close.
+
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 An administrator installs a plugin of the [marketplace](https://github.com/soaig-org/soaig-marketplace) with [`adminapi/marketplace.go`](../controlplane/adminapi/marketplace.go). [`store/plugins.go`](../controlplane/store/plugins.go) keeps its package, [`agent/app/plugins.go`](../agent/app/plugins.go) puts it on the disk of each gateway, and [`plugins.lua`](../dataplane/soaig/plugins.lua) loads it. [`internal/marketplace`](../internal/marketplace) checks the signature on both sides.
@@ -42,6 +46,8 @@ An administrator gives a certificate to a workspace with [`adminapi/certificates
 [`adminapi/settings.go`](../controlplane/adminapi/settings.go) shows the active settings. [`internal/settings`](../internal/settings) lists those of the gateway, that the agent sends without the secrets, and [`app/settings.go`](../controlplane/app/settings.go) those of the control plane.
 
 When an administrator opens the sign-up, [`adminapi/signup.go`](../controlplane/adminapi/signup.go) sends a link to those who ask for an account, and [`store/signup.go`](../controlplane/store/signup.go) creates the user and their workspace together. Those who come from the identity provider without any right go through [`store/external_signup.go`](../controlplane/store/external_signup.go).
+
+The command `soaig-control-plane admin-link` writes the link of the first administrator, in [`app/adminlink.go`](../controlplane/app/adminlink.go). [`adminapi/adminlink.go`](../controlplane/adminapi/adminlink.go) receives its code, and [`store/adminlink.go`](../controlplane/store/adminlink.go) keeps its hash.
 
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email, and [`controlplane/status`](../controlplane/status) turns them into the public status pages. A tool never repeats a text that a client of the gateways can choose.
 
