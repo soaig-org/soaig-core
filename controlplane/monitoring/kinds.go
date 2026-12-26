@@ -42,6 +42,8 @@ const (
 	CertificateExpiring   = "certificate_expiring"
 	CertificateExpired    = "certificate_expired"
 	CertificateNotIssued  = "certificate_not_issued"
+	// ReplacedCertificateExpired is about the first certificate of a gateway that renews it.
+	ReplacedCertificateExpired = "replaced_certificate_expired"
 	// ControlPlaneCertificate is for the administrators only, unlike the others.
 	ControlPlaneCertificate = "control_plane_certificate"
 )
@@ -74,6 +76,8 @@ var kinds = map[string]kind{
 	WrongPasswords:          {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
 	GatewayRefused:          {family: familySecurity, severity: warning, confirmAfter: confirmAfter, platform: true},
 	AdministratorAdded:      {family: familySecurity, severity: info, confirmAfter: 0, platform: true},
+	// Nothing is broken: the gateway only depends on its folder from now on.
+	ReplacedCertificateExpired: {family: familyStability, severity: info, confirmAfter: confirmAfter},
 	// During an update, every gateway is late for a while.
 	UpgradeNeeded:         {family: familySecurity, severity: info, confirmAfter: time.Hour},
 	BudgetNearlyUsed:      {family: familyQuota, severity: info, confirmAfter: confirmAfter},

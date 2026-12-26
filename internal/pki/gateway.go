@@ -38,6 +38,8 @@ type Gateway struct {
 type identity struct {
 	certificate *tls.Certificate
 	authorities []byte
+	// replaced is the one of the files, when the gateway renewed it since.
+	replaced *x509.Certificate
 	// joined is true for a gateway that has no file, and joined with a token.
 	joined bool
 }
@@ -54,7 +56,7 @@ func (g Gateway) current() (identity, error) {
 	}
 	given, err := reload(g.Dir)
 	if missing == nil && (err != nil || bytes.Equal(given.Leaf.RawSubject, renewed.Leaf.RawSubject) && !given.Leaf.NotBefore.After(renewed.Leaf.NotBefore)) {
-		return identity{certificate: renewed, authorities: slices.Concat(authorities, []byte("\n"), extended)}, nil
+		return identity{certificate: renewed, authorities: slices.Concat(authorities, []byte("\n"), extended), replaced: given.Leaf}, nil
 	}
 	return identity{certificate: given, authorities: authorities}, err
 }
@@ -76,6 +78,16 @@ func (g Gateway) Certificate() (*x509.Certificate, error) {
 		return nil, err
 	}
 	return current.certificate.Leaf, nil
+}
+
+// Replaced is the certificate of the files that the administrator gave, nil unless the
+// gateway uses one that it renewed. It must connect with it again if it loses its state.
+func (g Gateway) Replaced() *x509.Certificate {
+	current, err := g.current()
+	if err != nil {
+		return nil
+	}
+	return current.replaced
 }
 
 // TLS presents the certificate, and only trusts its authority.

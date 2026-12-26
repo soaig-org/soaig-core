@@ -318,7 +318,7 @@ func TestDataPlanes(t *testing.T) {
 	for _, node := range []store.DataPlane{
 		{Name: "b", AgentVersion: "1"},
 		{Name: "a", SnapshotVersion: 2, Status: json.RawMessage(`{"workers":4}`), LastError: "oops"},
-		{Name: "a", SnapshotVersion: 3, Status: json.RawMessage(`{"workers":8}`), CertificateStartsAt: new(time.Unix(30, 0)), CertificateExpiresAt: new(time.Unix(60, 0))},
+		{Name: "a", SnapshotVersion: 3, Status: json.RawMessage(`{"workers":8}`), CertificateStartsAt: new(time.Unix(30, 0)), CertificateExpiresAt: new(time.Unix(60, 0)), ReplacedCertificateExpiresAt: new(time.Unix(40, 0))},
 	} {
 		if err := s.SaveDataPlane(ctx, node); err != nil {
 			t.Fatal(err)
@@ -334,6 +334,9 @@ func TestDataPlanes(t *testing.T) {
 	start, end := nodes[0].CertificateStartsAt, nodes[0].CertificateExpiresAt
 	if start == nil || start.Unix() != 30 || end == nil || end.Unix() != 60 || nodes[1].CertificateStartsAt != nil || nodes[1].CertificateExpiresAt != nil {
 		t.Errorf("%v, %v, %+v", start, end, nodes[1])
+	}
+	if replaced := nodes[0].ReplacedCertificateExpiresAt; replaced == nil || replaced.Unix() != 40 || nodes[1].ReplacedCertificateExpiresAt != nil {
+		t.Errorf("%v, %+v", replaced, nodes[1])
 	}
 	if string(nodes[1].Status) != "{}" {
 		t.Errorf("%s", nodes[1].Status)
