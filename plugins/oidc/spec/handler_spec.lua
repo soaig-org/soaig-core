@@ -398,8 +398,9 @@ describe("oidc", function()
     it("refuses a return that it does not expect", function()
       local conf = application()
       local state = leave(conf).state
+      local changed = (state:sub(1, 1) == "A" and "B" or "A") .. state:sub(2)
       for _, args in ipairs({
-        { code = "c" }, { code = "c", state = "a" }, { code = "c", state = state:sub(1, -5) .. "AAAA" },
+        { code = "c" }, { code = "c", state = "a" }, { code = "c", state = changed },
         { code = "c", state = state, iss = "https://evil.test" },
       }) do
         assert.equal(400, come_back(conf, args).exited)
