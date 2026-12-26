@@ -371,6 +371,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -622,6 +624,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -641,6 +645,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/routes:
@@ -756,6 +762,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -775,6 +783,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/consumers:
@@ -1728,7 +1738,7 @@ paths:
       operationId: putCertificate
       summary: Add or replace a certificate of a workspace
       description: Only an administrator may do this. The gateways that serve the workspace use it within seconds, for the
-        hosts of the workspace that it names. The private key is encrypted in the database. Send it on HTTPS or
+        hosts of the workspace that it names. Without a list, these are the hosts of its routes. The private key is encrypted in the database. Send it on HTTPS or
         to localhost, it is refused otherwise. Behind a proxy with HTTPS, set `SOAIG_ADMIN_TRUSTED_PROXIES`.
       requestBody:
         required: true
@@ -2891,6 +2901,7 @@ paths:
       operationId: listChanges
       summary: List what changed, the latest first
       description: Only what the caller may read. Changes of users, of their tokens and of clusters are for administrators.
+        What an earlier workspace with the same name did is for those who read all of them.
       parameters:
       - name: workspace
         in: query
@@ -3176,6 +3187,13 @@ components:
             $ref: '#/components/schemas/Error'
     MarketplaceUnreachable:
       description: The control plane cannot read the marketplace.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Managed:
+      description: The services and the routes of this workspace come from the Ingress objects of Kubernetes. The code is
+        `managed_by_kubernetes`.
       content:
         application/json:
           schema:
@@ -3662,6 +3680,8 @@ components:
           $ref: schemas/route.json#/properties/hosts
         paths:
           $ref: schemas/route.json#/properties/paths
+        path_type:
+          $ref: schemas/route.json#/properties/path_type
         methods:
           $ref: schemas/route.json#/properties/methods
         headers:

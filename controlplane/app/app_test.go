@@ -44,9 +44,9 @@ func environment(values map[string]string) func(string) string {
 
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
-		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
+		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "SOAIG_KUBERNETES_WORKSPACES": "a:ingress=kubernetes", "SOAIG_ADMIN_TLS_LISTEN": ":10", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
 	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
-		ServiceAccounts: []string{"a:b", "c:d"}, KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
+		ServiceAccounts: []string{"a:b", "c:d"}, Controllers: map[string]string{"a:ingress": "kubernetes"}, AdminTLSListen: ":10", KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
 		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys, Settings: c.Settings}
 	if err != nil || len(c.MarketplaceKeys) != 1 || !reflect.DeepEqual(c, want) {
@@ -63,6 +63,8 @@ func TestConfigFromEnv(t *testing.T) {
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ACME_DIRECTORY": "http://authority.test"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_SMTP_SERVER": "smtp.example.com"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_WORKSPACES": "a:b=not valid"},
+		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_KUBERNETES_WORKSPACES": "a=kubernetes"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_ALLOWED_IPS": "10.0.0.0/33"},
 		{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_TRUSTED_PROXIES": "proxy.local"},
 	} {
@@ -355,6 +357,57 @@ func TestPodsNeedNoCertificate(t *testing.T) {
 	}
 }
 
+// The controller of the Ingress objects reaches its workspace alone, in HTTPS.
+func TestControllerNeedsNoToken(t *testing.T) {
+	dir := certificates(t)
+	cluster := testkube.New(t)
+	cluster.Review("a.pod.token", `{"authenticated":true,"audiences":["soaig-control-plane"],"user":{
+		"username":"system:serviceaccount:soaig:ingress","extra":{"authentication.kubernetes.io/pod-name":["ingress-x"]}}}`)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	_ = free.Close()
+	config := app.Config{
+		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(dir, "control-plane"),
+		AdminListen: "127.0.0.1:0", AdminTLSListen: address, SyncListen: "127.0.0.1:0",
+		Controllers: map[string]string{"soaig:ingress": "kubernetes"}, KubernetesAPI: cluster.Server, AccountDir: cluster.AccountDir,
+	}
+	// The second start finds the workspace of the first one.
+	for range 2 {
+		ctx, stop := context.WithCancel(t.Context())
+		ready, stopped := make(chan struct{}), make(chan error, 1)
+		go func() { stopped <- app.Run(ctx, config, logger, func(_, _ net.Addr) { close(ready) }) }()
+		<-ready
+		trust, err := pki.AnonymousTLS(filepath.Join(dir, "node"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust.RootCAs, MinVersion: tls.VersionTLS12}}}
+		for path, want := range map[string]int{"kubernetes": http.StatusOK, "default": http.StatusNotFound} {
+			request, err := http.NewRequest("GET", "https://"+address+"/v1/workspaces/"+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Authorization", "Bearer a.pod.token")
+			response, err := client.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != want {
+				t.Errorf("%s: got %d", path, response.StatusCode)
+			}
+		}
+		client.CloseIdleConnections()
+		stop()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // firstSnapshot connects like an agent and waits for the configuration.
 func firstSnapshot(t *testing.T, address string, tlsConfig *tls.Config, podToken string) error {
 	t.Helper()
@@ -401,6 +454,7 @@ func TestRunRefusesBadSettings(t *testing.T) {
 		}
 		return copied
 	}
+	account := testkube.New(t).AccountDir
 	broken := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(broken, "x", "plugin.yaml"), 0o755); err != nil {
 		t.Fatal(err)
@@ -412,9 +466,14 @@ func TestRunRefusesBadSettings(t *testing.T) {
 		"encryption key": func(c *app.Config) { c.TLSDir = damaged(pki.EncryptionFile) },
 		"database":       func(c *app.Config) { c.DatabaseURL = "postgres://a:b@127.0.0.1:1/c" },
 		"admin listen":   func(c *app.Config) { c.AdminListen = "nowhere:x" },
-		"sync listen":    func(c *app.Config) { c.SyncListen = "nowhere:x" },
-		"pod account":    func(c *app.Config) { c.ServiceAccounts = []string{"a:b"}; c.AccountDir = broken },
-		"plugins":        func(c *app.Config) { c.PluginsDir = broken },
+		"HTTPS listen":   func(c *app.Config) { c.AdminTLSListen = "nowhere:x" },
+		"workspace": func(c *app.Config) {
+			c.Controllers = map[string]string{"a:b": strings.Repeat("\x00", 2)}
+			c.AccountDir = account
+		},
+		"sync listen": func(c *app.Config) { c.SyncListen = "nowhere:x" },
+		"pod account": func(c *app.Config) { c.ServiceAccounts = []string{"a:b"}; c.AccountDir = broken },
+		"plugins":     func(c *app.Config) { c.PluginsDir = broken },
 	} {
 		config := valid
 		change(&config)

@@ -60,6 +60,8 @@ Steps 4 and 5 are a protocol of their own, described in [`protocol.md`](protocol
 
 The admin portal is a client of the Admin API like any other. Its code is in [soaig-portal](https://github.com/soaig-org/soaig-portal). The image of the control plane builds it from the commit named in [`control-plane.Dockerfile`](../docker/control-plane.Dockerfile), and [`controlplane/portal`](../controlplane/portal) serves its files. To use a newer portal, change this commit.
 
+[`ingress`](../ingress) is the controller of the Ingress objects of Kubernetes, started by `soaigctl ingress`. [`translate.go`](../ingress/translate.go) turns them into services and routes, and [`controller.go`](../ingress/controller.go) gives them to the Admin API, with their certificates. [`internal/kubernetes`](../internal/kubernetes) reads the cluster, and [`adminapi/controllers.go`](../controlplane/adminapi/controllers.go) recognizes the controller.
+
 [`cli/app`](../cli/app) is `soaigctl`, and [`cmd/`](../cmd) only holds the entry points. The reasons behind this design are in the [architecture decisions](adr/README.md).
 
 ## Set up

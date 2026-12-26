@@ -20,6 +20,8 @@ type caller struct {
 	store.Caller
 	// tokenHash is empty for SOAIG_ADMIN_TOKEN, which belongs to nobody.
 	tokenHash string
+	// manages is the workspace of a controller, empty for everyone else.
+	manages string
 }
 
 func (c caller) isUser() bool { return c.tokenHash != "" }
@@ -85,6 +87,14 @@ func editor(c caller, r *http.Request) error {
 	return nil
 }
 
+// certifier may give certificates to a workspace.
+func certifier(c caller, r *http.Request) error {
+	if c.manages != "" && c.manages == r.PathValue("workspace") {
+		return nil
+	}
+	return administrator(c, r)
+}
+
 // allow runs an operation when the caller has the right to use it.
 func allow(check access, handle handlerFunc) handlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
@@ -140,5 +150,8 @@ func (s *server) identify(r *http.Request) (caller, error) {
 	}
 	hash := apikey.Hash(token)
 	found, err := s.Store.Authenticate(r.Context(), hash)
+	if errors.Is(err, store.ErrNotFound) && s.Pods != nil && looksSigned(token) {
+		return s.identifyPod(r.Context(), token)
+	}
 	return caller{Caller: found, tokenHash: hash}, err
 }

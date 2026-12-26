@@ -64,3 +64,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0061](0061-first-administrator.md) | Create the first administrator from a link |
 | [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |
 | [0066](0066-forced-cache-duration.md) | Let the administrator force the duration of a cached answer |
+| [0068](0068-kubernetes-ingress.md) | Serve the Ingress objects of Kubernetes with a controller apart |

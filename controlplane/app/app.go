@@ -49,8 +49,9 @@ type dependencies struct {
 	certificates *pki.ControlPlane
 	signer       ed25519.PrivateKey
 	revoked      *pki.Revocations
-	pods         syncserver.PodVerifier
-	store        *store.Store
+	// pods is nil when no Kubernetes account is known.
+	pods  *kubernetes.PodVerifier
+	store *store.Store
 	// signals is nil without monitoring.
 	signals *monitoring.Signals
 }
@@ -62,7 +63,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	defer deps.store.Close()
-	adminListener, syncListener, err := listen(ctx, c)
+	listeners, err := listen(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -71,11 +72,8 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		deps.signals = monitoring.NewSignals(time.Now)
 	}
 	options := adminOptions(c, deps, updates, logger)
-	admin := newAdminServer(options)
-	configSync := syncserver.New(syncserver.Options{
-		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts,
-		Revocations: deps.revoked, Certificates: deps.certificates, Refused: deps.signals.GatewayRefused, Logger: logger,
-	})
+	admin := newAdminServer(options, deps.certificates.ServerTLS())
+	configSync := syncserver.New(syncOptions(c, deps, logger))
 	rpc := newSyncServer(deps.tls, configSync)
 
 	// The first server that fails stops the others.
@@ -86,11 +84,14 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		go updates.Run(ctx)
 	}
 	watch(ctx, c, options, deps.store)
-	go func() { cancel(admin.Serve(adminListener)) }()
-	go func() { cancel(rpc.Serve(syncListener)) }()
-	logger.Info("control plane started", "admin", adminListener.Addr().String(), "sync", syncListener.Addr().String())
+	go func() { cancel(admin.Serve(listeners.admin)) }()
+	if listeners.adminTLS != nil {
+		go func() { cancel(admin.ServeTLS(listeners.adminTLS, "", "")) }()
+	}
+	go func() { cancel(rpc.Serve(listeners.sync)) }()
+	logger.Info("control plane started", "admin", listeners.admin.Addr().String(), "sync", listeners.sync.Addr().String())
 	if ready != nil {
-		ready(adminListener.Addr(), syncListener.Addr())
+		ready(listeners.admin.Addr(), listeners.sync.Addr())
 	}
 
 	<-ctx.Done()
@@ -136,7 +137,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pods != nil {
+	if len(c.ServiceAccounts) > 0 {
 		// A pod has no certificate: the synchronization server checks its token.
 		tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
 	}
@@ -144,16 +145,16 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.UseKeys(ctx, keys); err != nil {
+	if err := errors.Join(useKeys(ctx, db, keys), createManaged(ctx, c, db)); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("encrypting the private keys again: %w", err)
+		return nil, err
 	}
 	return &dependencies{tls: tlsConfig, certificates: certificates, signer: signer, revoked: revoked, pods: pods, store: db}, nil
 }
 
-// podVerifier returns nil when every data plane needs a certificate.
-func podVerifier(c Config) (syncserver.PodVerifier, error) {
-	if len(c.ServiceAccounts) == 0 {
+// podVerifier returns nil when no Kubernetes account is known.
+func podVerifier(c Config) (*kubernetes.PodVerifier, error) {
+	if len(c.ServiceAccounts) == 0 && len(c.Controllers) == 0 {
 		return nil, nil
 	}
 	client, err := kubernetes.InCluster(c.KubernetesAPI, c.AccountDir)
@@ -163,16 +164,50 @@ func podVerifier(c Config) (syncserver.PodVerifier, error) {
 	return &kubernetes.PodVerifier{Client: client, Audience: tokenAudience}, nil
 }
 
-func listen(ctx context.Context, c Config) (admin, sync net.Listener, err error) {
-	var listen net.ListenConfig
-	if admin, err = listen.Listen(ctx, "tcp", c.AdminListen); err != nil {
-		return nil, nil, err
+func useKeys(ctx context.Context, s *store.Store, keys *keyring.Keyring) error {
+	if err := s.UseKeys(ctx, keys); err != nil {
+		return fmt.Errorf("encrypting the private keys again: %w", err)
 	}
-	if sync, err = listen.Listen(ctx, "tcp", c.SyncListen); err != nil {
-		_ = admin.Close()
-		return nil, nil, err
+	return nil
+}
+
+// createManaged makes sure that the workspace of each controller exists.
+func createManaged(ctx context.Context, c Config, s *store.Store) error {
+	for _, workspace := range c.Controllers {
+		if _, err := s.CreateWorkspace(ctx, workspace, store.Settings{}); err != nil && !errors.Is(err, store.ErrConflict) {
+			return fmt.Errorf("creating the workspace %s: %w", workspace, err)
+		}
 	}
-	return admin, sync, nil
+	return nil
+}
+
+// listeners are the ports of the control plane. adminTLS is nil when the Admin API has no HTTPS.
+type listeners struct{ admin, adminTLS, sync net.Listener }
+
+func listen(ctx context.Context, c Config) (*listeners, error) {
+	var opened listeners
+	for _, port := range []struct {
+		address  string
+		listener *net.Listener
+	}{{c.AdminListen, &opened.admin}, {c.SyncListen, &opened.sync}, {c.AdminTLSListen, &opened.adminTLS}} {
+		if port.address == "" {
+			continue
+		}
+		var err error
+		if *port.listener, err = new(net.ListenConfig).Listen(ctx, "tcp", port.address); err != nil {
+			opened.close()
+			return nil, err
+		}
+	}
+	return &opened, nil
+}
+
+func (l *listeners) close() {
+	for _, opened := range []net.Listener{l.admin, l.adminTLS, l.sync} {
+		if opened != nil {
+			_ = opened.Close()
+		}
+	}
 }
 
 // watch looks for problems, tells them and obtains the certificates, until ctx ends.
@@ -190,8 +225,19 @@ func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Sto
 	}
 }
 
+func syncOptions(c Config, deps *dependencies, logger *slog.Logger) syncserver.Options {
+	options := syncserver.Options{
+		Store: deps.store, Signer: deps.signer, ServiceAccounts: c.ServiceAccounts,
+		Revocations: deps.revoked, Certificates: deps.certificates, Refused: deps.signals.GatewayRefused, Logger: logger,
+	}
+	if len(c.ServiceAccounts) > 0 {
+		options.Pods = deps.pods
+	}
+	return options
+}
+
 func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logger *slog.Logger) adminapi.Options {
-	return adminapi.Options{
+	options := adminapi.Options{
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
@@ -200,10 +246,15 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
+	if len(c.Controllers) > 0 {
+		options.Pods, options.Controllers = deps.pods, c.Controllers
+	}
+	return options
 }
 
-func newAdminServer(options adminapi.Options) *http.Server {
+func newAdminServer(options adminapi.Options, tlsConfig *tls.Config) *http.Server {
 	return &http.Server{
+		TLSConfig:         tlsConfig,
 		Handler:           adminapi.New(options),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
