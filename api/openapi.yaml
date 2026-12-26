@@ -3608,6 +3608,8 @@ components:
           $ref: schemas/route.json#/properties/hosts
         paths:
           $ref: schemas/route.json#/properties/paths
+        path_type:
+          $ref: schemas/route.json#/properties/path_type
         methods:
           $ref: schemas/route.json#/properties/methods
         headers:

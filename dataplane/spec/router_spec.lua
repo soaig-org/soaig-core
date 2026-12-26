@@ -45,6 +45,22 @@ describe("router", function()
     assert.equal("root", find(routes, "a", "/v2"))
   end)
 
+  it("matches an exact path alone, before any prefix", function()
+    local routes = {
+      route("prefix", { paths = { "/orders" }, priority = 9 }),
+      route("exact", { paths = { "/orders", "/slash/" }, path_type = "exact", methods = { "GET" } }),
+      route("strong", { paths = { "/orders" }, path_type = "exact", methods = { "PUT" }, priority = 1 }),
+    }
+    assert.same({ "exact", 7 }, { find(routes, "a.com", "/orders") })
+    assert.equal("strong", find(routes, "a.com", "/orders", "PUT"))
+    assert.equal("prefix", find(routes, "a.com", "/orders", "POST"))
+    assert.equal("prefix", find(routes, "a.com", "/orders/"))
+    assert.equal("prefix", find(routes, "a.com", "/orders/1"))
+    assert.equal("exact", find(routes, "a.com", "/slash/"))
+    assert.is_nil(find(routes, "a.com", "/slash"))
+    assert.is_nil(find(routes, "a.com", "/slash/1"))
+  end)
+
   it("falls back to a shorter path when the method does not match", function()
     local routes = {
       route("read", { paths = { "/a" } }),
