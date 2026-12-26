@@ -23,6 +23,8 @@ const (
 	authorityKeyFile  = "ca.key"
 	authorityValidity = 10 * 365 * 24 * time.Hour
 	serialBits        = 120
+	// The clock of another machine may be a little late.
+	clockSkew = time.Minute
 )
 
 // DefaultLifetime is the one of the certificates of the control plane and of the gateways.
@@ -49,18 +51,22 @@ func must[T any](value T, err error) T {
 	return value
 }
 
-func createAuthority(dir string, now time.Time) error {
-	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
-	template := &x509.Certificate{
+func authorityTemplate(now time.Time) *x509.Certificate {
+	return &x509.Certificate{
 		SerialNumber:          serial(),
 		Subject:               pkix.Name{CommonName: "Soaig CA"},
-		NotBefore:             now.Add(-time.Minute),
+		NotBefore:             now.Add(-clockSkew),
 		NotAfter:              now.Add(authorityValidity),
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		MaxPathLenZero:        true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
+}
+
+func createAuthority(dir string, now time.Time) error {
+	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	template := authorityTemplate(now)
 	cert := must(x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key))
 	verifying, signing, err := ed25519.GenerateKey(rand.Reader)
 	return errors.Join(err, writeAll(dir, map[string][]byte{
@@ -71,7 +77,8 @@ func createAuthority(dir string, now time.Time) error {
 	}))
 }
 
-func loadAuthority(dir string) (*authority, error) {
+// loadIssuer reads the certificate of an authority and its key.
+func loadIssuer(dir string) (*authority, error) {
 	pair, err := tls.LoadX509KeyPair(filepath.Join(dir, CAFile), filepath.Join(dir, authorityKeyFile))
 	if err != nil {
 		return nil, err
@@ -80,7 +87,15 @@ func loadAuthority(dir string) (*authority, error) {
 	if !ok {
 		return nil, errors.New("the authority key is not an ECDSA key")
 	}
-	a := &authority{dir: dir, cert: pair.Leaf, key: key, pem: encode(certificateBlock, pair.Certificate[0])}
+	return &authority{dir: dir, cert: pair.Leaf, key: key, pem: encode(certificateBlock, pair.Certificate[0])}, nil
+}
+
+// loadAuthority also reads the keys that sign snapshots.
+func loadAuthority(dir string) (*authority, error) {
+	a, err := loadIssuer(dir)
+	if err != nil {
+		return nil, err
+	}
 	if a.signing, err = os.ReadFile(filepath.Join(dir, SigningFile)); err != nil {
 		return nil, err
 	}
@@ -105,23 +120,30 @@ func encryptionKey(dir string) ([]byte, error) {
 	return key, writeAll(dir, map[string][]byte{EncryptionFile: key})
 }
 
-// issue returns a certificate and its key, in PEM. It never outlives the authority: nobody
-// would accept it, and its end would be announced too late.
+// extend gives ten more years to an authority in the last third of its life. The key stays:
+// a node that only knows the previous certificate accepts what the new one signs.
+func (a *authority) extend(now time.Time) error {
+	if now.Before(a.cert.NotAfter.Add(-authorityValidity / 3)) {
+		return nil
+	}
+	template := authorityTemplate(now)
+	template.RawSubject, template.SubjectKeyId = a.cert.RawSubject, a.cert.SubjectKeyId
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &a.key.PublicKey, a.key)
+	if err != nil {
+		return err
+	}
+	a.cert, a.pem = must(x509.ParseCertificate(der)), encode(certificateBlock, der)
+	return nil
+}
+
+// issued tells whether this authority signed a certificate.
+func (a *authority) issued(certificate *x509.Certificate) bool {
+	return certificate.CheckSignatureFrom(a.cert) == nil
+}
+
+// issue returns a certificate and its key, in PEM.
 func (a *authority) issue(subject pkix.Name, usage x509.ExtKeyUsage, hosts []string, lifetime time.Duration) (cert, key []byte, err error) {
-	now := time.Now()
-	notAfter := now.Add(lifetime)
-	if notAfter.After(a.cert.NotAfter) {
-		notAfter = a.cert.NotAfter
-	}
-	private := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
-	template := &x509.Certificate{
-		SerialNumber: serial(),
-		Subject:      subject,
-		NotBefore:    now.Add(-time.Minute),
-		NotAfter:     notAfter,
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{usage},
-	}
+	template := &x509.Certificate{Subject: subject, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage}}
 	for _, host := range hosts {
 		if ip := net.ParseIP(host); ip != nil {
 			template.IPAddresses = append(template.IPAddresses, ip)
@@ -129,11 +151,33 @@ func (a *authority) issue(subject pkix.Name, usage x509.ExtKeyUsage, hosts []str
 			template.DNSNames = append(template.DNSNames, host)
 		}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, template, a.cert, &private.PublicKey, a.key)
-	if err != nil {
-		return nil, nil, err
+	return a.signNew(template, lifetime)
+}
+
+// issueAgain returns a certificate that follows another one, and its key.
+func (a *authority) issueAgain(previous *x509.Certificate) (cert, key []byte, err error) {
+	return a.signNew(next(previous), lifetimeOf(previous))
+}
+
+func (a *authority) signNew(template *x509.Certificate, lifetime time.Duration) (cert, key []byte, err error) {
+	private := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	cert, err = a.sign(template, &private.PublicKey, lifetime)
+	return cert, encodePrivate(private), err
+}
+
+// sign gives a certificate its dates and its number. It never outlives the authority: nobody
+// would accept it, and its end would be announced too late.
+func (a *authority) sign(template *x509.Certificate, public any, lifetime time.Duration) ([]byte, error) {
+	now := time.Now()
+	template.SerialNumber, template.NotBefore, template.NotAfter = serial(), now.Add(-clockSkew), now.Add(lifetime)
+	if template.NotAfter.After(a.cert.NotAfter) {
+		template.NotAfter = a.cert.NotAfter
 	}
-	return encode(certificateBlock, der), encodePrivate(private), nil
+	der, err := x509.CreateCertificate(rand.Reader, template, a.cert, public, a.key)
+	if err != nil {
+		return nil, err
+	}
+	return encode(certificateBlock, der), nil
 }
 
 func serial() *big.Int {

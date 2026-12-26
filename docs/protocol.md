@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md) and [0057](adr/0057-active-settings.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md) and [0062](adr/0062-certificate-renewal.md).
 
 ## Who talks to whom
 
@@ -85,6 +85,16 @@ The certificates of the workspaces are not in the snapshot, which the database k
 - The agent checks the signature and replaces `certificates.json`, beside the snapshot. The gateway reads this file every 10 seconds, when it serves HTTPS.
 - `challenges` names the hosts whose certificates come from an authority, with the thumbprint of the account of the control plane. The gateway answers `<token>.<thumbprint>` to `/.well-known/acme-challenge/<token>` for them, before any plugin. The field is missing when there are none.
 - When a private key cannot be decrypted, the control plane sends nothing: the gateways keep the list that they have.
+
+## Renewal
+
+A gateway with a certificate asks for the next one with `RenewCertificate`, a request with an answer, on the same connection. It looks at the age of its certificate when it connects, then every hour, and asks once half of the life is over.
+
+- `request` is a certificate request (PKCS #10) with a key that the agent has just drawn. The name, the cluster and the lifetime are the ones of the certificate of the connection.
+- The answer holds the certificate and the one of the authority. The agent checks that they fit its key, its name and the key of the authority that it knows, then writes `gateway-ca.pem` and `gateway.pem`, beside the snapshot. `gateway.pem` also holds the private key.
+- At each connection, the agent uses the most recent certificate between this one and the one of `SOAIG_TLS_DIR`, if both have the same name.
+- A renewed certificate has the address `soaig-origin:<serial number>` of the first certificate of its line. The control plane refuses it when that one is revoked.
+- `FAILED_PRECONDITION` means that the control plane has no `ca.key`, `UNIMPLEMENTED` that it is older. The agent says nothing and asks again an hour later.
 
 ## Costs
 
@@ -180,8 +190,9 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 | `signing.key` | Signs the snapshots and the certificates | |
 | `signing.pub` | | Checks them |
 | `encryption.key` | Encrypts the private keys of the workspaces and the authenticator applications of the users in the database. Optional: without it, there are none | |
+| `ca.key` | Renews the certificates. Optional: without it, someone issues them again before their end | |
 | `crl.pem` | Revoked certificates, optional, signed by an authority of `ca.crt` | |
 
-A new `tls.crt` is used at the next connection, without restart. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run. A gateway knows one signing key: to replace it, replace `signing.pub` on every gateway at the same time as `signing.key`.
+A new `tls.crt` is used at the next connection, without restart, and so is a new `ca.crt` on a gateway. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run. A gateway knows one signing key: to replace it, replace `signing.pub` on every gateway at the same time as `signing.key`.
 
 `encryption.key` holds one key by line, 32 random bytes in base64, as `openssl rand -base64 32` makes them. The first one encrypts and all of them decrypt. To replace it, add the new key as the last line on every instance of the control plane and restart them. Then move it to the first line and restart them again: the database is encrypted with the new key, and the old line can go. With `soaigctl`, change the file of the `authority` folder and run `soaigctl certs` again.

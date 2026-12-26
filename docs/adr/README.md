@@ -62,4 +62,6 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0057](0057-active-settings.md) | Show the active settings to the administrators, never the secrets |
 | [0058](0058-self-service-sign-up.md) | Let people create their own account and workspace |
 | [0061](0061-first-administrator.md) | Create the first administrator from a link |
+| [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |
 | [0065](0065-second-factor.md) | Let an administrator require a second factor |
+| [0066](0066-forced-cache-duration.md) | Let the administrator force the duration of a cached answer |

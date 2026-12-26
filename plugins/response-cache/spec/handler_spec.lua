@@ -121,6 +121,32 @@ describe("response-cache", function()
     assert.equal("Soaig; fwd=miss", request.header["Cache-Status"])
   end)
 
+  it("keeps an answer for the forced duration", function()
+    local gives = { ["cache-control"] = "max-age=0" }
+    ask({ gives = gives })
+    assert.equal("not kept", (ask({ gives = gives, answer = "not kept" })))
+    conf.force_ttl = true
+    ask({ gives = gives, answer = "kept" })
+    assert.equal("kept", (ask({ gives = gives })))
+  end)
+
+  it("forces the duration, never the right to keep", function()
+    local function seconds(headers, status)
+      return freshness.seconds({ status = status or 200, headers = headers }, 60, true)
+    end
+    for _, value in ipairs({ "public", "max-age=5", "s-maxage=900", "no-cache", "max-age=0, must-revalidate" }) do
+      assert.equal(60, seconds({ ["cache-control"] = value }))
+    end
+    assert.equal(60, seconds({ expires = "0" }))
+    assert.equal(60, seconds({ ["cache-control"] = "max-age=5", age = "7" }))
+    for _, value in ipairs({ "no-store", "no-cache, no-store, max-age=0", "private, max-age=60" }) do
+      assert.equal(0, seconds({ ["cache-control"] = value }))
+    end
+    assert.equal(0, seconds({ ["set-cookie"] = "a=1" }))
+    assert.equal(0, seconds({ ["content-type"] = "text/event-stream" }))
+    assert.equal(0, seconds({}, 500))
+  end)
+
   it("follows what the service says of its answers", function()
     local function seconds(headers, status)
       return freshness.seconds({ status = status or 200, headers = headers }, 60)

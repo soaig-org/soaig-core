@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -45,11 +44,13 @@ const (
 
 // dependencies is what the servers share.
 type dependencies struct {
-	tls     *tls.Config
-	signer  ed25519.PrivateKey
-	revoked *pki.Revocations
-	pods    syncserver.PodVerifier
-	store   *store.Store
+	tls *tls.Config
+	// certificates are the ones between the control plane and the gateways.
+	certificates *pki.ControlPlane
+	signer       ed25519.PrivateKey
+	revoked      *pki.Revocations
+	pods         syncserver.PodVerifier
+	store        *store.Store
 	// signals is nil without monitoring.
 	signals *monitoring.Signals
 }
@@ -73,7 +74,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	admin := newAdminServer(options)
 	configSync := syncserver.New(syncserver.Options{
 		Store: deps.store, Signer: deps.signer, Pods: deps.pods, ServiceAccounts: c.ServiceAccounts,
-		Revocations: deps.revoked, Refused: deps.signals.GatewayRefused, Logger: logger,
+		Revocations: deps.revoked, Certificates: deps.certificates, Refused: deps.signals.GatewayRefused, Logger: logger,
 	})
 	rpc := newSyncServer(deps.tls, configSync)
 
@@ -115,7 +116,11 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the signing key: %w", err)
 	}
-	tlsConfig, err := pki.ServerTLS(c.TLSDir)
+	certificates, err := pki.LoadControlPlane(c.TLSDir)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig, err := certificates.TLS()
 	if err != nil {
 		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
 	}
@@ -143,7 +148,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 		db.Close()
 		return nil, fmt.Errorf("encrypting the private keys again: %w", err)
 	}
-	return &dependencies{tls: tlsConfig, signer: signer, revoked: revoked, pods: pods, store: db}, nil
+	return &dependencies{tls: tlsConfig, certificates: certificates, signer: signer, revoked: revoked, pods: pods, store: db}, nil
 }
 
 // podVerifier returns nil when every data plane needs a certificate.
@@ -190,7 +195,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
-		Certificate:          func() (*x509.Certificate, error) { return pki.Certificate(c.TLSDir) },
+		Certificate:          deps.certificates.Certificate,
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer), NewerRelease: updates.Newer,
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
