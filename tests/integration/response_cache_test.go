@@ -14,11 +14,13 @@ const cached = `
 services: [{name: api, host: echo, port: 8080}]
 routes:
   - {name: open, service: api, hosts: [HOST], paths: [/open]}
+  - {name: forced, service: api, hosts: [HOST], paths: [/forced]}
   - {name: private, service: api, hosts: [HOST], paths: [/private]}
   - {name: tools, service: api, hosts: [HOST], paths: [/tools]}
 consumers: [{name: ann}, {name: bob}]
 plugins:
   - {name: cache, plugin: response-cache, service: api, config: {ttl: 600, generation: GENERATION}}
+  - {name: forced, plugin: response-cache, route: forced, config: {ttl: 2, force_ttl: true}}
   - {name: key, plugin: key-auth, route: private}
   - {name: cors, plugin: cors, route: open, config: {origins: ["https://a.test"]}}
   - {name: quota, plugin: rate-limiting, route: open, config: {limits: [{window: hour, limit: 1000}]}}
@@ -100,6 +102,27 @@ func TestResponseCache(t *testing.T) {
 		get("/open/bytes/2000000", nil)
 		if response, _ := get("/open/bytes/2000000", nil); response.Header.Get("Cache-Status") != "Soaig; fwd=miss" {
 			t.Error("an answer larger than max_bytes was kept")
+		}
+	})
+
+	t.Run("forces the duration", func(t *testing.T) {
+		for query, want := range map[string]bool{
+			"Cache-Control=no-cache": true, "Expires=0": true, "Cache-Control=no-store": false,
+			"Cache-Control=private": false, "Set-Cookie=a=1": false,
+		} {
+			name, value, _ := strings.Cut(query, "=")
+			if _, hit := repeat("/forced/number?"+url.Values{name: {value}}.Encode(), nil); hit != want {
+				t.Errorf("%s: got %v from the cache", query, hit)
+			}
+		}
+		get("/forced/number?Cache-Control=max-age%3D600", nil)
+		time.Sleep(2100 * time.Millisecond)
+		response, _ := get("/forced/number?Cache-Control=max-age%3D600", nil)
+		if response.Header.Get("Cache-Status") == "Soaig; hit" {
+			t.Error("the duration of the service won over the forced one")
+		}
+		if got := response.Header.Get("Cache-Control"); got != "max-age=600" {
+			t.Errorf("the client received Cache-Control: %q", got)
 		}
 	})
 

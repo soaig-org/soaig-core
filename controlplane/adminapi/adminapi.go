@@ -19,6 +19,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/settings"
 )
 
 // Store is what the API needs from the database.
@@ -42,6 +43,7 @@ type Store interface {
 	Apply(ctx context.Context, d *config.Declaration, dryRun bool) ([]config.Change, error)
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	DataPlanes(context.Context) ([]store.DataPlane, error)
+	GatewaySettings(context.Context) ([]store.GatewaySettings, error)
 	Activities(context.Context) ([]store.Report, error)
 	Findings(context.Context) ([]store.Report, error)
 	TokenBudgets(context.Context) ([]store.Report, error)
@@ -84,6 +86,7 @@ type Store interface {
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
 
 	KeepsCertificates() bool
+	ServedHosts(ctx context.Context, workspace string) ([]string, error)
 	Certificates(ctx context.Context, workspace string) ([]store.Certificate, error)
 	PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (store.Certificate, error)
 	DeleteCertificate(ctx context.Context, workspace, name string) error
@@ -122,6 +125,8 @@ type Options struct {
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose packages may be installed.
 	MarketplaceKeys marketplace.Keys
+	// Settings are the active ones of this control plane, without its secrets.
+	Settings []settings.Setting
 	// Token opens everything, without a user. It creates the first one.
 	Token   string
 	OpenAPI []byte
@@ -139,6 +144,10 @@ type Options struct {
 	CertificateAuthority string
 	// Certificate reads the one that the gateways check. Only the monitoring needs it.
 	Certificate func() (*x509.Certificate, error)
+	// Pods recognizes the pods that act as a Kubernetes account. Nil outside Kubernetes.
+	Pods PodVerifier
+	// Controllers gives the workspace that each of these accounts manages, by "namespace:name".
+	Controllers map[string]string
 	// Monitoring is true when something looks for problems.
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
@@ -208,6 +217,7 @@ func (s *server) fleetRoutes() []route {
 		{"GET /v1/cost-budgets", signedIn, s.listCostBudgets},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/problems", signedIn, s.listProblems},
+		{"GET /v1/settings", administrator, s.getSettings},
 
 		{"GET /metrics", signedIn, s.getMetrics},
 		{"GET /v1/snapshot", signedIn, s.getSnapshot},
@@ -235,8 +245,8 @@ func (s *server) workspaceRoutes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"GET /v1/workspaces/{workspace}/certificates", viewer, s.listCertificates},
-		{"PUT /v1/workspaces/{workspace}/certificates/{name}", administrator, s.putCertificate},
-		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", administrator, s.deleteCertificate},
+		{"PUT /v1/workspaces/{workspace}/certificates/{name}", certifier, s.putCertificate},
+		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", certifier, s.deleteCertificate},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},

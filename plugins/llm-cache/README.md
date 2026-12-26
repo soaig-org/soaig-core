@@ -29,7 +29,7 @@ Every option is in [`schema.json`](schema.json).
 
 Two calls share an answer when the provider would receive the same bytes: the same path and query, the same body, and the same headers `Anthropic-*` and `OpenAI-*`. One more space, another `temperature` or a date in the prompt makes another request. Nothing compares the meaning of two prompts, so a client never receives the answer to a question that is only close to its own.
 
-By default the calls must also come from the same consumer, or from the same IP address without one. `per_client: false` shares the answers between everyone. The clients still need their key.
+By default the calls must also come from the same consumer. Without one, they must come with the same token or session that [`jwt`](../jwt) or [`oidc`](../oidc) accepted, or from the same IP address when there is none either. `per_client: false` shares the answers between everyone. The clients still need their key.
 
 A model may answer differently each time it is asked. With this plugin it does not, until `ttl` ends. A client that wants a new answer sends `Cache-Control: no-cache`: it replaces the one that was kept. With `Cache-Control: no-store`, the call stays out of the cache.
 

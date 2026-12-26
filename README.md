@@ -124,7 +124,7 @@ A worker of nginx uses one CPU: it can be full while the machine looks idle. The
         for: 5m
 ```
 
-Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
+Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway. For the connections alone, raise `SOAIG_WORKER_CONNECTIONS`.
 
 ## Find the problems
 
@@ -255,11 +255,11 @@ jq -n --rawfile certificate shop.crt --rawfile private_key shop.key '$ARGS.named
       -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" -d @-
 ```
 
-The workspace needs a list of hosts, and the certificate must name one of them. It is only used for these hosts, 10 seconds later at most. Another `PUT` replaces it, without a restart. `GET /v1/workspaces/shop/certificates` tells when each one expires, never its private key.
+The certificate must name a host of the workspace: one of its list or, without a list, one that its routes name. It is only used for these hosts, 10 seconds later at most. Another `PUT` replaces it, without a restart. `GET /v1/workspaces/shop/certificates` tells when each one expires, never its private key.
 
 - Start the gateways with `SOAIG_HTTPS=on`, or with a default certificate.
 - The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates must be added again.
-- The Admin API refuses a private key that comes in clear from another machine. Put it behind a proxy with HTTPS that sets `X-Forwarded-Proto`, and name this proxy in `SOAIG_ADMIN_TRUSTED_PROXIES`.
+- The Admin API refuses a private key that comes in clear from another machine. Open its HTTPS port with `SOAIG_ADMIN_TLS_LISTEN`, or put it behind a proxy with HTTPS that sets `X-Forwarded-Proto`, and name this proxy in `SOAIG_ADMIN_TRUSTED_PROXIES`.
 
 The control plane can also obtain them from [Let's Encrypt](https://letsencrypt.org), and renew them in time:
 
@@ -276,6 +276,37 @@ Each host of the workspace gets its own certificate, unless an administrator gav
 - This switch accepts the [terms](https://letsencrypt.org/repository/) of Let's Encrypt, which publishes the name of each host that it signs. `SOAIG_ACME_DIRECTORY` chooses another authority.
 
 `soaig_certificate_expiry_timestamp_seconds` tells on `/metrics` when the certificate of each host expires.
+
+### Serve the Ingress objects of Kubernetes
+
+With the [Helm chart](https://github.com/soaig-org/soaig-charts), `gateway.ingress.enabled=true` starts a controller, `soaigctl ingress`. A team then publishes its API with a standard object, and Soaig serves it:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: orders, namespace: shop}
+spec:
+  ingressClassName: soaig
+  tls:
+    - {hosts: [shop.example.com], secretName: shop-tls}
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - {path: /orders, pathType: Prefix, backend: {service: {name: orders, port: {name: http}}}}
+```
+
+The controller keeps one workspace, `kubernetes`, in the state of these objects: each port of a service becomes a service named `shop.orders.http`, and each path a route. It also gives the certificate of the secret to the gateways, and follows its renewals within a minute. This works with [cert-manager](https://cert-manager.io), whose solver needs `ingressClassName: soaig`.
+
+- Add the plugins to this workspace or to its services, in the portal or with the Admin API, for example `key-auth` on `shop.orders.http`. The services and the routes themselves only change in Kubernetes: the Admin API refuses anything else with `managed_by_kubernetes`.
+- When an object goes away, a service or a route that has plugins is disabled, not removed. When the object comes back, the API has the same protection.
+- `kubectl describe ingress` tells what Soaig could not serve, and why. A path whose service does not exist answers 503. The mistake of one object does not stop the others.
+- Soaig has no annotation of its own, and ignores the ones of ingress-nginx: it says so in the events of the object. Its plugins do this work.
+- When two objects ask for the same host and the same path, the oldest one keeps it. Give a list of hosts to the workspace to choose what the cluster may serve.
+- A wildcard such as `*.example.com` also serves `a.b.example.com`, and Kubernetes only asks for the first level. A port whose `appProtocol` is `https` needs a certificate that the gateways trust.
+- Without the controller or the control plane, the gateways keep serving.
+
+Update every gateway to 0.8.0 first: an older one reads an exact path as a prefix. The Gateway API of Kubernetes is not supported yet.
 
 ### Install a plugin
 
@@ -370,7 +401,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 
 | Area | Available | Not yet |
 | --- | --- | --- |
-| Routing | Hosts, wildcards, path prefixes, methods, headers, gRPC services and methods | TCP services |
+| Routing | Hosts, wildcards, path prefixes, exact paths, methods, headers, gRPC services and methods | TCP services |
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket, gRPC | Circuit breaker |
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`oidc`](plugins/oidc), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`connection-limiting`](plugins/connection-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`data-mapper`](plugins/data-mapper), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
@@ -380,6 +411,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month that warns or refuses the calls | Price of the tokens of a model |
+| Kubernetes | Helm chart, gateways identified by their pod, `Ingress` objects with their certificates, from the workspace that they fill | Gateway API |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, from files, given to a workspace or obtained from Let's Encrypt, renewed without restart | Wildcards from Let's Encrypt |
 | Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
@@ -405,11 +437,15 @@ Gateway:
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. They must replace the `X-Forwarded-Proto` of the client |
 | `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, bans and answers of models, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
+| `SOAIG_WORKER_CONNECTIONS` | `16384` | Connections that each worker can hold, with clients and with services |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
 | `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused. A gRPC call only meets it when it announces its length |
 | `SOAIG_CACHE_SIZE` | `64m` | Memory for the answers that the plugins `response-cache` and `llm-cache` keep |
+| `SOAIG_COUNTERS_SIZE` | `64m` | Memory for the counters, such as those of the quotas |
+| `SOAIG_METRICS_SIZE` | `16m` | Memory for the metrics |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output. A line can come up to a second after its request |
+| `SOAIG_LOG_LEVEL` | `notice` | Least serious messages of the error log: `debug`, `info`, `notice`, `warn`, `error` or `crit` |
 | `SOAIG_HTTP_PORT`, `SOAIG_HTTPS_PORT`, `SOAIG_STATUS_PORT` | `8000`, `8443`, `8100` | Ports. The status port serves `/health`, `/ready`, `/status` and `/metrics`: keep it private |
 
 Control plane:
@@ -419,6 +455,7 @@ Control plane:
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
 | `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
+| `SOAIG_ADMIN_TLS_LISTEN` | | Address where the Admin API and the portal also listen in HTTPS, such as `:8443`, with the certificate that the gateways check: a client needs its `ca.crt` |
 | `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. The status pages stay open. Everyone without it |
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
 | `SOAIG_OIDC_ISSUER` | | Address of the OpenID Connect provider. Without it, people sign in with a password |
@@ -438,10 +475,13 @@ Control plane:
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
+| `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
 
 Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketplaces than the one of Soaig, separated by commas. Give them to every gateway before you install a plugin of another marketplace: a gateway that does not have the key refuses every new configuration. Whoever holds one of these keys can run code in your gateways.
 
-Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. They last 365 days, or the number given with `--days`, from 1 to 3650, and never longer than their authority, which lasts ten years. Nothing renews the ones of the gateways for you: run the same command again before the end, and copy the new `tls.crt` and `tls.key`. They are used at the next connection, without a restart. The Admin API and the portal speak plain HTTP: keep them on a private network or behind a TLS proxy.
+An administrator reads the active settings of the control plane and of every gateway with `GET /v1/settings`. The secrets are never there, only whether they are set.
+
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. They last 365 days, or the number given with `--days`, from 1 to 3650, and never longer than their authority, which lasts ten years. At half of their life, the control plane renews its own certificate and the ones of the gateways, which keep them in `/var/lib/soaig`: there is nothing to do. It needs `ca.key` in its folder, which `soaigctl certs` writes there: run it once more, with the same options, for an older installation that has no such file. Protect this folder, whoever reads it can create gateways. Without `ca.key`, run the command again before the end, and copy the new `tls.crt` and `tls.key`. The same goes for a gateway that was stopped until its certificate ended. The port 8001 of the Admin API and of the portal speaks plain HTTP: keep it on a private network or behind a TLS proxy.
 
 ## Work on Soaig
 

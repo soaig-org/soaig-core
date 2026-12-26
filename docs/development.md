@@ -41,6 +41,8 @@ An administrator installs a plugin of the [marketplace](https://github.com/soaig
 
 An administrator gives a certificate to a workspace with [`adminapi/certificates.go`](../controlplane/adminapi/certificates.go). [`store/certificates.go`](../controlplane/store/certificates.go) keeps it, with its private key encrypted by [`internal/keyring`](../internal/keyring). It never enters a snapshot: [`syncserver/certificates.go`](../controlplane/syncserver/certificates.go) sends it apart, and [`certificates.lua`](../dataplane/soaig/certificates.lua) chooses it during the handshake. [`controlplane/issuer`](../controlplane/issuer) obtains the automatic ones from an authority, and [`store/automatic.go`](../controlplane/store/automatic.go) tells it which hosts to look at.
 
+[`adminapi/settings.go`](../controlplane/adminapi/settings.go) shows the active settings. [`internal/settings`](../internal/settings) lists those of the gateway, that the agent sends without the secrets, and [`app/settings.go`](../controlplane/app/settings.go) those of the control plane.
+
 When an administrator opens the sign-up, [`adminapi/signup.go`](../controlplane/adminapi/signup.go) sends a link to those who ask for an account, and [`store/signup.go`](../controlplane/store/signup.go) creates the user and their workspace together. Those who come from the identity provider without any right go through [`store/external_signup.go`](../controlplane/store/external_signup.go).
 
 With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitoring) reads all these reports every 10 seconds, and its [rules](../controlplane/monitoring/rules.go) find the problems. [`adminapi/observer.go`](../controlplane/adminapi/observer.go) gives it what it sees, and [`store/problems.go`](../controlplane/store/problems.go) keeps when each problem began and ended. [`controlplane/mcp`](../controlplane/mcp) is the protocol that the agents speak, and [`adminapi/agent.go`](../controlplane/adminapi/agent.go) the tools that they find there. [`controlplane/alerts`](../controlplane/alerts) sends the same problems by email, and [`controlplane/status`](../controlplane/status) turns them into the public status pages. A tool never repeats a text that a client of the gateways can choose.
@@ -57,6 +59,8 @@ With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitori
 Steps 4 and 5 are a protocol of their own, described in [`protocol.md`](protocol.md).
 
 The admin portal is a client of the Admin API like any other. Its code is in [soaig-portal](https://github.com/soaig-org/soaig-portal). The image of the control plane builds it from the commit named in [`control-plane.Dockerfile`](../docker/control-plane.Dockerfile), and [`controlplane/portal`](../controlplane/portal) serves its files. To use a newer portal, change this commit.
+
+[`ingress`](../ingress) is the controller of the Ingress objects of Kubernetes, started by `soaigctl ingress`. [`translate.go`](../ingress/translate.go) turns them into services and routes, and [`controller.go`](../ingress/controller.go) gives them to the Admin API, with their certificates. [`internal/kubernetes`](../internal/kubernetes) reads the cluster, and [`adminapi/controllers.go`](../controlplane/adminapi/controllers.go) recognizes the controller.
 
 [`cli/app`](../cli/app) is `soaigctl`, and [`cmd/`](../cmd) only holds the entry points. The reasons behind this design are in the [architecture decisions](adr/README.md).
 

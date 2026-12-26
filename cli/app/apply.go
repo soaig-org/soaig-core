@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,16 +80,16 @@ func putConfig(ctx context.Context, env Env, workspace string, file []byte, dryR
 	return result.Changes, err
 }
 
+func adminURL(env Env) string {
+	return cmp.Or(env.Getenv("SOAIG_ADMIN_URL"), "http://localhost:8001")
+}
+
 func newConfigRequest(ctx context.Context, env Env, workspace string, file []byte, dryRun bool) (*http.Request, error) {
-	base := env.Getenv("SOAIG_ADMIN_URL")
-	if base == "" {
-		base = "http://localhost:8001"
+	token, err := tokenSource("", env)()
+	if err != nil {
+		return nil, err
 	}
-	token := env.Getenv("SOAIG_ADMIN_TOKEN")
-	if token == "" {
-		return nil, errors.New("SOAIG_ADMIN_TOKEN is not set")
-	}
-	address := strings.TrimSuffix(base, "/") + "/v1/workspaces/" + url.PathEscape(workspace) + "/config"
+	address := strings.TrimSuffix(adminURL(env), "/") + "/v1/workspaces/" + url.PathEscape(workspace) + "/config"
 	if dryRun {
 		address += "?dry_run=true"
 	}

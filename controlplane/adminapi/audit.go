@@ -29,6 +29,7 @@ func auditFilter(r *http.Request) (store.AuditFilter, error) {
 // restrict keeps a caller to the changes that they may read.
 func restrict(filter *store.AuditFilter, c caller) error {
 	filter.WorkspacesOnly = !c.Administrator
+	filter.CurrentOnly = !c.ReadsAll()
 	if filter.Workspace == "" && !c.ReadsAll() {
 		return forbidden("Choose a workspace: you may not read all of them.")
 	}

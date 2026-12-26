@@ -74,7 +74,7 @@ A link to `logout_path` closes the session, then leads to the page of the provid
 
 - One `redirect_uri` for each plugin: an application on several hosts needs a route and a plugin for each.
 - `issuer` must be exactly the name that the provider gives itself, or the gateway answers 503 and writes the right one in its logs. The addresses of Microsoft for several organizations, such as `common`, do not have a fixed one and do not work.
-- With `consumer_required: false`, a person has no consumer. [`rate-limiting`](../rate-limiting), [`token-budget`](../token-budget) and [`llm-cache`](../llm-cache) then use the IP address: everyone behind the address of a company shares the same quota, the same budget and the same kept answers. Give each person a consumer to tell them apart.
+- With `consumer_required: false`, a person has no consumer. [`rate-limiting`](../rate-limiting) and [`token-budget`](../token-budget) then use the IP address: everyone behind the address of a company shares the same quota and the same budget. Give each person a consumer to tell them apart.
 - When the provider is down, open sessions and known keys go on. New sign-ins get a 503.
 - The service does not receive the access token of the people who sign in, only their claims.
 - `secret` is required to sign people in. Client certificates and signed assertions are not supported.

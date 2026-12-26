@@ -371,6 +371,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -622,6 +624,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -641,6 +645,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/routes:
@@ -756,6 +762,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -775,6 +783,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/consumers:
@@ -1546,6 +1556,54 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/settings:
+    get:
+      tags:
+      - Operations
+      operationId: getSettings
+      summary: Show the active settings
+      description: What the control plane that answers and each gateway read from their `SOAIG_` variables when they
+        started. A secret is never told, only whether it is set. Only for administrators.
+      responses:
+        '200':
+          description: The settings of the control plane, and those of the gateways by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - control_plane
+                - gateways
+                properties:
+                  control_plane:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Setting'
+                  gateways:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - name
+                      - settings
+                      properties:
+                        name:
+                          type: string
+                          description: The same as in `/v1/data-planes`.
+                        cluster:
+                          type: string
+                          description: Missing for a gateway that receives every workspace.
+                        settings:
+                          type:
+                          - array
+                          - 'null'
+                          description: Null for an older gateway, which does not tell them.
+                          items:
+                            $ref: '#/components/schemas/Setting'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/alerts:
     get:
       tags:
@@ -1680,7 +1738,7 @@ paths:
       operationId: putCertificate
       summary: Add or replace a certificate of a workspace
       description: Only an administrator may do this. The gateways that serve the workspace use it within seconds, for the
-        hosts of the workspace that it names. The private key is encrypted in the database. Send it on HTTPS or
+        hosts of the workspace that it names. Without a list, these are the hosts of its routes. The private key is encrypted in the database. Send it on HTTPS or
         to localhost, it is refused otherwise. Behind a proxy with HTTPS, set `SOAIG_ADMIN_TRUSTED_PROXIES`.
       requestBody:
         required: true
@@ -2789,6 +2847,7 @@ paths:
       operationId: listChanges
       summary: List what changed, the latest first
       description: Only what the caller may read. Changes of users, of their tokens and of clusters are for administrators.
+        What an earlier workspace with the same name did is for those who read all of them.
       parameters:
       - name: workspace
         in: query
@@ -3074,6 +3133,13 @@ components:
             $ref: '#/components/schemas/Error'
     MarketplaceUnreachable:
       description: The control plane cannot read the marketplace.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Managed:
+      description: The services and the routes of this workspace come from the Ingress objects of Kubernetes. The code is
+        `managed_by_kubernetes`.
       content:
         application/json:
           schema:
@@ -3560,6 +3626,8 @@ components:
           $ref: schemas/route.json#/properties/hosts
         paths:
           $ref: schemas/route.json#/properties/paths
+        path_type:
+          $ref: schemas/route.json#/properties/path_type
         methods:
           $ref: schemas/route.json#/properties/methods
         headers:
@@ -4021,6 +4089,31 @@ components:
           $ref: '#/components/schemas/Time'
         updated_at:
           $ref: '#/components/schemas/Time'
+    Setting:
+      type: object
+      required:
+      - name
+      - changed
+      - hidden
+      properties:
+        name:
+          type: string
+          description: Name of the variable, such as `SOAIG_WORKERS`.
+        description:
+          type: string
+          description: What it does. Missing for a setting of a gateway newer than the control plane.
+        value:
+          type: string
+          description: Active value. Missing when there is none, or when it is hidden.
+        default:
+          type: string
+          description: Value without the variable. Missing when there is none.
+        changed:
+          type: boolean
+          description: The active value is not the default one.
+        hidden:
+          type: boolean
+          description: The value is a secret, or an address that may hold one. `changed` tells whether it is set.
     DataPlane:
       type: object
       required:
