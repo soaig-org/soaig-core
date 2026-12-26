@@ -717,15 +717,15 @@ end
 
 --- Adds the request to the calls that have a price, in the log phase. The Admin API gives
 -- what they cost each month, by consumer, service and route. `price` is a number, and
--- `currency` a code of three capital letters. `tokens` is optional, a list of:
+-- `currency` a code of three capital letters. `used_tokens` is optional, a list of:
 --   provider  service that answered
 --   model     name of the model, in letters, digits and "._:/@-", or "" for the others
 --   kind      "input", "cached_input", "cache_write" or "output"
 --   price     of a million of these tokens
 --   count     how many of them
-function soaig.costs.record(price, currency, tokens)
+function soaig.costs.record(price, currency, used_tokens)
   local ctx = context()
-  local cost = costs.record(ctx.route, ctx.consumer, price, currency, tokens)
+  local cost = costs.record(ctx.route, ctx.consumer, price, currency, used_tokens)
   cost_budgets.settle(ctx, cost)
 end
 
