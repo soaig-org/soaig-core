@@ -17,6 +17,14 @@ describe("http-log", function()
     helpers.reset()
   end)
 
+  it("accepts a configuration saved before the options format and sampling_ratio", function()
+    local conf = plugin.prepare({ url = "http://logs/", batch_size = 10, flush_interval = 1 })
+    local request = helpers.context({ path = "/orders" })
+    plugin.log(conf)
+    request.timer.callback(false, unpack(request.timer.arguments))
+    assert.equal("/orders", cjson.decode(body)[1].path)
+  end)
+
   it("sends entries without secrets", function()
     local conf = plugin.prepare({ url = "http://logs/", format = "json", headers = { Authorization = "x" }, batch_size = 10, flush_interval = 1 })
     local request = helpers.context({
