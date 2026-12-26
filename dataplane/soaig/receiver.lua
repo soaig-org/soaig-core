@@ -67,7 +67,8 @@ end
 --   time_of     function(entry), returns its time in seconds since 1970
 function _M.new(options)
   local config = options.config
-  local format = FORMATS[config.format]
+  -- A configuration saved before the option existed sends JSON.
+  local format = FORMATS[config.format or "json"]
   local self = setmetatable({
     secret = config.secret,
     sourcetype = options.sourcetype,
