@@ -29,7 +29,7 @@ import (
 // dial opens a connection that several streams use, as the one of an agent.
 func (f fixture) dial(t *testing.T, node string) syncpb.ConfigSyncClient {
 	t.Helper()
-	config, err := pki.ClientTLS(filepath.Join(f.dir, node))
+	config, err := pki.Gateway{Dir: filepath.Join(f.dir, node)}.TLS()
 	if err != nil {
 		t.Fatal(err)
 	}

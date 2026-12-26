@@ -19,9 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ConfigSync_Connect_FullMethodName     = "/soaig.sync.v1.ConfigSync/Connect"
-	ConfigSync_ReportCosts_FullMethodName = "/soaig.sync.v1.ConfigSync/ReportCosts"
-	ConfigSync_GetPackage_FullMethodName  = "/soaig.sync.v1.ConfigSync/GetPackage"
+	ConfigSync_Connect_FullMethodName          = "/soaig.sync.v1.ConfigSync/Connect"
+	ConfigSync_ReportCosts_FullMethodName      = "/soaig.sync.v1.ConfigSync/ReportCosts"
+	ConfigSync_GetPackage_FullMethodName       = "/soaig.sync.v1.ConfigSync/GetPackage"
+	ConfigSync_RenewCertificate_FullMethodName = "/soaig.sync.v1.ConfigSync/RenewCertificate"
 )
 
 // ConfigSyncClient is the client API for ConfigSync service.
@@ -39,6 +40,8 @@ type ConfigSyncClient interface {
 	// Archive of a plugin that a snapshot lists. Apart from the stream, so that a large
 	// one does not hold the configurations and the reports back.
 	GetPackage(ctx context.Context, in *PackageRequest, opts ...grpc.CallOption) (*Package, error)
+	// Next certificate of the gateway that shows a valid one.
+	RenewCertificate(ctx context.Context, in *CertificateRequest, opts ...grpc.CallOption) (*RenewedCertificate, error)
 }
 
 type configSyncClient struct {
@@ -82,6 +85,16 @@ func (c *configSyncClient) GetPackage(ctx context.Context, in *PackageRequest, o
 	return out, nil
 }
 
+func (c *configSyncClient) RenewCertificate(ctx context.Context, in *CertificateRequest, opts ...grpc.CallOption) (*RenewedCertificate, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenewedCertificate)
+	err := c.cc.Invoke(ctx, ConfigSync_RenewCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConfigSyncServer is the server API for ConfigSync service.
 // All implementations must embed UnimplementedConfigSyncServer
 // for forward compatibility.
@@ -97,6 +110,8 @@ type ConfigSyncServer interface {
 	// Archive of a plugin that a snapshot lists. Apart from the stream, so that a large
 	// one does not hold the configurations and the reports back.
 	GetPackage(context.Context, *PackageRequest) (*Package, error)
+	// Next certificate of the gateway that shows a valid one.
+	RenewCertificate(context.Context, *CertificateRequest) (*RenewedCertificate, error)
 	mustEmbedUnimplementedConfigSyncServer()
 }
 
@@ -115,6 +130,9 @@ func (UnimplementedConfigSyncServer) ReportCosts(context.Context, *Costs) (*Cost
 }
 func (UnimplementedConfigSyncServer) GetPackage(context.Context, *PackageRequest) (*Package, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetPackage not implemented")
+}
+func (UnimplementedConfigSyncServer) RenewCertificate(context.Context, *CertificateRequest) (*RenewedCertificate, error) {
+	return nil, status.Error(codes.Unimplemented, "method RenewCertificate not implemented")
 }
 func (UnimplementedConfigSyncServer) mustEmbedUnimplementedConfigSyncServer() {}
 func (UnimplementedConfigSyncServer) testEmbeddedByValue()                    {}
@@ -180,6 +198,24 @@ func _ConfigSync_GetPackage_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ConfigSync_RenewCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigSyncServer).RenewCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigSync_RenewCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigSyncServer).RenewCertificate(ctx, req.(*CertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ConfigSync_ServiceDesc is the grpc.ServiceDesc for ConfigSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -194,6 +230,10 @@ var ConfigSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetPackage",
 			Handler:    _ConfigSync_GetPackage_Handler,
+		},
+		{
+			MethodName: "RenewCertificate",
+			Handler:    _ConfigSync_RenewCertificate_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
