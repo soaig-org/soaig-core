@@ -148,24 +148,16 @@ func TestSampleAPI(t *testing.T) {
 	}
 }
 
-func TestInventedTraffic(t *testing.T) {
-	eventually(t, "services in every state and active consumers", func() bool {
-		var activity struct {
-			Services  []struct{ Name, State string }
-			Consumers []struct{ Name string }
-		}
+// The page of the traffic only shows what the visitors do.
+func TestNoInventedTraffic(t *testing.T) {
+	var activity struct{ Consumers []struct{ Name string } }
+	eventually(t, "the consumer of the visitors", func() bool {
 		read(t, "/v1/activity", &activity)
-		states := map[string]string{}
-		for _, service := range activity.Services {
-			states[service.Name] = service.State
-		}
-		return states["books"] == "ok" && states["newsletter"] == "error" && len(activity.Consumers) >= 4
+		return len(activity.Consumers) > 0
 	})
-	eventually(t, "token budgets", func() bool {
-		var budgets struct{ Items []struct{ Used float64 } }
-		read(t, "/v1/token-budgets", &budgets)
-		return len(budgets.Items) >= 2 && budgets.Items[0].Used > 0
-	})
+	if len(activity.Consumers) > 1 || activity.Consumers[0].Name != "visitor" {
+		t.Errorf("someone else than a visitor calls the API: %v", activity.Consumers)
+	}
 }
 
 func TestAttack(t *testing.T) {

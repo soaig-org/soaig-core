@@ -6,14 +6,11 @@ services:
   - { name: books, host: 127.0.0.1, port: 9000 }
   - { name: orders, host: 127.0.0.1, port: 9000 }
   - { name: reviews, host: 127.0.0.1, port: 9000 }
-  # Nothing listens there: the portal shows a service that is down.
-  - { name: newsletter, host: 127.0.0.1, port: 9999, retries: 0 }
 
 routes:
   - { name: books, service: books, paths: [/books], methods: [GET], strip_path: false }
   - { name: orders, service: orders, paths: [/orders], methods: [POST], strip_path: false }
   - { name: reviews, service: reviews, paths: [/reviews], methods: [GET], strip_path: false }
-  - { name: newsletter, service: newsletter, paths: [/newsletter], methods: [GET], strip_path: false }
 
 consumers:
   - { name: web-shop, groups: [shops] }

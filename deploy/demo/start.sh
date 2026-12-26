@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts the demonstration in one container: PostgreSQL, the control plane, a gateway,
-# then the front door, which also plays the sample API and its clients.
+# then the front door, which also plays the sample API.
 # Everything is new at each start, the secrets included.
 set -eu
 
@@ -51,7 +51,7 @@ control_plane() {
 }
 
 gateway() {
-  # Only the clients that the front door plays or hides can tell their address.
+  # Only the front door can tell the address of a visitor, which it hides.
   SOAIG_CONTROL_PLANE=localhost:8005 SOAIG_TLS_DIR="$run/tls/demo" SOAIG_SNAPSHOT="$run/snapshot.json" \
     SOAIG_TRUSTED_PROXIES=127.0.0.1 SOAIG_WORKERS=1 SOAIG_WORKER_CONNECTIONS=2048 SOAIG_COUNTERS_SIZE=8m \
     SOAIG_METRICS_SIZE=4m SOAIG_ACCESS_LOG=off SOAIG_LOG_LEVEL=crit soaig-gateway &

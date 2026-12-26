@@ -1,6 +1,6 @@
 # Public demonstration
 
-One image that holds a gateway, its control plane, their database and a sample API, for people who want to see Soaig before they install it. They can read everything and change nothing.
+One image that holds a gateway, its control plane, their database and a sample API, for people who want to see Soaig before they install it. They can read everything and change nothing. It is online on [demo.soaig.org](https://demo.soaig.org/).
 
 ```bash
 ./start.sh --demo      # builds the images from the sources, then http://localhost:8080
@@ -13,9 +13,9 @@ The home page gives visitors a button that opens the portal, and three things to
 
 | Part | Content |
 | --- | --- |
-| Workspace `default` | A bookshop: keys, groups, quotas, a firewall with bans, a service that is down and another that sometimes fails. See [`bookshop.yaml`](bookshop.yaml) |
+| Workspace `default` | A bookshop: keys, groups, quotas, and a firewall with bans. See [`bookshop.yaml`](bookshop.yaml) |
 | Workspace `assistant` | A false model with a token budget for each person, and the catalog as MCP tools. See [`assistant.yaml`](assistant.yaml) |
-| Traffic | Four requests per second, invented by [`traffic.lua`](traffic.lua). The attackers have addresses kept for documentation, which belong to nobody |
+| Traffic | Only the one of the visitors: the demonstration sends nothing by itself |
 
 ## What protects it
 

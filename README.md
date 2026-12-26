@@ -23,14 +23,16 @@ This repository is its core, open source like the rest. One gateway for three ki
 
 OpenResty and Lua are on the path of the requests, a control plane in Go and PostgreSQL behind.
 
-[Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
+[Live demo](https://demo.soaig.org/) · [Documentation](https://soaig.org/docs/) · [Roadmap](https://soaig.org/roadmap/) · [Discord](https://discord.gg/WNWESv4jex) · [All repositories](https://github.com/soaig-org)
 
 > [!WARNING]
 > Soaig is not ready for production before version 1.0. The versions until then are there to try it.
 
 ## Try it
 
-Docker is the only requirement.
+The [live demo](https://demo.soaig.org/) is a real gateway in front of a sample API, that you can only read: nothing to install.
+
+On your machine, Docker is the only requirement.
 
 ```bash
 git clone https://github.com/soaig-org/soaig-core
@@ -43,7 +45,7 @@ This starts a gateway, the control plane, PostgreSQL, Valkey and a test API, wit
 
 `./start.sh --standalone` starts the gateway alone, on the same file and without database. `./start.sh help` lists the other commands.
 
-`./start.sh --demo` starts a demonstration with invented traffic, that visitors can only read. [`deploy/demo`](deploy/demo) tells how to put it online.
+`./start.sh --demo` starts a demonstration that visitors can only read. [`deploy/demo`](deploy/demo) tells how to put it online.
 
 ## Run a release
 
