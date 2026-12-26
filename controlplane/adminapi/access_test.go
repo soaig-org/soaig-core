@@ -301,6 +301,36 @@ func TestAudit(t *testing.T) {
 	}
 }
 
+// Someone may choose the name of a workspace that others had.
+func TestAuditOfANewWorkspace(t *testing.T) {
+	admin, _ := newClient(t)
+	const workspace = "/v1/workspaces/payments"
+	create := func(host string) {
+		admin.do("POST", "/v1/workspaces", `{"name":"payments"}`, http.StatusCreated)
+		admin.do("POST", workspace+"/services", `{"name":"s","host":"`+host+`"}`, http.StatusCreated)
+	}
+	create("ledger.internal")
+	admin.do("DELETE", workspace+"/services/s", "", http.StatusNoContent)
+	admin.do("DELETE", workspace, "", http.StatusNoContent)
+	create("new.local")
+
+	for _, reader := range []struct {
+		client client
+		want   int
+	}{
+		{admin.signIn("ann", `"roles":{"payments":"editor"}`), 2},
+		{admin.signIn("eve", `"roles":{"*":"viewer","default":"none"}`), 2},
+		{admin.signIn("ada", `"roles":{"*":"viewer"}`), 6},
+		{admin, 6},
+	} {
+		changes := reader.client.do("GET", "/v1/audit?workspace=payments", "", http.StatusOK)
+		old := strings.Contains(fmt.Sprint(changes), "ledger.internal")
+		if len(changes["items"].([]any)) != reader.want || old != (reader.want == 6) {
+			t.Errorf("want %d changes: %v", reader.want, changes)
+		}
+	}
+}
+
 // A database that fails in the middle of a request gives an error, never a
 // wrong answer.
 func TestLostTables(t *testing.T) {

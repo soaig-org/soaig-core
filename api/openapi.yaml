@@ -2837,6 +2837,7 @@ paths:
       operationId: listChanges
       summary: List what changed, the latest first
       description: Only what the caller may read. Changes of users, of their tokens and of clusters are for administrators.
+        What an earlier workspace with the same name did is for those who read all of them.
       parameters:
       - name: workspace
         in: query

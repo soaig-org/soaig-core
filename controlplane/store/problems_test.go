@@ -104,6 +104,34 @@ func TestLifeOfAProblem(t *testing.T) {
 	l.expect(true, 1)
 }
 
+func TestProblemsOfAnEarlierWorkspace(t *testing.T) {
+	url := testdb.New(t)
+	l := timeline{t, open(t, url), url}
+	found := func() (bool, int) {
+		page, err := l.ProblemsSince(t.Context(), "a", "shop", time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.expect(true, 1)[0].OfEarlierWorkspace, len(page)
+	}
+	l.see("a")
+	l.wait("10 seconds")
+	l.see("a")
+	if earlier, onPage := found(); earlier || onPage != 1 {
+		t.Errorf("%v, %d", earlier, onPage)
+	}
+	if _, err := l.CreateWorkspace(t.Context(), "shop", store.Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	if earlier, onPage := found(); !earlier || onPage != 0 {
+		t.Errorf("%v, %d", earlier, onPage)
+	}
+	l.see("a")
+	if earlier, onPage := found(); earlier || onPage != 1 {
+		t.Errorf("%v, %d", earlier, onPage)
+	}
+}
+
 func TestLastGatewaysOfASilentCluster(t *testing.T) {
 	url := testdb.New(t)
 	s, ctx := open(t, url), t.Context()
