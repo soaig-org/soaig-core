@@ -28,7 +28,7 @@ local to_hex = require("resty.string").to_hex
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.8.0",
+  version = "0.9.0",
   request = {},
   response = {},
   route = {},
