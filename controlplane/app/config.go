@@ -11,6 +11,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/issuer"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/settings"
 )
 
 const (
@@ -56,6 +57,8 @@ type Config struct {
 	PublicURL string
 	// OIDC is nil when people only sign in with a password.
 	OIDC *OIDCConfig
+	// Settings describes all of the above to the administrators, without the secrets.
+	Settings []settings.Setting
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -80,17 +83,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
-	if err != nil {
+	if err := c.readPortal(or); err != nil {
 		return c, err
 	}
-	if withPortal {
-		c.PortalDir = portalDir
-	}
-	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
-		return c, err
-	}
-	if err = errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
+	if err := errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -102,14 +98,29 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if !strings.HasPrefix(c.CertificateAuthority, "https://") {
 		return c, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS")
 	}
-	if err = c.readAddresses(getenv); err != nil {
+	if err := c.readAddresses(getenv); err != nil {
 		return c, err
 	}
-	if err = c.readPeople(getenv, or); err != nil {
+	if err := c.readPeople(getenv, or); err != nil {
 		return c, err
 	}
+	c.Settings = c.activeSettings(getenv)
+	var err error
 	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
 	return c, err
+}
+
+// readPortal reads whether the portal is served, and whether it tells the new releases.
+func (c *Config) readPortal(or func(name, fallback string) string) error {
+	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
+	if err != nil {
+		return err
+	}
+	if withPortal {
+		c.PortalDir = portalDir
+	}
+	c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or)
+	return err
 }
 
 // readAddresses reads who may reach the Admin API.
@@ -135,7 +146,7 @@ func (c *Config) readMarketplace(getenv func(string) string, or func(name, fallb
 // readMonitoring reads what finds the problems, and what tells them. Agents and emails need
 // problems to tell: they turn the monitoring on.
 func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallback string) string) error {
-	monitored, err := onOrOff("SOAIG_MONITORING", "off", or)
+	monitored, err := onOrOff(monitoringSwitch, "off", or)
 	if err != nil {
 		return err
 	}

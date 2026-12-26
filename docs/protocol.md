@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0062](adr/0062-certificate-renewal.md) and [0063](adr/0063-gateways-join-with-a-token.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md) and [0063](adr/0063-gateways-join-with-a-token.md).
 
 ## Who talks to whom
 
@@ -53,11 +53,13 @@ From the agent:
 
 | Message | When | Content |
 | --- | --- | --- |
-| `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance |
+| `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance, active settings |
 | `Report` | At the start, then every 10 seconds | Version that every worker runs, the status of the gateway, and when the certificate of the agent starts and expires |
 | `Ack` | After each attempt to apply a snapshot, and when the certificates fail or work again | The version, and an error if it does not run or if the certificates are not saved |
 
 `Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline after 30 seconds.
+
+`Hello.settings` is a JSON list of what the gateway read from its `SOAIG_` variables, for the administrators. The agent leaves the secrets out before it sends them. The control plane only shows this list, and accepts a gateway whose list it cannot read.
 
 `Report.certificate_starts_at` and `Report.certificate_expires_at` are about the certificate on the disk of the agent, which may be newer than the one of the connection. The control plane only uses it to warn in time: the connection itself still ends with its own certificate.
 
