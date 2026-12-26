@@ -46,6 +46,9 @@ message Hello {
   string cluster = 3;
   // Drawn at random by the agent, to tell the gateways of a cluster apart.
   string instance_id = 4;
+  // JSON list of the active settings of the gateway, written by internal/settings. The
+  // secrets are not there, only whether they are set. Empty from an older agent.
+  bytes settings = 5;
 }
 
 // A complete configuration.

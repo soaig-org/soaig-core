@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/settings"
 )
 
 // Config is read from the environment.
@@ -20,6 +21,8 @@ type Config struct {
 	MarketplaceKeys marketplace.Keys
 	Snapshot        string
 	ControlSocket   string
+	// Settings are the active ones of the whole gateway, which shares its environment.
+	Settings []settings.Setting
 
 	// Set by tests; they have sensible defaults.
 	ReportPeriod time.Duration
@@ -48,6 +51,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Cluster:       getenv("SOAIG_CLUSTER"),
 		Snapshot:      or("SOAIG_SNAPSHOT", "/var/lib/soaig/snapshot.json"),
 		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),
+		Settings:      settings.Read(settings.Gateway, getenv),
 		ReportPeriod:  10 * time.Second,
 		RetryPeriod:   10 * time.Second,
 		RenewPeriod:   time.Hour,

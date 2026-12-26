@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/settings"
 	"github.com/soaig-org/soaig-core/internal/testdb"
 	"github.com/soaig-org/soaig-core/plugins"
 )
@@ -338,6 +340,22 @@ func TestDataPlanes(t *testing.T) {
 	}
 }
 
+func TestGatewaySettings(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	list := []settings.Setting{{Name: "SOAIG_WORKERS", Value: "4", Default: "auto", Changed: true}}
+	for _, node := range []store.DataPlane{{Name: "b", Cluster: "shop", Settings: list}, {Name: "a", Settings: list}, {Name: "a"}} {
+		if err := s.SaveDataPlane(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.GatewaySettings(ctx)
+	// "a" came back with an older version, which does not tell them.
+	want := []store.GatewaySettings{{Name: "a"}, {Name: "b", Cluster: "shop", Settings: list}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 func TestReports(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
@@ -417,6 +435,7 @@ func TestLostDatabase(t *testing.T) {
 		"LatestSnapshot":   func() error { _, err := s.LatestSnapshot(ctx); return err },
 		"Listen":           func() error { return s.Listen(ctx, func() {}) },
 		"SaveDataPlane":    func() error { return s.SaveDataPlane(ctx, store.DataPlane{Name: "a"}) },
+		"GatewaySettings":  func() error { _, err := s.GatewaySettings(ctx); return err },
 		"Activities":       func() error { _, err := s.Activities(ctx); return err },
 		"Findings":         func() error { _, err := s.Findings(ctx); return err },
 		"Countries":        func() error { _, err := s.Countries(ctx); return err },
