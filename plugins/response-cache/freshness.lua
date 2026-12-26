@@ -30,22 +30,29 @@ local function announced(control, expires)
   end
 end
 
---- True when the service forbids to keep the answer, or when it is for one client or
+--- True when the service forbids to store the answer, or when it is for one client or
 -- one moment: a cookie, a stream of events.
 local function is_forbidden(headers, control)
-  return control["no-store"] or control["no-cache"] or control.private or headers["set-cookie"]
+  return control["no-store"] or control.private or headers["set-cookie"]
     or joined(headers["content-type"]):lower():find("^text/event%-stream")
 end
 
---- Seconds to keep an answer, 0 when it must not be kept. `default` is for the
--- services that say nothing.
-function _M.seconds(answer, default)
+--- Seconds to keep an answer, 0 when it must not be kept. `ttl` is for the services
+-- that say nothing. When it is `forced`, it replaces what they say of the duration.
+function _M.seconds(answer, ttl, forced)
   local headers = answer.headers
   local control = directives(headers["cache-control"])
   if not STATUSES[answer.status] or is_forbidden(headers, control) then
     return 0
   end
-  local seconds = announced(control, headers.expires) or default
+  if forced then
+    return ttl
+  end
+  -- It asks to check the answer again each time, which this cache cannot do.
+  if control["no-cache"] then
+    return 0
+  end
+  local seconds = announced(control, headers.expires) or ttl
   -- Another cache may already have kept it for a while.
   return math.max(0, seconds - (tonumber(headers.age) or 0))
 end

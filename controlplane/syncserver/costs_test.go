@@ -20,7 +20,7 @@ func (f fixture) client(t *testing.T, node string) syncpb.ConfigSyncClient {
 	t.Helper()
 	creds := credentials.NewTLS(nil)
 	if node != "" {
-		config, err := pki.ClientTLS(filepath.Join(f.dir, node))
+		config, err := pki.Gateway{Dir: filepath.Join(f.dir, node)}.TLS()
 		if err != nil {
 			t.Fatal(err)
 		}
