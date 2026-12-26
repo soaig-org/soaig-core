@@ -299,6 +299,7 @@ services: [{name: echo, host: echo, port: 8080, path: /base}]
 routes:
   - {name: api, service: echo, hosts: [HOST], paths: [/api]}
   - {name: keep, service: echo, hosts: [HOST], paths: [/keep], strip_path: false, preserve_host: true}
+  - {name: exact, service: echo, hosts: [HOST], paths: [/keep, /only], path_type: exact}
   - {name: post, service: echo, hosts: [HOST], paths: [/api], methods: [POST], headers: {X-Version: ["2"]}}
 `)
 	for path, want := range map[string]string{
@@ -306,6 +307,7 @@ routes:
 		"/api/a?b=c&d=%2F":     "/base/a?b=c&d=%2F",
 		"/api/a%2Fb/%C3%A9":    "/base/a%2Fb/%C3%A9",
 		"/keep/a":              "/base/keep/a",
+		"/keep":                "/base",
 		"//api///a":            "/base/a",
 		"/nope/../api/./x":     "/base/x",
 		"/nope/%2e%2e/api/%41": "/base/A",
@@ -315,7 +317,7 @@ routes:
 			t.Errorf("%s: got %d, %s", path, response.StatusCode, body)
 		}
 	}
-	for _, path := range []string{"/", "/apis", "/api/../other"} {
+	for _, path := range []string{"/", "/apis", "/only/a", "/api/../other"} {
 		if response, body := send(t, host, "GET", path, "", nil); response.StatusCode != 404 || !strings.Contains(body, "route_not_found") {
 			t.Errorf("%s: got %d, %s", path, response.StatusCode, body)
 		}
@@ -329,7 +331,7 @@ routes:
 	if got := decode(t, body); got.Headers["x-forwarded-for"] != "203.0.113.9, "+got.Headers["x-real-ip"] {
 		t.Errorf("%v", got.Headers)
 	}
-	if _, body := send(t, host, "GET", "/keep", "", nil); decode(t, body).Host != host {
+	if _, body := send(t, host, "GET", "/keep/a", "", nil); decode(t, body).Host != host {
 		t.Errorf("%s", body)
 	}
 	if response, body := send(t, host, "POST", "/api", strings.Repeat("x", 11<<20), nil); response.StatusCode != 413 || !strings.Contains(body, "request_too_large") {

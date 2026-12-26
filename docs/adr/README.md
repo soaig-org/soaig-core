@@ -64,3 +64,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |
 | [0064](0064-prices-of-tokens.md) | Price the tokens of the models in the plugin pricing, and give each consumer a budget |
 | [0066](0066-forced-cache-duration.md) | Let the administrator force the duration of a cached answer |
+| [0068](0068-kubernetes-ingress.md) | Serve the Ingress objects of Kubernetes with a controller apart |

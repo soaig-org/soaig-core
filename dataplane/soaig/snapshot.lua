@@ -134,6 +134,7 @@ local function compile_route(route, services, prepared)
     disabled = disabled_part(route, service),
     hosts = route.hosts,
     paths = route.paths,
+    path_type = route.path_type,
     methods = route.methods,
     headers = route.headers,
     priority = route.priority,

@@ -1,11 +1,14 @@
 package app_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -15,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/soaig-org/soaig-core/cli/app"
 	"github.com/soaig-org/soaig-core/internal/testkube"
 )
 
@@ -177,5 +181,34 @@ func TestKubernetesCertsFailures(t *testing.T) {
 	certsInCluster(t, api).want(t, 1, "loading the authority")
 	if got := api.Data("secrets/x-authority"); len(got) != 1 || got["ca.crt"] != damaged {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestIngress(t *testing.T) {
+	api := testkube.New(t)
+	host, port, err := net.SplitHostPort(api.Server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment := map[string]string{"KUBERNETES_SERVICE_HOST": host, "KUBERNETES_SERVICE_PORT": port}
+	account := []string{"ingress", "--account-dir", api.AccountDir}
+	authority := filepath.Join(api.AccountDir, "ca.crt")
+	token := filepath.Join(api.AccountDir, "token")
+
+	run(t, environment, "", "ingress", "--unknown").want(t, 2, "")
+	run(t, environment, "", "ingress", "--account-dir", t.TempDir()).want(t, 1, "")
+	run(t, environment, "", account...).want(t, 1, "")
+	run(t, environment, "", append(account, "--token-file", token, "--ca-file", "none")...).want(t, 1, "")
+	run(t, environment, "", append(account, "--token-file", token, "--ca-file", token)...).want(t, 1, "")
+
+	// It runs until it is stopped.
+	var output bytes.Buffer
+	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	getenv := func(name string) string { return environment[name] }
+	env := app.Env{Stdin: strings.NewReader(""), Stdout: &output, Stderr: io.Discard, Getenv: getenv}
+	status := app.Run(ctx, append(account, "--token-file", token, "--ca-file", authority), env)
+	if status != 0 || !strings.Contains(output.String(), "ingress controller started") {
+		t.Errorf("got %d, %s", status, &output)
 	}
 }

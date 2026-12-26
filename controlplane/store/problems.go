@@ -50,6 +50,8 @@ type Problem struct {
 	FirstSeenAt time.Time  `json:"first_seen_at"`
 	LastSeenAt  time.Time  `json:"last_seen_at"`
 	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+	// OfEarlierWorkspace is true when it ended before the workspace that has this name now.
+	OfEarlierWorkspace bool `json:"-"`
 }
 
 // ProblemEvent is the opening or the end of a problem.
@@ -89,7 +91,10 @@ func (s *Store) SaveProblems(ctx context.Context, found []FoundProblem) error {
 	})
 }
 
-const problemColumns = "id, kind, workspace, cluster, object, severity, message, first_seen_at, last_seen_at, closed_at"
+const (
+	ofEarlierWorkspace = "EXISTS (SELECT FROM workspaces w WHERE w.name = problems.workspace AND w.created_at > problems.last_seen_at)"
+	problemColumns     = "id, kind, workspace, cluster, object, severity, message, first_seen_at, last_seen_at, closed_at, " + ofEarlierWorkspace
+)
 
 // Problems lists the confirmed problems, the latest first. Those that ended are left out
 // unless closed is true.
