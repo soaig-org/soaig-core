@@ -1,5 +1,5 @@
 name: response-cache
-version: 0.1.2
+version: 0.2.0
 author: Soaig
 summary: Keeps the answers of a service in memory and gives them again, without mixing the clients.
 category: traffic

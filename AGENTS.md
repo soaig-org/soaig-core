@@ -14,6 +14,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
 | `waf/` | `soaig-waf`, engine of the plugin `waf`, in Rust: zentinel-modsec and the OWASP rules. `reference/` compares it with Coraza |
 | `mapper/` | `soaig-mapper`, engine of the plugin `data-mapper`, in Rust: filters of jq, on jaq |
+| `ingress/` | Controller of the Ingress objects of Kubernetes, `soaigctl ingress` |
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |

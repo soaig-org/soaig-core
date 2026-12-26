@@ -4,18 +4,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"os"
 	"path/filepath"
 )
 
-func loadPool(dir string) (*x509.CertPool, error) {
-	content, err := os.ReadFile(filepath.Join(dir, CAFile))
-	if err != nil {
-		return nil, err
-	}
+func newPool(authorities []byte) (*x509.CertPool, error) {
 	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(content) {
-		return nil, errors.New("no certificate in " + filepath.Join(dir, CAFile))
+	if !pool.AppendCertsFromPEM(authorities) {
+		return nil, errors.New("no certificate in " + CAFile)
 	}
 	return pool, nil
 }
@@ -25,49 +20,4 @@ func loadPool(dir string) (*x509.CertPool, error) {
 func reload(dir string) (*tls.Certificate, error) {
 	cert, err := tls.LoadX509KeyPair(filepath.Join(dir, CertFile), filepath.Join(dir, KeyFile))
 	return &cert, err
-}
-
-// Certificate reads the one of dir, as the next handshake will show it.
-func Certificate(dir string) (*x509.Certificate, error) {
-	cert, err := reload(dir)
-	return cert.Leaf, err
-}
-
-// ServerTLS requires a client certificate signed by the authority of dir.
-func ServerTLS(dir string) (*tls.Config, error) {
-	pool, err := loadPool(dir)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := reload(dir); err != nil {
-		return nil, err
-	}
-	return &tls.Config{
-		MinVersion:     tls.VersionTLS13,
-		ClientAuth:     tls.RequireAndVerifyClientCert,
-		ClientCAs:      pool,
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return reload(dir) },
-	}, nil
-}
-
-// AnonymousTLS only trusts the authority of dir, and presents no certificate.
-func AnonymousTLS(dir string) (*tls.Config, error) {
-	pool, err := loadPool(dir)
-	if err != nil {
-		return nil, err
-	}
-	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}, nil
-}
-
-// ClientTLS presents the certificate of dir, and only trusts its authority.
-func ClientTLS(dir string) (*tls.Config, error) {
-	config, err := AnonymousTLS(dir)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := reload(dir); err != nil {
-		return nil, err
-	}
-	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return reload(dir) }
-	return config, nil
 }

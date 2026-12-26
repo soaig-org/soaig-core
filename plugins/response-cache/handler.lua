@@ -5,7 +5,7 @@ local store = require "plugins.response-cache.store"
 
 -- After everything that may refuse, count or change the request. Before upstream-auth,
 -- which replaces the credentials that tell the clients apart.
-local _M = { name = "response-cache", version = "0.1.2", priority = 745 }
+local _M = { name = "response-cache", version = "0.2.0", priority = 745 }
 
 local REQUESTS = "soaig_cache_requests_total"
 soaig.metrics.define(REQUESTS, "counter", "Requests that the cache could answer, by result.")
@@ -80,7 +80,7 @@ function _M.header_filter(conf)
     end
     return
   end
-  local seconds = freshness.seconds(answer, conf.ttl)
+  local seconds = freshness.seconds(answer, conf.ttl, conf.force_ttl)
   local kept = seconds > 0 and store.keep(state.entry, seconds, conf.max_bytes)
   describe(kept and "fwd=miss; stored" or "fwd=miss")
 end

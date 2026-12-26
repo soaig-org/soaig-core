@@ -26,6 +26,15 @@ func collection(r *http.Request) (config.Kind, error) {
 	return kind, nil
 }
 
+// writable returns the kind of entity named by the URL, when the caller may change it.
+func (s *server) writable(r *http.Request) (config.Kind, error) {
+	kind, err := collection(r)
+	if err != nil {
+		return "", err
+	}
+	return kind, s.refuseManaged(r, kind)
+}
+
 // render merges the metadata of an entity into its document.
 func render(e config.Entity) map[string]any {
 	document := map[string]any{}
@@ -128,7 +137,7 @@ func (s *server) normalize(ctx context.Context, kind config.Kind, content []byte
 }
 
 func (s *server) createEntity(w http.ResponseWriter, r *http.Request) error {
-	kind, err := collection(r)
+	kind, err := s.writable(r)
 	if err != nil {
 		return err
 	}
@@ -158,7 +167,7 @@ func (s *server) createEntity(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) putEntity(w http.ResponseWriter, r *http.Request) error {
-	kind, err := collection(r)
+	kind, err := s.writable(r)
 	if err != nil {
 		return err
 	}
@@ -182,7 +191,7 @@ func (s *server) putEntity(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) deleteEntity(w http.ResponseWriter, r *http.Request) error {
-	kind, err := collection(r)
+	kind, err := s.writable(r)
 	if err != nil {
 		return err
 	}
