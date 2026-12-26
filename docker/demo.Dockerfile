@@ -7,7 +7,7 @@ FROM ${GATEWAY_IMAGE} AS gateway
 FROM ${CONTROL_PLANE_IMAGE} AS control-plane
 
 # The same Alpine as the gateway, whose programs run here as they are.
-FROM postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
 COPY --from=gateway /usr/local/openresty /usr/local/openresty
 COPY --from=gateway /usr/local/bin/soaig* /usr/local/bin/
 COPY --from=gateway /opt/soaig /opt/soaig
