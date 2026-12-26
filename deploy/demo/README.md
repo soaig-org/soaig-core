@@ -1,6 +1,6 @@
 # Public demonstration
 
-One image that holds a gateway, its control plane, their database and a sample API, for people who want to see Soaig before they install it. They can read everything and change nothing.
+One image that holds a gateway, its control plane, their database and a sample API, for people who want to see Soaig before they install it. They can read everything and change nothing. It is online on [demo.soaig.org](https://demo.soaig.org/).
 
 ```bash
 ./start.sh --demo      # builds the images from the sources, then http://localhost:8080
