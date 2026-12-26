@@ -3,6 +3,7 @@ package ingress
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,8 +32,10 @@ import (
 
 const (
 	adminToken = "test-token-test-token-test-token"
-	podToken   = "a.pod.token"
 )
+
+// podToken names its account, as the tokens of Kubernetes do.
+var podToken = "a." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"system:serviceaccount:soaig:ingress"}`)) + ".token"
 
 // fixture is a controller between a cluster that is not a real one, and the real Admin API
 // in HTTPS, which knows the controller by its account.

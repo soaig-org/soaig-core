@@ -1,6 +1,7 @@
 package kubernetes_test
 
 import (
+	"encoding/base64"
 	"errors"
 	"io"
 	"maps"
@@ -134,5 +135,22 @@ func TestInCluster(t *testing.T) {
 	}
 	if _, err := kubernetes.InCluster(api.Server, t.TempDir()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestClaimedAccount(t *testing.T) {
+	token := func(claims string) string {
+		return "x." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".x"
+	}
+	for given, want := range map[string]string{
+		token(`{"sub":"system:serviceaccount:soaig:ingress"}`): "soaig:ingress",
+		token(`{"sub":"system:admin"}`):                        "",
+		token(`{`):                                             "",
+		"x.é.x":                                                "",
+		"soaig_secret":                                         "",
+	} {
+		if got := kubernetes.ClaimedAccount(given); got != want {
+			t.Errorf("%s: got %q", given, got)
+		}
 	}
 }

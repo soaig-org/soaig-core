@@ -187,6 +187,8 @@ type server struct {
 	Options
 	tokenHash [32]byte
 	attempts  *attempts
+	// reviews counts, by address, the tokens that Kubernetes refused.
+	reviews *attempts
 }
 
 type route struct {
@@ -298,7 +300,7 @@ func New(options Options) http.Handler {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts()}
+	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts(), reviews: newAttempts()}
 
 	api := http.NewServeMux()
 	for _, route := range s.routes() {

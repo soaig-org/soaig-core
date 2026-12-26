@@ -11,7 +11,7 @@ const (
 	failureWindow = time.Minute
 )
 
-// attempts slows down those who guess passwords. Names share a fixed number of
+// attempts slows down those who guess passwords or tokens. Names share a fixed number of
 // slots: made up names cannot fill the memory, and two names that share a slot
 // only wait for each other.
 type attempts struct {
