@@ -65,8 +65,8 @@ EOF
 }
 
 certificates() {
-  # Folders made before encryption.key existed are completed.
-  [ ! -f deploy/dev/tls/gateway-1/tls.crt ] || [ ! -f deploy/dev/tls/control-plane/encryption.key ] || return 0
+  # Folders made before encryption.key and ca.key existed are completed.
+  [ ! -f deploy/dev/tls/gateway-1/tls.crt ] || [ ! -f deploy/dev/tls/control-plane/ca.key ] || return 0
   compose run --rm --no-deps -v "$PWD/deploy/dev/tls:/out" --entrypoint soaigctl gateway \
     certs --dir /out --host control-plane --data-plane gateway-1
 }

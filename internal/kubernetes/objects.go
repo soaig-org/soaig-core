@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 )
@@ -43,13 +42,7 @@ func (c *Client) collection(kind string) string {
 
 // Secret returns the files of a secret of the namespace, nil if there is none.
 func (c *Client) Secret(ctx context.Context, name string) (map[string][]byte, error) {
-	var found secret
-	err := c.call(ctx, http.MethodGet, c.collection("secrets")+"/"+url.PathEscape(name), nil, &found)
-	var status *StatusError
-	if errors.As(err, &status) && status.Code == http.StatusNotFound {
-		return nil, nil
-	}
-	return found.Data, err
+	return c.SecretIn(ctx, c.namespace, name)
 }
 
 // CreateSecret fails when the secret exists.
