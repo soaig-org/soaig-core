@@ -370,6 +370,10 @@ func describe(node *store.DataPlane, report *syncpb.Report) {
 	if start, end := report.GetCertificateStartsAt(), report.GetCertificateExpiresAt(); start.IsValid() && end.IsValid() {
 		node.CertificateStartsAt, node.CertificateExpiresAt = new(start.AsTime()), new(end.AsTime())
 	}
+	node.ReplacedCertificateExpiresAt = nil
+	if end := report.GetReplacedCertificateExpiresAt(); end.IsValid() {
+		node.ReplacedCertificateExpiresAt = new(end.AsTime())
+	}
 }
 
 func acknowledge(node *store.DataPlane, ack *syncpb.Ack, logger *slog.Logger) {

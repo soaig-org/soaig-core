@@ -48,7 +48,7 @@ func (s *server) observeGateways(ctx context.Context, o *monitoring.Observation)
 			Name: node.Name, Cluster: node.Cluster, Ephemeral: node.Ephemeral, Silence: o.Now.Sub(node.LastSeenAt),
 			Online: !s.silent(node.LastSeenAt), Saturated: loadOf(node).Saturated,
 			ConfigurationRefused: node.LastError != "", UpgradeNeeded: node.UpgradeNeeded,
-			Certificate: lifetimeOf(node.DataPlane),
+			Certificate: lifetimeOf(node.DataPlane), ReplacedCertificateEnd: node.ReplacedCertificateExpiresAt,
 		})
 	}
 	return err
