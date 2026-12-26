@@ -16,6 +16,8 @@ COPY --from=control-plane /usr/share/soaig /usr/share/soaig
 COPY --from=gateway /usr/share/licenses/soaig /usr/share/licenses/soaig-gateway
 COPY --from=control-plane /usr/share/licenses/soaig /usr/share/licenses/soaig-control-plane
 COPY deploy/demo /opt/demo
+# The corrections of Alpine since this version of PostgreSQL. Nothing uses gosu here.
+RUN apk upgrade --no-cache && rm /usr/local/bin/gosu
 # initdb refuses a user without a name.
 RUN adduser -D -H -u 65532 -s /sbin/nologin soaig
 ENV PATH=/usr/local/openresty/bin:$PATH

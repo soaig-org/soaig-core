@@ -26,25 +26,25 @@ The home page gives visitors a button that opens the portal, and three things to
 
 ## Put it online
 
-The demonstration needs Docker 28 and the version 0.6.0 of Soaig, or later ones. The image is assembled on your server from the published ones, nothing is compiled. [Caddy](https://caddyserver.com) stands in front of it.
+The demonstration needs Docker 28 or a later version. Its image, `ltoinel/soaig-demo`, is on Docker Hub from the version 0.9.0, for amd64 and arm64. [Caddy](https://caddyserver.com) stands in front of it.
 
-Send the name to your server in the DNS, and keep the demonstration away from the rest of your network: only the ports below lead to it.
+Send the name to your server in the DNS, and keep the demonstration away from the rest of your network: only the ports below lead to it. Copy [`compose.yaml`](compose.yaml) on it, and nothing else of this repository.
 
 When the ports 80 and 443 of the server are free and open to the internet, Caddy gets the certificate by itself:
 
 ```bash
-DEMO_DOMAIN=demo.example.com docker compose -f deploy/demo/compose.yaml up --build --detach
+DEMO_DOMAIN=demo.example.com docker compose up --detach
 ```
 
-When another proxy already holds them, it keeps the certificate and sends the name to `http://127.0.0.1:8080`, with the address of the visitor in `X-Forwarded-For`:
+When another proxy already holds them, copy [`compose.behind-proxy.yaml`](compose.behind-proxy.yaml) too. Your proxy keeps the certificate and sends the name to `http://127.0.0.1:8080`, with the address of the visitor in `X-Forwarded-For`:
 
 ```bash
-DEMO_DOMAIN=:80 docker compose -f deploy/demo/compose.yaml -f deploy/demo/compose.behind-proxy.yaml up --build --detach
+DEMO_DOMAIN=:80 docker compose -f compose.yaml -f compose.behind-proxy.yaml up --detach
 ```
 
 `DEMO_LISTEN` changes this address. If the proxy runs on another machine, give the private address of the server, such as `DEMO_LISTEN=192.168.1.20:8080`.
 
-To update, run `docker compose` again with `--pull always` after `--build`, on the sources of the new version.
+To update, run the same command with `--pull always`.
 
 Elsewhere, any host that runs one container works: the image listens on port 8080 and stores nothing.
 
