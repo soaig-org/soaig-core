@@ -19,7 +19,7 @@ describe("response-cache.store", function()
 
   --- Lets the service answer, in these chunks. Returns whether the answer can be kept.
   local function answer(entry, request, headers, chunks, max_bytes)
-    local observer = request.ctx.soaig.observer
+    local observer = (request.ctx.soaig.observers or {})[1]
     observer.head(request.status, headers)
     local kept = store.keep(entry, 60, max_bytes or 100)
     for i, chunk in ipairs(chunks) do
@@ -119,7 +119,7 @@ describe("response-cache.store", function()
     assert.is_nil(kept())
     local entry, request = open()
     answer(entry, request, {}, {})
-    request.ctx.soaig.observer.chunk("a", false)
+    request.ctx.soaig.observers[1].chunk("a", false)
     assert.is_nil(kept())
   end)
 

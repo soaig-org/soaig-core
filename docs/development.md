@@ -15,6 +15,8 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
+The plugins `jwt` and `oidc` check tokens with [`tokens.lua`](../dataplane/soaig/tokens.lua). [`documents.lua`](../dataplane/soaig/documents.lua) reads the keys of their provider, and keeps them. To sign people in, [`sessions.lua`](../plugins/oidc/sessions.lua) puts everything in cookies that only the gateways can read.
+
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
 The plugin `pricing` counts the calls that have a price in [`costs.lua`](../dataplane/soaig/costs.lua). Their history is kept: the agent sends the counts with [`costs.go`](../agent/app/costs.go), and [`store/costs.go`](../controlplane/store/costs.go) adds what is new to the month. The answer tells the gateway what is spent of the budgets, and [`cost_budgets.lua`](../dataplane/soaig/cost_budgets.lua) refuses the calls over them.
@@ -32,6 +34,8 @@ The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process besi
 The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the same program, through [`internal/jq`](../internal/jq).
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
+
+The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](../plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](../plugins/semantic-cache/questions.lua) the ones that are close.
 
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
