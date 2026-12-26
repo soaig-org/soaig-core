@@ -439,7 +439,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Under attack | [`under-attack`](plugins/under-attack): for the time of an attack, the clients with a key pass as usual, and the others are slowed down or refused. It stops by itself, even without the control plane | |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
-| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
+| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, [`semantic-cache`](plugins/semantic-cache) for the questions that come back in other words, another provider when one fails | Masking of secrets |
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month that warns or refuses the calls | Price of the tokens of a model |
 | Kubernetes | Helm chart, gateways identified by their pod, `Ingress` objects with their certificates, from the workspace that they fill | Gateway API |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
@@ -473,7 +473,7 @@ Gateway:
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
 | `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused. A gRPC call only meets it when it announces its length |
-| `SOAIG_CACHE_SIZE` | `64m` | Memory for the answers that the plugins `response-cache` and `llm-cache` keep |
+| `SOAIG_CACHE_SIZE` | `64m` | Memory for the answers that the plugins `response-cache`, `llm-cache` and `semantic-cache` keep |
 | `SOAIG_COUNTERS_SIZE` | `64m` | Memory for the counters, such as those of the quotas |
 | `SOAIG_METRICS_SIZE` | `16m` | Memory for the metrics |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output. A line can come up to a second after its request |

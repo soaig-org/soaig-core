@@ -33,6 +33,8 @@ The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
+The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](../plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](../plugins/semantic-cache/questions.lua) the ones that are close.
+
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 An administrator installs a plugin of the [marketplace](https://github.com/soaig-org/soaig-marketplace) with [`adminapi/marketplace.go`](../controlplane/adminapi/marketplace.go). [`store/plugins.go`](../controlplane/store/plugins.go) keeps its package, [`agent/app/plugins.go`](../agent/app/plugins.go) puts it on the disk of each gateway, and [`plugins.lua`](../dataplane/soaig/plugins.lua) loads it. [`internal/marketplace`](../internal/marketplace) checks the signature on both sides.
