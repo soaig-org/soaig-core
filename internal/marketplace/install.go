@@ -36,6 +36,19 @@ func (r *Release) Install(content []byte, keys Keys, soaig, dir string) error {
 	if err := r.Verify(content, keys); err != nil {
 		return err
 	}
+	return r.install(content, soaig, dir)
+}
+
+// InstallUpload does the same for a plugin that nobody signed. Only its hash is checked:
+// the caller must know where it comes from, and that the operator accepts it.
+func (r *Release) InstallUpload(content []byte, soaig, dir string) error {
+	if err := r.verifyHash(content); err != nil {
+		return err
+	}
+	return r.install(content, soaig, dir)
+}
+
+func (r *Release) install(content []byte, soaig, dir string) error {
 	if !config.ValidName(r.Name) {
 		return fmt.Errorf("%q is not a valid name", r.Name)
 	}
@@ -70,10 +83,18 @@ func (r *Release) check(dir, soaig string) error {
 
 // Files checks an archive, and returns what the control plane needs of it.
 func (r *Release) Files(content []byte, keys Keys, soaig string) (config.PluginFiles, error) {
-	var files config.PluginFiles
 	if err := r.Verify(content, keys); err != nil {
+		return config.PluginFiles{}, err
+	}
+	files, manifest, err := r.read(content)
+	if err != nil {
 		return files, err
 	}
+	return files, r.matches(manifest, soaig)
+}
+
+func (r *Release) read(content []byte) (config.PluginFiles, *config.Manifest, error) {
+	var files config.PluginFiles
 	err := walkPlugin(content, r.Name, func(file string, _ *tar.Header, archive io.Reader) (err error) {
 		switch file {
 		case r.Name + "/plugin.yaml":
@@ -84,13 +105,10 @@ func (r *Release) Files(content []byte, keys Keys, soaig string) (config.PluginF
 		return err
 	})
 	if err != nil {
-		return files, err
+		return files, nil, err
 	}
 	manifest, err := parseManifest(files.Manifest)
-	if err != nil {
-		return files, err
-	}
-	return files, r.matches(manifest, soaig)
+	return files, manifest, err
 }
 
 func (r *Release) matches(manifest *config.Manifest, soaig string) error {

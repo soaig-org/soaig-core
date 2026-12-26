@@ -62,3 +62,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0057](0057-active-settings.md) | Show the active settings to the administrators, never the secrets |
 | [0058](0058-self-service-sign-up.md) | Let people create their own account and workspace |
 | [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |
+| [0066](0066-uploaded-plugins.md) | Accept unsigned plugins only where the operator of the gateway agrees |

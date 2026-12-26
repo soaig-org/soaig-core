@@ -54,6 +54,8 @@ describe("runtime", function()
       assert.equal(expected, select(2, runtime.allowed_plugins(value)))
     end
     assert.is_true(select(2, runtime.allowed_plugins(nil)))
+    assert.is_false(select(3, runtime.allowed_plugins(nil)))
+    assert.is_true(select(3, runtime.allowed_plugins("bundled, uploaded")))
   end)
 
   it("starts", function()

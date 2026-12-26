@@ -18,7 +18,7 @@ local folders = setmetatable({}, { __mode = "k" })
 
 -- The ones that nginx loaded when it started, and what the control plane may add.
 local own = {}
-local accepts_installed = false
+local accepts_installed, accepts_uploaded = false, false
 local installed = {}
 
 -- Versions before these call functions that left the SDK.
@@ -103,8 +103,8 @@ end
 
 --- Loads the allowed plugins. Raises an error when one cannot be loaded: a
 -- gateway must not start with a missing security plugin. `with_installed` also allows the
--- ones that come with the configuration.
-function _M.load(names, with_installed)
+-- ones that come with the configuration, and `with_uploaded` those that nobody signed.
+function _M.load(names, with_installed, with_uploaded)
   local loaded = {}
   for _, name in ipairs(names) do
     local handler, err = load_handler(name)
@@ -113,7 +113,8 @@ function _M.load(names, with_installed)
     end
     loaded[name] = handler
   end
-  registry, own, installed, accepts_installed = loaded, loaded, {}, with_installed
+  registry, own, installed = loaded, loaded, {}
+  accepts_installed, accepts_uploaded = with_installed, with_uploaded
 end
 
 --- Modules of a plugin that are already loaded.
@@ -137,13 +138,19 @@ local function replace_modules(name, modules)
   end
 end
 
+--- Where the agent puts a version of a plugin. An uploaded one may change without a new
+-- version: the hash of its package is in the name.
+local function home_of(name, wanted, folder)
+  return folder .. "/plugins/" .. name .. "-" .. wanted.version .. (wanted.uploaded and "@" .. wanted.uploaded or "")
+end
+
 --- Loads a version from the folder where the agent put it. The requests in progress keep
 -- the functions of the version that they started with. Returns the handler and the modules
 -- that it replaced, or nil and a message.
-local function load_version(name, version, folder)
+local function load_version(name, version, home)
   local previous, search = modules_of(name), package.path
   replace_modules(name, {})
-  package.path = folder .. "/plugins/" .. name .. "-" .. version .. "/?.lua;" .. search
+  package.path = home .. "/?.lua;" .. search
   local handler, err = load_handler(name)
   package.path = search
   if handler and handler.version ~= version then
@@ -163,10 +170,30 @@ local function is_left_behind(name, version)
   return OLDEST[name] ~= nil and own[name] ~= nil and is_older(version, OLDEST[name])
 end
 
+--- Returns the packages that the operator accepts, or nil and a message. A configuration
+-- only lists an uploaded plugin when a route needs it.
+local function accepted(packages)
+  local kept = {}
+  for name, wanted in pairs(packages or {}) do
+    if wanted.uploaded and not accepts_uploaded then
+      return nil, "plugin '" .. name .. "' was sent as a file and nobody signed it: this gateway only runs it with "
+        .. "\"uploaded\" in SOAIG_PLUGINS"
+    end
+    if wanted.uploaded or accepts_installed then
+      kept[name] = wanted
+    end
+  end
+  return kept
+end
+
 --- Makes the plugins that come with a configuration available, before it is compiled.
 -- `packages` holds their versions by name. Returns a function that undoes it, or nil and a
 -- message.
 function _M.install(packages, folder)
+  local kept, refusal = accepted(packages)
+  if not kept then
+    return nil, refusal
+  end
   engines.reset()
   local wanted, handlers, replaced = {}, {}, {}
   -- A plugin may call require later: it must find the modules of its own version.
@@ -178,15 +205,16 @@ function _M.install(packages, folder)
   for name, handler in pairs(own) do
     wanted[name] = handler
   end
-  for name, wanted_package in pairs(accepts_installed and packages or {}) do
+  for name, wanted_package in pairs(kept) do
     local handler = installed[name]
+    local home = home_of(name, wanted_package, folder)
     if is_left_behind(name, wanted_package.version) then
       ngx.log(ngx.WARN, "the installed plugin ", name, " ", wanted_package.version,
         " is too old for this gateway, which uses its own: install ", OLDEST[name], " or later")
       handler = own[name]
-    elseif not handler or handler.version ~= wanted_package.version then
+    elseif not handler or folders[handler] ~= home .. "/plugins/" .. name then
       local previous
-      handler, previous = load_version(name, wanted_package.version, folder)
+      handler, previous = load_version(name, wanted_package.version, home)
       if not handler then
         restore_modules()
         return nil, previous

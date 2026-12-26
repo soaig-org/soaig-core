@@ -63,12 +63,19 @@ func KeysFromEnv(getenv func(string) string) (Keys, error) {
 
 // Verify returns an error unless the archive is one that the owner of a key signed.
 func (r *Release) Verify(content []byte, keys Keys) error {
-	if got := digest(content); got != r.Package.SHA256 {
-		return fmt.Errorf("the package has the SHA-256 %s instead of %s", got, r.Package.SHA256)
+	if err := r.verifyHash(content); err != nil {
+		return err
 	}
 	signed := func(key ed25519.PublicKey) bool { return ed25519.Verify(key, r.statement(), r.Package.Signature) }
 	if !slices.ContainsFunc(keys, signed) {
 		return errors.New("the signature of the package is not valid")
+	}
+	return nil
+}
+
+func (r *Release) verifyHash(content []byte) error {
+	if got := digest(content); got != r.Package.SHA256 {
+		return fmt.Errorf("the package has the SHA-256 %s instead of %s", got, r.Package.SHA256)
 	}
 	return nil
 }

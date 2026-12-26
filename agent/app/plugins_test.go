@@ -125,3 +125,58 @@ func TestPluginsThatCannotBeInstalled(t *testing.T) {
 		}
 	}
 }
+
+// upload returns a snapshot that needs the plugin hello as someone sent it.
+func (f fixture) upload(t *testing.T, version string) string {
+	t.Helper()
+	_, unknown, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := f.offer(t, version, unknown)
+	return strings.NewReplacer(`"sha256":{"any":`, `"uploaded":`, `"}}}}`, `"}}}`).Replace(signed)
+}
+
+func TestUploadedPlugins(t *testing.T) {
+	f := setup(t)
+	f.config.AcceptsUploads = true
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+
+	first := f.upload(t, "1.0.0")
+	if ack := c.push(t, first, f.key); ack.GetError() != "" {
+		t.Fatal(ack)
+	}
+	if got := f.installed(t); !strings.HasPrefix(got, "hello-1.0.0@") {
+		t.Errorf("installed %q", got)
+	}
+	// A package that claims to come from a marketplace still needs its signature.
+	_, unknown, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, body := range map[string]string{
+		"signature of the package": f.offer(t, "1.0.0", unknown),
+		"is not valid":             `{"installed_plugins":{"hello":{"version":"1.0.0","uploaded":"../x"}}}`,
+	} {
+		for ack := c.push(t, body, f.key); !strings.Contains(ack.GetError(), want); ack = c.ack(t) {
+			if ack.GetError() == "" {
+				t.Fatalf("%s: accepted", want)
+			}
+		}
+	}
+}
+
+func TestUploadedPluginThatTheOperatorDoesNotAccept(t *testing.T) {
+	f := setup(t)
+	f.startGateway(t)
+	f.startAgent(t)
+	c := f.accept(t)
+	c.hello(t)
+	c.push(t, f.upload(t, "1.0.0"), f.key) // the real gateway refuses it, see plugins_spec.lua
+	if got := f.installed(t); got != "" || f.plane.downloads.Load() != 0 {
+		t.Errorf("installed %q", got)
+	}
+}

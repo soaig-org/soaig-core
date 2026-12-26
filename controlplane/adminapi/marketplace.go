@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -55,7 +56,12 @@ func (s *server) listInstalledPlugins(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	items := make([]installedPlugin, 0, len(installed))
+	c := callerOf(r)
 	for _, p := range installed {
+		// The caller only learns the names of the workspaces that they read.
+		if p.Workspaces != nil {
+			p.Workspaces = slices.DeleteFunc(p.Workspaces, func(name string) bool { return c.In(name) == "" })
+		}
 		items = append(items, describeInstalled(p))
 	}
 	reply(w, http.StatusOK, map[string]any{"items": items})

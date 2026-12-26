@@ -53,10 +53,12 @@ local ERRORS = {
   [504] = { "upstream_timeout", "The upstream service did not answer in time." },
 }
 
---- Names in SOAIG_PLUGINS, where "bundled" stands for the plugins of the image. The second
--- result tells whether "installed" is there, for the ones that the control plane installs.
+--- Names in SOAIG_PLUGINS, where "bundled" stands for the plugins of the image. The
+-- other results tell whether "installed" is there, for the ones that the control plane
+-- installs, and "uploaded", for those that an administrator sent and nobody signed.
+-- agent/app/config.go reads this list too.
 function _M.allowed_plugins(value)
-  local names, seen, with_installed = {}, {}, false
+  local names, seen, with_installed, with_uploaded = {}, {}, false, false
   local function add(name)
     if not seen[name] then
       seen[name] = true
@@ -70,11 +72,13 @@ function _M.allowed_plugins(value)
       end
     elseif name == "installed" then
       with_installed = true
+    elseif name == "uploaded" then
+      with_uploaded = true
     else
       add(name)
     end
   end
-  return names, with_installed
+  return names, with_installed, with_uploaded
 end
 
 --- File where the agent puts the certificates of the control plane, for a gateway that
