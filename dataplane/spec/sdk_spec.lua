@@ -19,6 +19,40 @@ describe("soaig SDK", function()
     assert.equal("second", ctx.service.name)
   end)
 
+  it("calls another service", function()
+    local http = require "resty.http"
+    local new = http.new
+    local connected, sent
+    http.new = function()
+      return {
+        parse_uri = new().parse_uri, set_timeout = function() end, set_keepalive = function() end,
+        connect = function(_, options) connected = options return true end,
+        request = function(_, request)
+          sent = request
+          return { status = 200, headers = {}, read_body = function() return "hello" end }
+        end,
+      }
+    end
+    helpers.context({ services = {
+      off = { name = "off", disabled = true }, empty = { name = "empty", targets = {} },
+      second = {
+        name = "second", scheme = "https", host = "api.example.com", host_header = "api.example.com:8443", path = "/v1",
+        targets = { { host = "127.0.0.1", port = 8443 } },
+      },
+    } })
+    local response = soaig.service.call("second", "/chat?a=1", { method = "POST", headers = { ["X-A"] = "1" }, body = "hi" })
+    local _, off = soaig.service.call("off", "/", {})
+    local _, empty = soaig.service.call("empty", "/", {})
+    http.new = new
+    assert.equal("hello", response.body)
+    assert.same({ "https", "127.0.0.1", 8443, "api.example.com" },
+      { connected.scheme, connected.host, connected.port, connected.ssl_server_name })
+    assert.same({ "POST", "/v1/chat?a=1", "hi" }, { sent.method, sent.path, sent.body })
+    assert.same({ Host = "api.example.com:8443", ["X-A"] = "1", ["User-Agent"] = "soaig" }, sent.headers)
+    assert.matches("is turned off", off)
+    assert.matches("has no target", empty)
+  end)
+
   it("gives each plugin its own state", function()
     helpers.context()
     soaig.state("a").x = 1

@@ -37,7 +37,7 @@ local BUNDLED = {
   "acl", "agent-guard", "ban", "connection-limiting", "correlation-id", "cors", "data-mapper", "fluent-bit", "geoip",
   "http-log", "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "oidc", "opentelemetry",
   "pricing", "prometheus", "rate-limiting", "request-size-limiting", "request-transformer", "response-cache",
-  "response-transformer", "token-budget", "under-attack", "upstream-auth", "waf",
+  "response-transformer", "semantic-cache", "siem", "token-budget", "under-attack", "upstream-auth", "waf",
 }
 
 local ERRORS = {
@@ -338,17 +338,20 @@ local function plan_of(ctx)
   return ctx.route and ctx.route.plan or ctx.snapshot and ctx.snapshot.global_plan
 end
 
---- Shows the answer of the service to the plugin that asked for it, see
--- soaig.response.observe.
+--- Shows the answer of the service to the plugins that asked for it, see
+-- soaig.response.observe. One that fails sees nothing more.
 local function show(ctx, part, ...)
-  local observer = ctx.observer
-  if not observer or not ctx.accepted or ctx.failures then
+  if not ctx.accepted or ctx.failures then
     return
   end
-  local ok, err = xpcall(observer[part], traceback, ...)
-  if not ok then
-    ctx.observer = nil
-    ngx.log(ngx.ERR, "a plugin failed to observe an answer: ", err)
+  for _, observer in ipairs(ctx.observers) do
+    if not observer.failed then
+      local ok, err = xpcall(observer[part], traceback, ...)
+      if not ok then
+        observer.failed = true
+        ngx.log(ngx.ERR, "a plugin failed to observe an answer: ", err)
+      end
+    end
   end
 end
 
@@ -369,9 +372,9 @@ function _M.header_filter()
   if is_gateway_error(ctx) then
     describe_error()
     if ctx then
-      ctx.observer = nil
+      ctx.observers = nil
     end
-  elseif ctx and ctx.observer then
+  elseif ctx and ctx.observers then
     show(ctx, "head", ngx.status, ngx.resp.get_headers(0))
   end
   if ctx then
@@ -404,7 +407,7 @@ function _M.body_filter()
   end
   local ctx = request.soaig
   if ctx then
-    if ctx.observer then
+    if ctx.observers then
       show(ctx, "chunk", ngx.arg[1] or "", ngx.arg[2])
     end
     local plan = plan_of(ctx)

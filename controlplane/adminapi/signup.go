@@ -205,20 +205,15 @@ func (s *server) acceptSignUp(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.openSignUp(r.Context()); err != nil {
 		return err
 	}
-	create := s.createLocalAccount
+	method, create := methodPassword, s.createLocalAccount
 	if body.Verifier != "" {
-		create = s.createExternalAccount
+		method, create = methodOIDC, s.createExternalAccount
 	}
 	user, err := create(r.Context(), body)
 	if err != nil {
 		return signUpProblem(err)
 	}
-	token, session, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), user, session, expiresAt); err != nil {
-		return err
-	}
-	replySession(w, token, expiresAt)
-	return nil
+	return s.enter(w, r, method, user)
 }
 
 func (s *server) createExternalAccount(ctx context.Context, account newAccount) (user string, err error) {

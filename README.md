@@ -13,7 +13,9 @@
 [![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 [![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 
-The core of [Soaig](https://soaig.org), “So AI Gateway”: native, minimalist and open source. One gateway for three kinds of traffic:
+[Soaig](https://soaig.org), “So AI Gateway”, is the minimalist API Gateway + APP Gateway + AI Gateway + WAF. First an API gateway that keeps its promises, with a web application firewall inside, then the same rules for your AI agents.
+
+This repository is its core, open source like the rest. One gateway for three kinds of traffic:
 
 - **API**: authentication, quotas, metrics and a [web application firewall](#stop-the-attacks) in front of your APIs.
 - **AI**: your APIs become [tools for AI agents](#offer-an-api-to-ai-agents) over MCP, and the calls to LLM providers get a budget of tokens for each consumer.
@@ -406,10 +408,11 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`oidc`](plugins/oidc), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`connection-limiting`](plugins/connection-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`data-mapper`](plugins/data-mapper), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
 | Bans | [`ban`](plugins/ban): the addresses that attack, or pass their limits, again and again are refused for a while, on every gateway, with the opinion of AbuseIPDB if you want it. List of the bans in the portal, to lift them | |
+| Security events | [`siem`](plugins/siem): attacks and refused accesses sent to Splunk, Datadog or another SIEM, in the format OCSF. The control plane sends the sign-ins, the audit log and the problems | |
 | Under attack | [`under-attack`](plugins/under-attack): for the time of an attack, the clients with a key pass as usual, and the others are slowed down or refused. It stops by itself, even without the control plane | |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
-| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, another provider when one fails | Semantic cache, masking of secrets |
+| LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, [`semantic-cache`](plugins/semantic-cache) for the questions that come back in other words, another provider when one fails | Masking of secrets |
 | Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month that warns or refuses the calls | Price of the tokens of a model |
 | Kubernetes | Helm chart, gateways identified by their pod, `Ingress` objects with their certificates, from the workspace that they fill | Gateway API |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
@@ -441,7 +444,7 @@ Gateway:
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
 | `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused. A gRPC call only meets it when it announces its length |
-| `SOAIG_CACHE_SIZE` | `64m` | Memory for the answers that the plugins `response-cache` and `llm-cache` keep |
+| `SOAIG_CACHE_SIZE` | `64m` | Memory for the answers that the plugins `response-cache`, `llm-cache` and `semantic-cache` keep |
 | `SOAIG_COUNTERS_SIZE` | `64m` | Memory for the counters, such as those of the quotas |
 | `SOAIG_METRICS_SIZE` | `16m` | Memory for the metrics |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output. A line can come up to a second after its request |
@@ -474,6 +477,10 @@ Control plane:
 | `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
+| `SOAIG_SIEM_URL` | | Address that receives the security events: who signs in, who changes something, and the problems. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SIEM_FORMAT` | `json` | `json` for a JSON array, `splunk` or `datadog` |
+| `SOAIG_SIEM_TOKEN` | | Token of the receiver |
+| `SOAIG_SIEM_HEADER_NAME`, `SOAIG_SIEM_SCHEME` | | Header of the token and word before it, when the ones of the format do not fit. The scheme `none` is for the token alone |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 | `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
 

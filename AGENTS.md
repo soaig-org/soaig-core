@@ -1,6 +1,6 @@
 # Soaig, instructions for coding agents
 
-Soaig is a minimalist, open source gateway: an API gateway first, an AI gateway next. This repository holds the gateway (Lua on OpenResty), its control plane (Go, PostgreSQL), the agent that links them and the `soaigctl` command.
+Soaig is the minimalist, open source API Gateway + APP Gateway + AI Gateway + WAF: an API gateway first, then the same rules for AI agents. This repository holds the gateway (Lua on OpenResty), its control plane (Go, PostgreSQL), the agent that links them and the `soaigctl` command.
 
 Read [`docs/development.md`](docs/development.md) before a change: it has the tour of the code and the common changes. The decisions in [`docs/adr`](docs/adr/README.md) are binding. A change that contradicts one comes with a new record.
 
