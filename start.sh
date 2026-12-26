@@ -157,7 +157,7 @@ test_stack() {
   compose build --quiet test-go
   start gateway control-plane postgres valkey echo
   example
-  compose run --rm test-integration
+  compose run --rm --use-aliases test-integration
   # shellcheck source=tests/proxies.sh
   . tests/proxies.sh
   # shellcheck source=tests/plugins.sh
@@ -199,7 +199,7 @@ test_images() {
   certificates
   override=tests/compose.release.yml
   compose up --detach --wait gateway control-plane postgres valkey echo
-  compose run --rm test-integration
+  compose run --rm --use-aliases test-integration
 }
 
 # The demonstration of the production images: the ones of SOAIG_GATEWAY_IMAGE and
