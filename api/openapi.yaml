@@ -2363,6 +2363,52 @@ paths:
           description: Closed.
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /v1/session/admin-link:
+    post:
+      tags:
+      - Session
+      operationId: useAdminLink
+      summary: Become an administrator, with the code of the command admin-link
+      description: Creates the administrator, or gives a new password and all the rights to the user who has this name. The code
+        works once, for an hour. The command `soaig-control-plane admin-link` writes another one, and the previous one stops working.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - code
+              - name
+              - password
+              properties:
+                code:
+                  type: string
+                  description: What follows `#admin-link=` in the link.
+                name:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                  minLength: 12
+                  maxLength: 128
+      responses:
+        '201':
+          description: The session of the administrator. Its token is never shown again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/session/methods:
     get:
       tags:
@@ -2382,7 +2428,15 @@ paths:
                 - password
                 - oidc
                 - sign_up
+                - admin_token
+                - first_administrator
                 properties:
+                  admin_token:
+                    type: boolean
+                    description: With the token of the environment, `SOAIG_ADMIN_TOKEN`. False when the control plane has none.
+                  first_administrator:
+                    type: boolean
+                    description: True while nobody has an account. The command `soaig-control-plane admin-link` then gives the link that creates the first administrator.
                   password:
                     type: boolean
                     description: With a name and a password. Always possible.

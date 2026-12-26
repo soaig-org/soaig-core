@@ -87,7 +87,7 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if !config.ValidName(body.Name) || body.Name == adminTokenName {
+	if !config.ValidName(body.Name) || body.Name == adminTokenName || body.Name == adminLinkName {
 		return invalidField("name", "is not a valid name")
 	}
 	profile := store.ProfileUpdate{FirstName: &body.FirstName, LastName: &body.LastName, Email: &body.Email}

@@ -74,6 +74,18 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
+func TestEveryProblemAtOnce(t *testing.T) {
+	_, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_ADMIN_TOKEN": "short", "SOAIG_PORTAL": "yes", "SOAIG_MCP": "1"}))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	for _, name := range []string{"SOAIG_DATABASE_URL", "SOAIG_ADMIN_TOKEN", "SOAIG_PORTAL", "SOAIG_MCP"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("%s is not in %q", name, err)
+		}
+	}
+}
+
 func TestSettings(t *testing.T) {
 	required := map[string]string{"SOAIG_DATABASE_URL": "postgres://user:hush@x", "SOAIG_ADMIN_TOKEN": token}
 	c, err := app.ConfigFromEnv(environment(required))
@@ -105,6 +117,13 @@ func TestSettings(t *testing.T) {
 		if setting.Name == "SOAIG_MONITORING" && (setting.Value != "on" || !setting.Changed) {
 			t.Errorf("the agents turn the monitoring on: %+v", setting)
 		}
+	}
+}
+
+func TestTheAdministratorTokenIsOptional(t *testing.T) {
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x"}))
+	if err != nil || c.AdminToken != "" {
+		t.Errorf("%+v, %v", c, err)
 	}
 }
 
