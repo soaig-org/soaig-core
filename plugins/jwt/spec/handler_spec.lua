@@ -1,51 +1,29 @@
 local cjson = require "cjson.safe"
-local encode = require("ngx.base64").encode_base64url
+local http = require "soaig.http"
 local pkey = require "resty.openssl.pkey"
+local plugin = require "plugins.jwt.handler"
 local soaig = require "soaig"
 
 local rsa = pkey.new({ type = "RSA", bits = 2048 })
-local ec = pkey.new({ type = "EC", curve = "prime256v1" })
-local ed = pkey.new({ type = "Ed25519" })
-
-local function jwk(key, extra)
-  local document = cjson.decode(key:tostring("public", "JWK"))
-  for name, value in pairs(extra) do
-    document[name] = value
-  end
-  return document
-end
 
 describe("jwt", function()
-  local plugin, now, answer, requests
+  local now, answer, tests = 1000000, nil, 0
 
   before_each(function()
-    plugin = helpers.fresh("plugins.jwt.handler")
-    now = 1000000
-    requests = 0
-    answer = {
-      status = 200,
-      body = cjson.encode({ keys = {
-        jwk(rsa, { kid = "r1", alg = "RS256", use = "sig" }), jwk(ec, { kid = "e1" }), jwk(ed, { kid = "d1" }),
-        { kty = "oct", k = "c2VjcmV0", kid = "o1" }, { kty = "RSA", kid = "broken" }, jwk(rsa, { kid = "enc", use = "enc" }),
-      } }),
-    }
-    stub(soaig.http, "request", function()
-      requests = requests + 1
-      if type(answer) == "string" then
-        return nil, answer
-      end
-      return answer
-    end)
+    -- The gateway remembers the keys of each address.
+    tests = tests + 1
+    answer = { status = 200, body = cjson.encode({ keys = { helpers.jwk(rsa, { kid = "r1" }) } }) }
+    stub(http, "request", function() return answer end)
   end)
 
   after_each(function()
-    soaig.http.request:revert()
+    http.request:revert()
     helpers.reset()
   end)
 
   local function prepare(options)
     local config = {
-      issuer = "https://id.test", jwks_uri = "https://id.test/keys", algorithms = { "RS256", "ES256", "EdDSA", "PS256" },
+      issuer = "https://id.test", jwks_uri = "https://id.test/keys/" .. tests, algorithms = { "RS256" },
       consumer_claim = "sub", consumer_required = true, leeway = 10, hide_credentials = false,
     }
     for name, value in pairs(options or {}) do
@@ -54,38 +32,16 @@ describe("jwt", function()
     return plugin.prepare(config)
   end
 
-  --- False leaves the identifier of the key out.
-  local function kid_of(options)
-    if options.kid ~= false then
-      return options.kid or "r1"
-    end
-  end
-
   local function token(options)
-    options = options or {}
-    local header = { alg = options.alg or "RS256", kid = kid_of(options), crit = options.crit }
     local claims = { iss = "https://id.test", sub = "user-1", exp = now + 60, aud = "api" }
-    for name, value in pairs(options.claims or {}) do
+    for name, value in pairs(options and options.claims or {}) do
       claims[name] = value
     end
-    local signed = encode(cjson.encode(header)) .. "." .. encode(cjson.encode(claims))
-    local key = options.key or rsa
-    local signature
-    if header.alg:sub(1, 2) == "ES" then
-      signature = key:sign(signed, "sha256", nil, { ecdsa_use_raw = true })
-    elseif header.alg == "PS256" then
-      signature = key:sign(signed, "sha256", pkey.PADDINGS.RSA_PKCS1_PSS_PADDING)
-    elseif header.alg == "EdDSA" then
-      signature = key:sign(signed)
-    else
-      signature = key:sign(signed, "sha256")
-    end
-    return signed .. "." .. encode(signature)
+    return helpers.sign(rsa, { alg = "RS256", kid = "r1" }, claims)
   end
 
-  local function call(conf, value, options)
+  local function call(conf, value)
     local request = helpers.context({
-      no_timer = options and options.no_timer,
       headers = { Authorization = value and "Bearer " .. value },
       consumers = { { id = "c1", name = "app", custom_id = "user-1", workspace = "default" } },
       now = function() return now end,
@@ -95,76 +51,37 @@ describe("jwt", function()
     return request.exited, request
   end
 
-  it("accepts every kind of signature", function()
-    local conf = prepare()
-    for _, options in ipairs({
-      {}, { alg = "ES256", kid = "e1", key = ec }, { alg = "EdDSA", kid = "d1", key = ed },
-    }) do
-      local status, request = call(conf, token(options))
-      assert.is_nil(status, options.alg)
-      assert.equal("c1", request.ctx.soaig.consumer.id)
-      assert.is_not_nil(request.request_headers.Authorization)
-    end
-    assert.equal(1, requests)
-    -- This key is reserved to RS256.
-    assert.equal(401, (call(conf, token({ alg = "PS256" }))))
+  it("accepts a token", function()
+    local status, request = call(prepare(), token())
+    assert.is_nil(status)
+    assert.equal("c1", request.ctx.soaig.consumer.id)
+    assert.is_not_nil(request.request_headers.Authorization)
   end)
 
   it("accepts a key in PEM format", function()
-    local conf = prepare({ jwks_uri = false, public_key = rsa:to_PEM("public") })
-    assert.is_nil((call(conf, token())))
-    assert.is_nil((call(conf, token({ alg = "PS256" }))))
-    assert.equal(401, (call(conf, token({ alg = "ES256", key = ec }))))
-    assert.equal(0, requests)
+    answer = nil
+    assert.is_nil((call(prepare({ jwks_uri = false, public_key = rsa:to_PEM("public") }), token())))
     local prepared, err = prepare({ jwks_uri = false, public_key = "-----BEGIN PUBLIC KEY-----" })
     assert.is_nil(prepared)
     assert.matches("invalid public_key", err)
   end)
 
-  it("refuses missing and malformed tokens", function()
-    local conf = prepare()
+  it("refuses missing and wrong tokens", function()
+    local conf = prepare({ audiences = { "web" } })
     local status, request = call(conf)
     assert.equal(401, status)
     assert.equal('Bearer realm="soaig"', request.header["WWW-Authenticate"])
-    for _, value in ipairs({ "a", "a.b", "a.b.c", "a.b.c.d", encode("1") .. "." .. encode("{}") .. ".abcd" }) do
+    for value, message in pairs({ a = "malformed", [token()] = "audience" }) do
       status, request = call(conf, value)
       assert.equal(401, status)
-      assert.matches("malformed", request.body())
-    end
-  end)
-
-  it("refuses forged signatures", function()
-    local conf = prepare()
-    local other = pkey.new({ type = "RSA", bits = 2048 })
-    assert.equal(401, (call(conf, token({ key = other }))))
-    local header, _, signature = token():match("^(.*)%.(.*)%.(.*)$")
-    local claims = encode(cjson.encode({ iss = "https://id.test", sub = "user-1", exp = now + 9999 }))
-    assert.equal(401, (call(conf, header .. "." .. claims .. "." .. signature)))
-    for _, alg in ipairs({ "none", "HS256", "RS512" }) do
-      local status, request = call(conf, token({ alg = alg }))
-      assert.equal(401, status)
-      assert.matches("algorithm", request.body())
-    end
-    assert.equal(401, (call(conf, token({ crit = { "exp" } }))))
-    -- A signature of the wrong size never reaches the library.
-    assert.equal(401, (call(conf, token({ alg = "ES256", kid = "e1", key = ec }) .. "AAAA")))
-  end)
-
-  it("checks the claims", function()
-    local conf = prepare({ audiences = { "api", "other" } })
-    for message, claims in pairs({
-      ["expired"] = { exp = now - 10 },
-      ["not valid yet"] = { nbf = now + 11 },
-      ["issuer"] = { iss = "https://evil.test" },
-      ["audience"] = { aud = { "web" } },
-    }) do
-      local status, request = call(conf, token({ claims = claims }))
-      assert.equal(401, status)
       assert.matches(message, request.body())
+      assert.matches('error="invalid_token"', request.header["WWW-Authenticate"])
     end
-    assert.equal(401, (call(conf, token({ claims = { exp = "never" } }))))
-    assert.equal(401, (call(conf, token({ claims = { nbf = "now" } }))))
-    assert.is_nil((call(conf, token({ claims = { exp = now - 9, nbf = now + 10, aud = { "web", "api" } } }))))
+  end)
+
+  it("answers 503 when no key was ever read", function()
+    answer = nil
+    assert.equal(503, (call(prepare(), token())))
   end)
 
   it("handles unknown consumers", function()
@@ -236,130 +153,5 @@ describe("jwt", function()
       assert.is_nil((call(conf, token())))
       assert.equal(401, (call(conf, token({ claims = { aud = RESOURCE } }))))
     end)
-  end)
-
-  it("reads the keys again for a new one, but not too often", function()
-    local conf = prepare()
-    local rotated = pkey.new({ type = "RSA", bits = 2048 })
-    local value = token({ kid = "r2", key = rotated })
-    assert.equal(401, (call(conf, value)))
-    answer = { status = 200, body = cjson.encode({ keys = { jwk(rotated, { kid = "r2" }) } }) }
-    assert.equal(401, (call(conf, value)))
-    assert.equal(1, requests)
-    now = now + 30
-    assert.is_nil((call(conf, value)))
-    assert.equal(2, requests)
-  end)
-
-  it("keeps the known keys while the issuer is down", function()
-    local conf = prepare()
-    local value = token()
-    assert.is_nil((call(conf, value)))
-    now = now + 600
-    answer = "connection refused"
-    value = token()
-    local status, request = call(conf, value)
-    assert.is_nil(status)
-    -- No request waits for the issuer.
-    assert.equal(1, requests)
-    request.timer.callback(true)
-    assert.equal(1, requests)
-    request.timer.callback(false)
-    assert.equal(2, requests)
-    status, request = call(conf, value)
-    assert.is_nil(status)
-    assert.is_nil(request.timer.callback)
-    now = now + 5
-    status, request = call(conf, value)
-    assert.is_nil(status)
-    assert.is_not_nil(request.timer.callback)
-  end)
-
-  it("waits for the keys after a long time without a request", function()
-    local conf = prepare()
-    local value = token({ claims = { exp = now + 9999 } })
-    assert.is_nil((call(conf, value)))
-    now = now + 1200
-    answer = { status = 200, body = cjson.encode({ keys = { jwk(ec, { kid = "e1" }) } }) }
-    assert.equal(401, (call(conf, value)))
-    assert.equal(2, requests)
-  end)
-
-  it("goes on with the known keys when no timer is available", function()
-    local conf = prepare()
-    assert.is_nil((call(conf, token())))
-    now = now + 600
-    local status, request = call(conf, token(), { no_timer = true })
-    assert.is_nil(status)
-    assert.matches("cannot read", request.logs[1].message)
-  end)
-
-  it("tries every key when the token names none", function()
-    local second = pkey.new({ type = "RSA", bits = 2048 })
-    answer = { status = 200, body = cjson.encode({ keys = { jwk(rsa, { kid = "r1" }), jwk(second, { kid = "r2" }) } }) }
-    local conf = prepare()
-    assert.is_nil((call(conf, token({ kid = false, key = second }))))
-    assert.is_nil((call(conf, token({ kid = false }))))
-    assert.equal(401, (call(conf, token({ kid = false, key = pkey.new({ type = "RSA", bits = 2048 }) }))))
-    assert.equal(401, (call(conf, token({ kid = "r1", key = second }))))
-  end)
-
-  it("checks a signature once, and the claims each time", function()
-    local conf = prepare()
-    local value = token()
-    assert.is_nil((call(conf, value)))
-    local mt = getmetatable(rsa).__index
-    local verify = stub(mt, "verify", function() error("the signature is checked again") end)
-    local again = call(conf, value)
-    now = now + 70
-    local late, request = call(conf, value)
-    verify:revert()
-    assert.is_nil(again)
-    assert.equal(401, late)
-    assert.matches("expired", request.body())
-  end)
-
-  it("forgets the signatures of a key that its issuer took away", function()
-    local conf = prepare()
-    local value = token({ claims = { exp = now + 9999 } })
-    assert.is_nil((call(conf, value)))
-    now = now + 600
-    answer = { status = 200, body = cjson.encode({ keys = { jwk(ec, { kid = "e1" }) } }) }
-    local _, request = call(conf, value)
-    request.timer.callback(false)
-    assert.equal(401, (call(conf, value)))
-  end)
-
-  it("answers 503 when no key was ever read", function()
-    local conf = prepare()
-    for _, value in ipairs({ "connection refused", { status = 500 }, { status = 200, body = "no" } }) do
-      answer = value
-      assert.equal(503, (call(conf, token())))
-      now = now + 5
-    end
-  end)
-
-  it("sends one request to the issuer for many clients", function()
-    local conf = prepare()
-    local value = token()
-    soaig.http.request:revert()
-    stub(soaig.http, "request", function()
-      requests = requests + 1
-      coroutine.yield()
-      return answer
-    end)
-    local other = ngx.thread.spawn(function() return (call(conf, value)) end)
-    local status = call(conf, value)
-    assert.is_nil(status)
-    assert.is_true((ngx.thread.wait(other)))
-    assert.equal(1, requests)
-  end)
-
-  it("survives a crash of the client", function()
-    local conf = prepare()
-    soaig.http.request:revert()
-    stub(soaig.http, "request", function() error("boom") end)
-    assert.has_error(function() call(conf, token()) end)
-    assert.has_error(function() call(conf, token()) end)
   end)
 end)

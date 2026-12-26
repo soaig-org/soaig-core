@@ -63,6 +63,7 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0057](0057-active-settings.md) | Show the active settings to the administrators, never the secrets |
 | [0058](0058-self-service-sign-up.md) | Let people create their own account and workspace |
 | [0059](0059-semantic-cache.md) | Keep the final answer of an agent, and have a model check each close question |
+| [0060](0060-openid-connect-for-apis.md) | Protect APIs and web applications with a plugin `oidc`, and sessions in an encrypted cookie |
 | [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |
 | [0063](0063-events-for-a-siem.md) | Send the security events to a SIEM from the gateways and from the control plane |
 | [0066](0066-forced-cache-duration.md) | Let the administrator force the duration of a cached answer |
