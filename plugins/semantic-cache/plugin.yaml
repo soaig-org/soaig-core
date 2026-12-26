@@ -1,0 +1,16 @@
+name: semantic-cache
+version: 0.1.0
+author: Soaig
+summary: Gives again the final answer of an agent when the same question comes back in other words.
+category: AI
+priority: 764
+phases: [access, header_filter, log]
+scopes: [service, route, consumer]
+protocols: [http]
+# The same as in llm-proxy: either plugin may bring the service.
+services:
+  openai: { protocol: https, host: api.openai.com, path: /v1, read_timeout: 600000 }
+  mistral: { protocol: https, host: api.mistral.ai, path: /v1, read_timeout: 600000 }
+  gemini: { protocol: https, host: generativelanguage.googleapis.com, path: /v1beta/openai, read_timeout: 600000 }
+  ollama: { protocol: http, host: host.docker.internal, port: 11434, path: /v1, read_timeout: 600000 }
+soaig: ">=0.9.0 <1.0.0"

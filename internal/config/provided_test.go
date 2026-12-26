@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -149,6 +150,19 @@ func TestHostsOfTheOwnPaths(t *testing.T) {
 	err := config.HostLimits{"default": {"other.example.com"}}.Check(all)
 	if got := problems(t, err); !strings.Contains(got, `plugin/llm: hosts.0: the workspace "default" may not serve ai.example.com`) {
 		t.Error(got)
+	}
+}
+
+// Either plugin may bring a service: which one must not change where requests go.
+func TestPluginsAgreeOnServices(t *testing.T) {
+	known := map[string]map[string]any{}
+	for _, info := range catalog(t).Plugins() {
+		for name, service := range info.Services {
+			if first, exists := known[name]; exists && !reflect.DeepEqual(first, service) {
+				t.Errorf("%s: service %s is %v here and %v elsewhere", info.Name, name, service, first)
+			}
+			known[name] = service
+		}
 	}
 }
 

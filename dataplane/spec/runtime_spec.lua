@@ -47,9 +47,9 @@ describe("runtime", function()
   end
 
   it("lists the allowed plugins", function()
-    assert.equal(30, #runtime.allowed_plugins(nil))
+    assert.equal(32, #runtime.allowed_plugins(nil))
     assert.same({ "mine" }, runtime.allowed_plugins(" mine, mine "))
-    assert.equal(31, #runtime.allowed_plugins("bundled,mine,acl"))
+    assert.equal(33, #runtime.allowed_plugins("bundled,mine,acl"))
     for value, expected in pairs({ [""] = false, bundled = false, ["bundled,installed"] = true }) do
       assert.equal(expected, select(2, runtime.allowed_plugins(value)))
     end
@@ -413,6 +413,16 @@ describe("runtime", function()
       it("show it before the others change it", function()
         answer(function() end)
         assert.same({ head = { 200, "1" }, { "body", false }, { "", true } }, observed)
+      end)
+
+      it("show it to each of them", function()
+        local shown
+        snapshot.route.plan.access[2] = step("r", function()
+          soaig.response.observe({ head = function(status) shown = status end, chunk = function() end })
+        end)
+        observer.head = function() error("boom") end
+        answer(function() end)
+        assert.equal(200, shown)
       end)
 
       it("do not show the answer of the gateway, nor of another service", function()

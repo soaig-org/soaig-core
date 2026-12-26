@@ -26,7 +26,7 @@ var Gateway = []Definition{
 	{Name: "SOAIG_UPSTREAM_KEEPALIVE", Default: "1024", Description: "Idle connections to your APIs that each worker keeps."},
 	{Name: "SOAIG_MAX_BODY_SIZE", Default: "10m", Description: "Largest request body of a service that does not set its own limit."},
 	{Name: "SOAIG_BODY_SIZE_CEILING", Default: "100m", Description: "Largest limit of the request body that a service may set."},
-	{Name: "SOAIG_CACHE_SIZE", Default: "64m", Description: "Memory for the answers that the plugins response-cache and llm-cache keep."},
+	{Name: "SOAIG_CACHE_SIZE", Default: "64m", Description: "Memory for the answers that the plugins response-cache, llm-cache and semantic-cache keep."},
 	{Name: "SOAIG_COUNTERS_SIZE", Default: "64m", Description: "Memory for the counters of the quotas and of the limits."},
 	{Name: "SOAIG_METRICS_SIZE", Default: "16m", Description: "Memory for the metrics."},
 	{Name: "SOAIG_ACCESS_LOG", Default: "on", Description: "Access log on the standard output."},

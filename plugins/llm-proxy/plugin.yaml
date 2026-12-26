@@ -1,5 +1,5 @@
 name: llm-proxy
-version: 0.2.2
+version: 0.2.3
 author: Soaig
 summary: Calls an LLM provider with the key of the gateway and counts the tokens.
 category: AI
@@ -18,5 +18,5 @@ services:
 guard:
   plugin: key-auth
   config: { header_names: [Authorization, X-API-Key] } # where the SDKs put their key
-  unless: [jwt]
+  unless: [jwt, oidc]
 soaig: ">=0.6.0 <1.0.0"
