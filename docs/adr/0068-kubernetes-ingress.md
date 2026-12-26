@@ -1,4 +1,4 @@
-# 0067. Serve the Ingress objects of Kubernetes with a controller apart
+# 0068. Serve the Ingress objects of Kubernetes with a controller apart
 
 ## Context
 

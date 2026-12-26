@@ -7,7 +7,7 @@ local to_hex = require("resty.string").to_hex
 
 -- After agent-guard, so that a loop is still seen. Before token-budget: an answer that
 -- costs nothing takes nothing from a budget.
-local _M = { name = "llm-cache", version = "0.1.1", priority = 765 }
+local _M = { name = "llm-cache", version = "0.1.2", priority = 765 }
 
 local REQUESTS = "soaig_llm_cache_requests_total"
 soaig.metrics.define(REQUESTS, "counter", "Calls to a model that the cache could answer, by result.")
@@ -17,7 +17,12 @@ local function client_of(conf)
     return "all"
   end
   local consumer = soaig.consumer.get()
-  return consumer and "consumer:" .. consumer.id or "ip:" .. soaig.request.ip()
+  if consumer then
+    return "consumer:" .. consumer.id
+  end
+  -- Several people may share an address: what each one presented tells them apart.
+  local proof = soaig.credentials.proof()
+  return proof and "proof:" .. proof or "ip:" .. soaig.request.ip()
 end
 
 --- Headers by which a client chooses a version or a feature of the provider.
