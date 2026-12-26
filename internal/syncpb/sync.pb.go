@@ -471,8 +471,11 @@ type Report struct {
 	CertificateExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=certificate_expires_at,json=certificateExpiresAt,proto3" json:"certificate_expires_at,omitempty"`
 	// When this certificate started: one that lives for a few days is replaced later.
 	CertificateStartsAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=certificate_starts_at,json=certificateStartsAt,proto3" json:"certificate_starts_at,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// When the certificate that the administrator gave expires. Absent unless the agent uses
+	// one that it renewed.
+	ReplacedCertificateExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=replaced_certificate_expires_at,json=replacedCertificateExpiresAt,proto3" json:"replaced_certificate_expires_at,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *Report) Reset() {
@@ -536,6 +539,13 @@ func (x *Report) GetCertificateExpiresAt() *timestamppb.Timestamp {
 func (x *Report) GetCertificateStartsAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.CertificateStartsAt
+	}
+	return nil
+}
+
+func (x *Report) GetReplacedCertificateExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReplacedCertificateExpiresAt
 	}
 	return nil
 }
@@ -1031,13 +1041,14 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"5\n" +
 	"\x03Ack\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xa2\x02\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\x85\x03\n" +
 	"\x06Report\x123\n" +
 	"\asent_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12)\n" +
 	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\fR\x06status\x12P\n" +
 	"\x16certificate_expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x14certificateExpiresAt\x12N\n" +
-	"\x15certificate_starts_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x13certificateStartsAt\"\xa0\x01\n" +
+	"\x15certificate_starts_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x13certificateStartsAt\x12a\n" +
+	"\x1freplaced_certificate_expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x1creplacedCertificateExpiresAt\"\xa0\x01\n" +
 	"\x05Costs\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
@@ -1117,21 +1128,22 @@ var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	15, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
 	15, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
 	15, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
-	0,  // 8: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
-	7,  // 9: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
-	9,  // 10: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
-	11, // 11: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
-	13, // 12: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
-	1,  // 13: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	8,  // 14: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
-	10, // 15: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
-	12, // 16: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
-	14, // 17: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	15, // 8: soaig.sync.v1.Report.replaced_certificate_expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 9: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
+	7,  // 10: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
+	9,  // 11: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
+	11, // 12: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
+	13, // 13: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
+	1,  // 14: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	8,  // 15: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	10, // 16: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
+	12, // 17: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
+	14, // 18: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_soaig_sync_v1_sync_proto_init() }

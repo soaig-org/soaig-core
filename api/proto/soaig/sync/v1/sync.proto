@@ -90,6 +90,9 @@ message Report {
   google.protobuf.Timestamp certificate_expires_at = 4;
   // When this certificate started: one that lives for a few days is replaced later.
   google.protobuf.Timestamp certificate_starts_at = 5;
+  // When the certificate that the administrator gave expires. Absent unless the agent uses
+  // one that it renewed.
+  google.protobuf.Timestamp replaced_certificate_expires_at = 6;
 }
 
 // Calls that have a price, counted since the gateway started. These are totals: the

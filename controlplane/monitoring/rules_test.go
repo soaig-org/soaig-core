@@ -187,6 +187,25 @@ func TestGatewayCertificates(t *testing.T) {
 	}
 }
 
+func TestReplacedCertificates(t *testing.T) {
+	gateway := func(name, cluster string, online bool, left time.Duration) monitoring.Gateway {
+		return monitoring.Gateway{Name: name, Cluster: cluster, Ephemeral: cluster != "", Online: online, ReplacedCertificateEnd: new(now.Add(left))}
+	}
+	o := monitoring.Observation{Gateways: []monitoring.Gateway{
+		gateway("fine", "", true, time.Hour), gateway("over", "", true, -time.Hour), {Name: "first", Online: true},
+		gateway("eu.a", "eu", true, -time.Hour), gateway("eu.b", "eu", true, -48*time.Hour),
+	}}
+	check(t, "replaced", o, "replaced_certificate_expired:::over", "replaced_certificate_expired::eu:")
+	for _, p := range monitoring.Detect(o) {
+		if p.Severity != "info" || p.Cluster == "eu" && !strings.Contains(p.Message, "the cluster eu expired on "+now.Add(-48*time.Hour).UTC().Format(time.DateOnly)) {
+			t.Errorf("%+v", p)
+		}
+	}
+	silent := gateway("silent", "", false, -time.Hour)
+	silent.Silence = time.Hour
+	check(t, "silent", monitoring.Observation{Gateways: []monitoring.Gateway{silent}}, "cluster_down:::", "gateway_offline:::silent")
+}
+
 // One that is replaced every few days is not a problem from its first day.
 func TestShortCertificates(t *testing.T) {
 	for days, left := range map[int]time.Duration{1: 8, 10: 80, 30: 240, 42: 336, 3650: 336} {

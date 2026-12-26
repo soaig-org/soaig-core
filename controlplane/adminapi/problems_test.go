@@ -202,7 +202,7 @@ func TestObserver(t *testing.T) {
 	at := now.Unix()
 	w := watched{fakeStore: fakeStore{
 		nodes: []store.DataPlane{
-			{Name: "g1", Cluster: "shops", AgentVersion: "0.4.0", Status: []byte(`{"saturated":true}`), LastSeenAt: now, LastError: "bad", SnapshotVersion: 5, CertificateStartsAt: new(now.Add(-time.Hour)), CertificateExpiresAt: new(now)},
+			{Name: "g1", Cluster: "shops", AgentVersion: "0.4.0", Status: []byte(`{"saturated":true}`), LastSeenAt: now, LastError: "bad", SnapshotVersion: 5, CertificateStartsAt: new(now.Add(-time.Hour)), CertificateExpiresAt: new(now), ReplacedCertificateExpiresAt: new(now)},
 			{Name: "g2", Cluster: "banks", Status: []byte(`{}`), LastSeenAt: now.Add(-time.Minute), Ephemeral: true},
 		},
 		activities:       []store.Report{report("", 0, `{"services":[{"workspace":"shop","name":"orders","requests":10,"errors":9},{"workspace":"shop","name":"ignore this","requests":1}]}`)},
@@ -224,7 +224,7 @@ func TestObserver(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := o.Gateways[0]
-	if len(o.Gateways) != 2 || !g.Online || !g.Saturated || !g.ConfigurationRefused || !g.UpgradeNeeded || o.Gateways[1].Online || !o.Gateways[1].Ephemeral {
+	if len(o.Gateways) != 2 || !g.Online || !g.Saturated || !g.ConfigurationRefused || !g.UpgradeNeeded || g.ReplacedCertificateEnd == nil || o.Gateways[1].Online || !o.Gateways[1].Ephemeral {
 		t.Errorf("%+v", o.Gateways)
 	}
 	if len(o.Services) != 1 || o.Services[0].Errors != 9 || len(o.Attacks) != 1 || o.Attacks[0].Requests != 30 || o.Bans["shop"] != 1 {

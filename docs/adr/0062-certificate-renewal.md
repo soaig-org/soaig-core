@@ -22,7 +22,7 @@ An intermediate authority would let the first one stay offline. The existing aut
 ## Consequences
 
 - Whoever steals the folder of the control plane can create gateways, until the authority is replaced. That folder already held the key that signs the configuration, which asks for the same replacement.
-- A gateway that is stopped until its certificate ends, or that loses its folder after that, needs a new one from the administrator.
+- A gateway that is stopped until its certificate ends, or that loses its folder after that, needs a new one from the administrator. The monitoring tells when the certificate of its files is over, with the lowest severity: nothing is broken yet.
 - An existing installation must run `soaigctl certs` once more, with the same options. In Kubernetes, the scheduled job does it. The control plane reads `ca.key` when it starts.
 - With another authority than the one of Soaig, whoever runs it renews the certificates.
 - The gateway uses its new certificate at its next connection. The control plane closes the open one when the old certificate ends, and the gateway comes back a second later.

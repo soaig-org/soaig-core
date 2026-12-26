@@ -64,6 +64,9 @@ func (a *agent) report(ctx context.Context, c *connection, status []byte, versio
 		if status != nil {
 			report := &syncpb.Report{SentAt: timestamppb.Now(), SnapshotVersion: version, Status: status}
 			report.CertificateStartsAt, report.CertificateExpiresAt = a.certificateLifetime()
+			if replaced := a.identity.Replaced(); a.TokenFile == "" && replaced != nil {
+				report.ReplacedCertificateExpiresAt = timestamppb.New(replaced.NotAfter)
+			}
 			// A failure also ends receive, which reconnects.
 			_ = c.send(&syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: report}})
 		}

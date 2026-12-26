@@ -97,6 +97,9 @@ func TestRenewal(t *testing.T) {
 	}
 	for { // the report tells when the new one is there
 		if report := c.next(t).GetReport(); report != nil && time.Until(report.GetCertificateExpiresAt().AsTime()) > 300*24*time.Hour {
+			if got := report.GetReplacedCertificateExpiresAt(); !got.AsTime().Equal(aged.NotAfter) {
+				t.Errorf("the replaced certificate expires at %s", got.AsTime())
+			}
 			break
 		}
 	}

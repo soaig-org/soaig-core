@@ -68,6 +68,8 @@ type Gateway struct {
 	Online, Saturated, ConfigurationRefused, UpgradeNeeded bool
 	// Certificate is the one that links it to the control plane. Nil for a pod.
 	Certificate *Lifetime
+	// ReplacedCertificateEnd is about the one of its files, when it uses one that it renewed.
+	ReplacedCertificateEnd *time.Time
 }
 
 // Lifetime is the one of a certificate. Start is zero when it is not known.
@@ -129,7 +131,7 @@ type FileCertificate struct {
 func Detect(o Observation) []store.FoundProblem {
 	var problems []store.FoundProblem
 	for _, rule := range []func(Observation) []store.FoundProblem{
-		clusters, gateways, services, attacks, bans, budgets, costBudgets, certificates, fileCertificates, gatewayCertificates, controlPlaneCertificate, platform,
+		clusters, gateways, services, attacks, bans, budgets, costBudgets, certificates, fileCertificates, gatewayCertificates, replacedCertificates, controlPlaneCertificate, platform,
 	} {
 		problems = append(problems, rule(o)...)
 	}
@@ -388,19 +390,46 @@ func gatewayCertificates(o Observation) []store.FoundProblem {
 		if g.Certificate == nil || g.Silence >= forgottenAfter || !g.Online && g.Certificate.End.After(o.Now) {
 			continue
 		}
-		key := store.ProblemKey{Cluster: g.Cluster, Object: g.Name}
-		if g.Ephemeral {
-			key.Object = "" // they share the certificate of their cluster
-		}
-		earliest(known, key, *g.Certificate)
+		earliest(known, certificateOwner(g), *g.Certificate)
 	}
 	return expiries(o, known, func(key store.ProblemKey, says string) string {
-		who := "the gateway " + key.Object
-		if key.Object == "" {
-			who = "the cluster " + key.Cluster
-		}
-		return fmt.Sprintf("The certificate that links %s to the control plane %s. Without it, no change of the configuration arrives.", who, says)
+		return fmt.Sprintf("The certificate that links %s to the control plane %s. Without it, no change of the configuration arrives.", ownerName(key), says)
 	})
+}
+
+// certificateOwner is the gateway, or its cluster for ephemeral ones: they share one certificate.
+func certificateOwner(g Gateway) store.ProblemKey {
+	if g.Ephemeral {
+		return store.ProblemKey{Cluster: g.Cluster}
+	}
+	return store.ProblemKey{Cluster: g.Cluster, Object: g.Name}
+}
+
+func ownerName(key store.ProblemKey) string {
+	if key.Object == "" {
+		return "the cluster " + key.Cluster
+	}
+	return "the gateway " + key.Object
+}
+
+// replacedCertificates tells which gateways could not connect again without the certificate
+// that they renewed.
+func replacedCertificates(o Observation) []store.FoundProblem {
+	known := map[store.ProblemKey]Lifetime{}
+	for _, g := range o.Gateways {
+		if g.Online && g.ReplacedCertificateEnd != nil && !g.ReplacedCertificateEnd.After(o.Now) {
+			earliest(known, certificateOwner(g), Lifetime{End: *g.ReplacedCertificateEnd})
+		}
+	}
+	var problems []store.FoundProblem
+	for key, life := range known {
+		who := ownerName(key)
+		key.Kind = ReplacedCertificateExpired
+		problems = append(problems, found(key, fmt.Sprintf(
+			"The certificate given to %s expired on %s. It works with the one that it renewed, but cannot connect again if it loses the folder that keeps it. Give it a new certificate.",
+			who, life.End.UTC().Format(time.DateOnly))))
+	}
+	return problems
 }
 
 func controlPlaneCertificate(o Observation) []store.FoundProblem {

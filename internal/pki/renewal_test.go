@@ -130,8 +130,17 @@ func TestRenewedGateway(t *testing.T) {
 	r.renew(t, false) // too early
 	shift(t, r.dir, given, -200*day, 165*day)
 	first := r.current(t)
+	if got := r.gateway.Replaced(); got != nil {
+		t.Errorf("nothing is renewed, and %s is replaced", got.Subject)
+	}
 	r.renew(t, true)
 	second := r.current(t)
+	if got := r.gateway.Replaced(); got == nil || !got.Equal(first) {
+		t.Errorf("got %v", got)
+	}
+	if got := (pki.Gateway{Dir: "/nowhere", State: "/nowhere"}).Replaced(); got != nil {
+		t.Errorf("got %v", got)
+	}
 	if second.Subject.String() != first.Subject.String() || second.Equal(first) || time.Until(second.NotAfter).Round(day) != 365*day {
 		t.Errorf("%s, until %s", second.Subject, second.NotAfter)
 	}

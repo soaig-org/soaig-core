@@ -370,8 +370,14 @@ func TestStateIsRecorded(t *testing.T) {
 	// The agent has a new certificate, that this connection does not show.
 	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: &syncpb.Report{
 		CertificateStartsAt: &timestamppb.Timestamp{Seconds: 30}, CertificateExpiresAt: &timestamppb.Timestamp{Seconds: 60},
+		ReplacedCertificateExpiresAt: &timestamppb.Timestamp{Seconds: 40},
 	}}})
-	if got := next(); got.CertificateStartsAt.Unix() != 30 || got.CertificateExpiresAt.Unix() != 60 {
+	if got := next(); got.CertificateStartsAt.Unix() != 30 || got.CertificateExpiresAt.Unix() != 60 || got.ReplacedCertificateExpiresAt.Unix() != 40 {
+		t.Errorf("%+v", got)
+	}
+	// The administrator gave another one.
+	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Report{Report: &syncpb.Report{}}})
+	if got := next(); got.ReplacedCertificateExpiresAt != nil {
 		t.Errorf("%+v", got)
 	}
 	if err := s.CloseSend(); err != nil {
