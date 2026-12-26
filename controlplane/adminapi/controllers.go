@@ -33,7 +33,7 @@ func (s *server) namesController(token string) bool {
 func (s *server) identifyPod(r *http.Request, token string) (caller, error) {
 	ctx, address := r.Context(), s.Addresses.client(r).String()
 	if !s.reviews.start(address, s.Now()) {
-		return caller{}, &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many tokens were refused. Try again in a minute."}
+		return caller{}, &apiError{http.StatusUnauthorized, "unauthorized", "Too many tokens were refused. Try again in a minute."}
 	}
 	pod, err := s.Pods.Verify(ctx, token)
 	if err != nil {

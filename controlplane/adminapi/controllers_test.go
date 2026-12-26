@@ -55,8 +55,9 @@ func TestTokenReviewsAreLimited(t *testing.T) {
 		forged.do("GET", "/v1/me", "", http.StatusUnauthorized)
 	}
 	asked = 0
-	if code := c.code(forged.do("GET", "/v1/me", "", http.StatusTooManyRequests)); code != "too_many_attempts" || asked != 0 {
-		t.Errorf("got %s, and Kubernetes was asked %d times", code, asked)
+	forged.do("GET", "/v1/me", "", http.StatusUnauthorized)
+	if asked != 0 {
+		t.Errorf("Kubernetes was asked %d times after too many refusals", asked)
 	}
 	now = now.Add(2 * time.Minute)
 	controller.do("GET", "/v1/me", "", http.StatusOK)
