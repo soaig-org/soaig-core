@@ -61,6 +61,9 @@ type dependencies struct {
 
 // Run serves until ctx ends. ready, if any, receives the listening addresses.
 func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, sync net.Addr)) error {
+	if err := createKeys(ctx, c, logger); err != nil {
+		return err
+	}
 	deps, err := load(ctx, c)
 	if err != nil {
 		return err
@@ -84,7 +87,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	if c.UpdateCheck {
 		go updates.Run(ctx)
 	}
-	watch(ctx, c, options, deps.store)
+	watch(ctx, c, options, deps)
 	go func() { cancel(admin.Serve(listeners.admin)) }()
 	if listeners.adminTLS != nil {
 		go func() { cancel(admin.ServeTLS(listeners.adminTLS, "", "")) }()
@@ -97,15 +100,19 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 
 	<-ctx.Done()
 	logger.Info("control plane stopping")
+	stop(ctx, admin, rpc)
+	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	return nil
+}
+
+func stop(ctx context.Context, admin *http.Server, rpc *grpc.Server) {
 	stopping, done := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer done()
 	_ = admin.Shutdown(stopping)
 	// Data planes keep streams open forever: they reconnect to another instance.
 	rpc.Stop()
-	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
-		return cause
-	}
-	return nil
 }
 
 // observe prepares what notes the problems and the sign-ins, when somebody receives them.
@@ -156,7 +163,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := errors.Join(useKeys(ctx, db, keys), createManaged(ctx, c, db)); err != nil {
+	if err := errors.Join(useKeys(ctx, db, keys), createManaged(ctx, c, db), refuseRemoved(ctx, db, revoked)); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -179,6 +186,16 @@ func useKeys(ctx context.Context, s *store.Store, keys *keyring.Keyring) error {
 	if err := s.UseKeys(ctx, keys); err != nil {
 		return fmt.Errorf("encrypting the private keys again: %w", err)
 	}
+	return nil
+}
+
+// refuseRemoved keeps out the gateways that an administrator removed.
+func refuseRemoved(ctx context.Context, s *store.Store, revoked *pki.Revocations) error {
+	removed, err := s.RemovedCertificates(ctx)
+	if err != nil {
+		return fmt.Errorf("reading which gateways are removed: %w", err)
+	}
+	revoked.Refuse(removed)
 	return nil
 }
 
@@ -221,8 +238,13 @@ func (l *listeners) close() {
 	}
 }
 
-// watch looks for problems, tells them and obtains the certificates, until ctx ends.
-func watch(ctx context.Context, c Config, options adminapi.Options, s *store.Store) {
+// watch looks for problems, tells them, obtains the certificates and lets the gateways of
+// this machine join, until ctx ends.
+func watch(ctx context.Context, c Config, options adminapi.Options, deps *dependencies) {
+	s := deps.store
+	if c.JoinTokenFile != "" {
+		go localTokens{Config: c, authority: deps.certificates, store: s, logger: options.Logger}.write(ctx)
+	}
 	if s.KeepsCertificates() {
 		go issuer.New(s, c.CertificateAuthority, internal.Version, options.Logger).Run(ctx)
 	}
@@ -257,6 +279,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
+		NewJoinToken:         deps.certificates.JoinToken,
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,

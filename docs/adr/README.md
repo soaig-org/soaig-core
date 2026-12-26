@@ -66,3 +66,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0063](0063-events-for-a-siem.md) | Send the security events to a SIEM from the gateways and from the control plane |
 | [0066](0066-forced-cache-duration.md) | Let the administrator force the duration of a cached answer |
 | [0068](0068-kubernetes-ingress.md) | Serve the Ingress objects of Kubernetes with a controller apart |
+| [0069](0069-gateways-join-with-a-token.md) | Let a gateway join with a token |

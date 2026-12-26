@@ -6,6 +6,8 @@ var Gateway = []Definition{
 	{Name: "SOAIG_CONTROL_PLANE", Description: "Address of the control plane."},
 	{Name: "SOAIG_CLUSTER", Description: "Cluster of this gateway."},
 	{Name: "SOAIG_TOKEN_FILE", Description: "File with the token of the Kubernetes pod, presented to the control plane in place of a certificate."},
+	{Name: "SOAIG_JOIN_TOKEN", Secret: true, Description: "Token with which the gateway obtained its certificate."},
+	{Name: "SOAIG_JOIN_TOKEN_FILE", Description: "File with this token, that the control plane writes."},
 	{Name: "SOAIG_TLS_DIR", Default: "/etc/soaig/tls", Description: "Folder with the certificates of the link between the gateways and the control plane."},
 	{Name: "SOAIG_PLUGINS", Default: "bundled,installed", Description: "Plugins that may run."},
 	{Name: "SOAIG_MARKETPLACE_KEYS", Description: "Files with the public keys of other marketplaces than the one of Soaig."},

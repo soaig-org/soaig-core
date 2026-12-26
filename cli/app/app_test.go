@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,6 +48,7 @@ func TestUsage(t *testing.T) {
 	run(t, nil, "", "nope").want(t, 2, `unknown command "nope"`)
 	for _, args := range [][]string{
 		{"version", "x"}, {"key", "x"}, {"validate"}, {"compile"}, {"apply"}, {"apply", "a", "b"}, {"certs"},
+		{"join-token"}, {"join-token", "--days", "0", "x"}, {"remove-gateway"},
 		{"tools", "x"}, {"certs", "--dir", "x"}, {"certs", "x"}, {"compile", "--nope"},
 	} {
 		if got := run(t, nil, "", args...); got.status != 2 || got.stderr == "" {
@@ -217,4 +219,39 @@ func TestCertificateDays(t *testing.T) {
 		run(t, nil, "", "certs", "--dir", dir, "--data-plane", "node", "--days", days).want(t, 2, "a number from 1 to 3650")
 		run(t, nil, "", "kubernetes-certs", "--name", "x", "--host", "x", "--days", days).want(t, 2, "a number from 1 to 3650")
 	}
+}
+
+func TestGateways(t *testing.T) {
+	status, answer := 201, `{"name":"edge","token":"soaig_join_x"}`
+	var query, body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content, _ := io.ReadAll(r.Body)
+		query, body = r.Method+" "+r.URL.String(), string(content)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	environment := map[string]string{"SOAIG_ADMIN_URL": server.URL, "SOAIG_ADMIN_TOKEN": "secret"}
+
+	if got := run(t, environment, "", "join-token", "edge"); got.stdout != "soaig_join_x\n" || query != "POST /v1/join-tokens" || body != `{"name":"edge"}` {
+		t.Errorf("%+v, %s %s", got, query, body)
+	}
+	run(t, environment, "", "join-token", "--cluster", "payments", "--days", "2", "shop").want(t, 0, "soaig_join_x")
+	var sent struct {
+		Cluster   string    `json:"cluster"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if err := json.Unmarshal([]byte(body), &sent); err != nil || sent.Cluster != "payments" || time.Until(sent.ExpiresAt).Round(time.Hour) != 48*time.Hour {
+		t.Errorf("%s, %v", body, err)
+	}
+	answer = "<html>"
+	run(t, environment, "", "join-token", "edge").want(t, 1, "invalid character")
+	status, answer = 204, ""
+	run(t, environment, "", "remove-gateway", "edge").want(t, 0, "edge is removed")
+	if query != "DELETE /v1/data-planes/edge" {
+		t.Error(query)
+	}
+	status, answer = 409, `{"error":{"message":"Nope."}}`
+	run(t, environment, "", "remove-gateway", "edge").want(t, 1, "Nope.")
+	run(t, environment, "", "join-token", "edge").want(t, 1, "Nope.")
 }

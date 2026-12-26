@@ -31,6 +31,8 @@ type Config struct {
 	// AdminTLSListen also serves the Admin API in HTTPS. Empty by default.
 	AdminTLSListen string
 	TLSDir         string
+	// JoinTokenFile receives a token for the gateways that share it. Empty by default.
+	JoinTokenFile string
 	// PluginsDir holds the plugins that are not official ones, if any.
 	PluginsDir string
 	// PortalDir holds the files of the admin portal. Without it, there is no portal.
@@ -83,24 +85,17 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
 
-		AdminTLSListen: getenv("SOAIG_ADMIN_TLS_LISTEN"),
-
+		JoinTokenFile:        getenv("SOAIG_JOIN_TOKEN_FILE"),
+		AdminTLSListen:       getenv("SOAIG_ADMIN_TLS_LISTEN"),
 		CertificateAuthority: or("SOAIG_ACME_DIRECTORY", issuer.LetsEncrypt),
 
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
-	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
-	if err != nil {
+	if err := c.readPortal(or); err != nil {
 		return c, err
 	}
-	if withPortal {
-		c.PortalDir = portalDir
-	}
-	if c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or); err != nil {
-		return c, err
-	}
-	if err = errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
+	if err := errors.Join(c.readMonitoring(getenv, or), c.readMarketplace(getenv, or)); err != nil {
 		return c, err
 	}
 	if c.DatabaseURL == "" {
@@ -112,10 +107,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if !strings.HasPrefix(c.CertificateAuthority, "https://") {
 		return c, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS")
 	}
-	if err = c.readAddresses(getenv); err != nil {
+	if err := c.readAddresses(getenv); err != nil {
 		return c, err
 	}
-	if err = c.readPeople(getenv, or); err != nil {
+	if err := c.readPeople(getenv, or); err != nil {
 		return c, err
 	}
 	c.Settings = c.activeSettings(getenv)
@@ -128,6 +123,19 @@ func (c *Config) readKubernetes(getenv func(string) string) (err error) {
 		return err
 	}
 	c.Controllers, err = controllers(getenv("SOAIG_KUBERNETES_WORKSPACES"))
+	return err
+}
+
+// readPortal reads whether the portal is served, and whether it tells the new releases.
+func (c *Config) readPortal(or func(name, fallback string) string) error {
+	withPortal, err := onOrOff("SOAIG_PORTAL", "on", or)
+	if err != nil {
+		return err
+	}
+	if withPortal {
+		c.PortalDir = portalDir
+	}
+	c.UpdateCheck, err = onOrOff("SOAIG_UPDATE_CHECK", "on", or)
 	return err
 }
 

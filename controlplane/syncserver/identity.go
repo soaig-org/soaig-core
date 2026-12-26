@@ -124,6 +124,14 @@ func (i identity) lifetime() (start, end *time.Time) {
 	return &i.certificate.NotBefore, &i.certificate.NotAfter
 }
 
+// line is empty for a pod.
+func (i identity) line() string {
+	if i.certificate == nil {
+		return ""
+	}
+	return pki.Line(i.certificate)
+}
+
 // join names the data plane. What it says about its cluster must be what its
 // identity proves: a project that made a mistake must know it, and not receive
 // the configuration of another one.

@@ -77,7 +77,8 @@ func (a *authority) issueControlPlane(dir, authorityPath string, hosts []string,
 	if err != nil {
 		return err
 	}
-	cert, key, err := a.issue(pkix.Name{CommonName: "soaig-control-plane"}, x509.ExtKeyUsageServerAuth, hosts, lifetime)
+	cert, key, err := a.issue(pkix.Name{CommonName: ControlPlaneName}, x509.ExtKeyUsageServerAuth,
+		append(slices.Clone(hosts), ControlPlaneName), lifetime)
 	if err != nil {
 		return err
 	}

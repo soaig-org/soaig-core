@@ -1331,6 +1331,103 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/data-planes/{name}:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    delete:
+      tags:
+      - Operations
+      operationId: removeDataPlane
+      summary: Remove a gateway
+      description: Its certificate is refused within twenty seconds, and so are the ones that renewed it. It keeps
+        serving the configuration that it has. Refused for the gateways that share a certificate, and for a pod
+        that runs, whose name Kubernetes proves.
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/join-tokens:
+    get:
+      tags:
+      - Operations
+      operationId: listJoinTokens
+      summary: List the tokens that let gateways join
+      responses:
+        '200':
+          description: The tokens that still work, by name, without their value.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/JoinToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Operations
+      operationId: createJoinToken
+      summary: Let a gateway, or those of a cluster, join
+      description: The gateway presents it in `SOAIG_JOIN_TOKEN`, and receives its certificate. Without a cluster,
+        the token gives its name to a single gateway, in place of the one that had it, and works once. With a
+        cluster, any number of gateways join it until the token ends or is revoked. A token replaces the one with
+        the same name. Refused while a gateway with this name is connected, and when the control plane does not
+        hold the key of an authority that Soaig created.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinTokenDocument'
+      responses:
+        '201':
+          description: The new token. Its value is never shown again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedJoinToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/join-tokens/{name}:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    delete:
+      tags:
+      - Operations
+      operationId: deleteJoinToken
+      summary: Revoke a join token
+      description: The gateways that joined with it stay.
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/data-planes:
     get:
       tags:
@@ -3447,6 +3544,68 @@ components:
           description: Missing for a token with all the rights of its user.
         token:
           type: string
+    JoinToken:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - created_at
+      - expires_at
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        cluster:
+          description: Missing for the token of a single gateway.
+          $ref: '#/components/schemas/Name'
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+    JoinTokenDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        cluster:
+          description: Missing for the token of a single gateway.
+          $ref: '#/components/schemas/Name'
+        expires_at:
+          type: string
+          format: date-time
+          description: A year from now at most. Required with a cluster, an hour from now by default without one.
+    CreatedJoinToken:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - created_at
+      - expires_at
+      - token
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        cluster:
+          description: Missing for the token of a single gateway.
+          $ref: '#/components/schemas/Name'
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        token:
+          type: string
     AuditEntry:
       description: One object that changed. A file applied at once gives one change for each object.
       type: object
@@ -3493,6 +3652,8 @@ components:
           - status_page
           - installed_plugin
           - sign_up
+          - join_token
+          - data_plane
         name:
           type: string
         before:

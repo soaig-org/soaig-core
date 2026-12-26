@@ -14,6 +14,7 @@ var Definitions = []settings.Definition{
 	{Name: "SOAIG_ADMIN_TLS_LISTEN", Description: "Address where the Admin API also listens in HTTPS, with the certificate that the gateways check."},
 	{Name: "SOAIG_SYNC_LISTEN", Default: ":8005", Description: "Address where the gateways connect."},
 	{Name: "SOAIG_TLS_DIR", Default: "/etc/soaig/tls", Description: "Folder with the certificates of the link between the gateways and the control plane."},
+	{Name: "SOAIG_JOIN_TOKEN_FILE", Description: "File where the control plane writes a token for the gateways of the same machine."},
 	{Name: "SOAIG_ADMIN_ALLOWED_IPS", Description: "Addresses and ranges that may reach the Admin API and the portal. Without a value, everyone."},
 	{Name: "SOAIG_ADMIN_TRUSTED_PROXIES", Description: "Proxies in front of the Admin API, whose X-Forwarded-For and X-Forwarded-Proto are believed."},
 	{Name: "SOAIG_PORTAL", Default: "on", Description: "Admin portal."},

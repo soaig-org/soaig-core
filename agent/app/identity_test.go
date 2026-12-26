@@ -81,7 +81,11 @@ func TestRenewal(t *testing.T) {
 		if f.plane.renewals.Load() == 1 {
 			return nil, errors.New("busy")
 		}
-		certificate, authority, err := issuer.Renew(aged, request)
+		parsed, err := pki.ParseRequest(request)
+		if err != nil {
+			return nil, err
+		}
+		certificate, authority, err := issuer.Renew(aged, parsed)
 		return &syncpb.RenewedCertificate{Certificate: certificate, Authority: authority}, err
 	}
 	f.startGateway(t)
