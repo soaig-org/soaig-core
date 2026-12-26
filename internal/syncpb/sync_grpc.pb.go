@@ -23,6 +23,7 @@ const (
 	ConfigSync_ReportCosts_FullMethodName      = "/soaig.sync.v1.ConfigSync/ReportCosts"
 	ConfigSync_GetPackage_FullMethodName       = "/soaig.sync.v1.ConfigSync/GetPackage"
 	ConfigSync_RenewCertificate_FullMethodName = "/soaig.sync.v1.ConfigSync/RenewCertificate"
+	ConfigSync_Join_FullMethodName             = "/soaig.sync.v1.ConfigSync/Join"
 )
 
 // ConfigSyncClient is the client API for ConfigSync service.
@@ -42,6 +43,8 @@ type ConfigSyncClient interface {
 	GetPackage(ctx context.Context, in *PackageRequest, opts ...grpc.CallOption) (*Package, error)
 	// Next certificate of the gateway that shows a valid one.
 	RenewCertificate(ctx context.Context, in *CertificateRequest, opts ...grpc.CallOption) (*RenewedCertificate, error)
+	// First certificate of a gateway that shows a token. The only call without an identity.
+	Join(ctx context.Context, in *JoinRequest, opts ...grpc.CallOption) (*Membership, error)
 }
 
 type configSyncClient struct {
@@ -95,6 +98,16 @@ func (c *configSyncClient) RenewCertificate(ctx context.Context, in *Certificate
 	return out, nil
 }
 
+func (c *configSyncClient) Join(ctx context.Context, in *JoinRequest, opts ...grpc.CallOption) (*Membership, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Membership)
+	err := c.cc.Invoke(ctx, ConfigSync_Join_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConfigSyncServer is the server API for ConfigSync service.
 // All implementations must embed UnimplementedConfigSyncServer
 // for forward compatibility.
@@ -112,6 +125,8 @@ type ConfigSyncServer interface {
 	GetPackage(context.Context, *PackageRequest) (*Package, error)
 	// Next certificate of the gateway that shows a valid one.
 	RenewCertificate(context.Context, *CertificateRequest) (*RenewedCertificate, error)
+	// First certificate of a gateway that shows a token. The only call without an identity.
+	Join(context.Context, *JoinRequest) (*Membership, error)
 	mustEmbedUnimplementedConfigSyncServer()
 }
 
@@ -133,6 +148,9 @@ func (UnimplementedConfigSyncServer) GetPackage(context.Context, *PackageRequest
 }
 func (UnimplementedConfigSyncServer) RenewCertificate(context.Context, *CertificateRequest) (*RenewedCertificate, error) {
 	return nil, status.Error(codes.Unimplemented, "method RenewCertificate not implemented")
+}
+func (UnimplementedConfigSyncServer) Join(context.Context, *JoinRequest) (*Membership, error) {
+	return nil, status.Error(codes.Unimplemented, "method Join not implemented")
 }
 func (UnimplementedConfigSyncServer) mustEmbedUnimplementedConfigSyncServer() {}
 func (UnimplementedConfigSyncServer) testEmbeddedByValue()                    {}
@@ -216,6 +234,24 @@ func _ConfigSync_RenewCertificate_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ConfigSync_Join_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(JoinRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigSyncServer).Join(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigSync_Join_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigSyncServer).Join(ctx, req.(*JoinRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ConfigSync_ServiceDesc is the grpc.ServiceDesc for ConfigSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -234,6 +270,10 @@ var ConfigSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RenewCertificate",
 			Handler:    _ConfigSync_RenewCertificate_Handler,
+		},
+		{
+			MethodName: "Join",
+			Handler:    _ConfigSync_Join_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

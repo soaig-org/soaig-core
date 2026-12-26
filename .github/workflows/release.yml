@@ -19,6 +19,7 @@ jobs:
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
   chaos:
+    name: ci # shown as "ci / chaos", with the other checks
     permissions:
       contents: read
     uses: ./.github/workflows/chaos.yml # zizmor: ignore[self-repository]

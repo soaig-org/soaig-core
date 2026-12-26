@@ -25,25 +25,28 @@ type DataPlane struct {
 	// here. Nil for a pod.
 	CertificateStartsAt  *time.Time `json:"-"`
 	CertificateExpiresAt *time.Time `json:"certificate_expires_at,omitempty"`
+	// CertificateLine names this certificate and the ones that renew it, see pki.Line.
+	CertificateLine string `json:"-"`
 	// Ephemeral data planes are forgotten when they stop reporting.
 	Ephemeral bool `json:"-"`
 	// Settings are only for the administrators: GatewaySettings returns them.
 	Settings []settings.Setting `json:"-" db:"-"`
 }
 
-// SaveDataPlane records a report of a gateway.
+// SaveDataPlane records a report of a gateway, unless an administrator removed it: its
+// connection stays open for a few seconds.
 func (s *Store) SaveDataPlane(ctx context.Context, d DataPlane) error {
 	if len(d.Status) == 0 {
 		d.Status = json.RawMessage("{}")
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, cluster, agent_version, snapshot_version, last_error, status, certificate_starts_at, certificate_expires_at, ephemeral, settings)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, cluster, agent_version, snapshot_version, last_error, status, certificate_starts_at, certificate_expires_at, certificate_line, ephemeral, settings)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE NOT EXISTS (SELECT FROM removed_certificates WHERE line = $9)
 		ON CONFLICT (name) DO UPDATE SET cluster = excluded.cluster, agent_version = excluded.agent_version,
 			snapshot_version = excluded.snapshot_version, last_error = excluded.last_error,
 			status = excluded.status, certificate_starts_at = excluded.certificate_starts_at,
-			certificate_expires_at = excluded.certificate_expires_at, ephemeral = excluded.ephemeral,
-			settings = excluded.settings, last_seen_at = now()`,
-		d.Name, d.Cluster, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.CertificateStartsAt, d.CertificateExpiresAt, d.Ephemeral, d.Settings)
+			certificate_expires_at = excluded.certificate_expires_at, certificate_line = excluded.certificate_line,
+			ephemeral = excluded.ephemeral, settings = excluded.settings, last_seen_at = now()`,
+		d.Name, d.Cluster, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.CertificateStartsAt, d.CertificateExpiresAt, d.CertificateLine, d.Ephemeral, d.Settings)
 	return err
 }
 
@@ -64,7 +67,7 @@ func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) erro
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
 	// The activity names objects of every workspace: see the functions below.
-	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at, certificate_starts_at, certificate_expires_at, ephemeral
+	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at, certificate_starts_at, certificate_expires_at, certificate_line, ephemeral
 		FROM data_planes ORDER BY name`)
 	if err != nil {
 		return nil, err

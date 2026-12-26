@@ -1075,6 +1075,43 @@ plugins:
 	}
 }
 
+func TestLogsForProducts(t *testing.T) {
+	type request struct{ path, token, body string }
+	received := make(chan request, 100)
+	receiver := serve(t, func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		received <- request{r.URL.Path, r.Header.Get("Authorization") + r.Header.Get("DD-API-KEY"), string(body)}
+	})
+	token := secret(t, "testlogsforproducts", "logs")
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes:
+  - {name: splunk, service: echo, hosts: [HOST], paths: [/splunk]}
+  - {name: datadog, service: echo, hosts: [HOST], paths: [/datadog]}
+plugins:
+  - {name: splunk, plugin: http-log, route: splunk, config: {url: "`+receiver+`/splunk", format: splunk, secret: logs}}
+  - {name: datadog, plugin: http-log, route: datadog, config: {url: "`+receiver+`/datadog", format: datadog, secret: logs}}
+`)
+	for _, product := range []struct{ path, token, body string }{
+		{"/splunk", "Splunk " + token, `"sourcetype":"soaig:access"`},
+		{"/datadog", token, `"ddsource":"soaig"`},
+	} {
+		// The gateway reads its secrets again every 10 seconds.
+		deadline := time.After(20 * time.Second)
+		for got := (request{}); got.token != product.token; {
+			send(t, host, "GET", product.path, "", nil)
+			select {
+			case got = <-received:
+				if got.path == product.path && !strings.Contains(got.body, product.body) {
+					t.Fatalf("%s: %s is missing in %s", product.path, product.body, got.body)
+				}
+			case <-deadline:
+				t.Fatalf("%s: no entry came with the token", product.path)
+			}
+		}
+	}
+}
+
 func TestExchangesToFluentBit(t *testing.T) {
 	type message struct {
 		Headers   map[string]any `json:"headers"`

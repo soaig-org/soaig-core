@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,14 @@ const day = 24 * time.Hour
 // shift moves the dates of the certificate in file, signed again with the key of the
 // authority. It plays the time that passes.
 func shift(t *testing.T, root, file string, start, end time.Duration) {
+	t.Helper()
+	reissue(t, root, file, func(c *x509.Certificate) {
+		c.NotBefore, c.NotAfter = time.Now().Add(start), time.Now().Add(end)
+	})
+}
+
+// reissue changes the certificate in file, signed again with the key of the authority.
+func reissue(t *testing.T, root, file string, change func(*x509.Certificate)) {
 	t.Helper()
 	authority, err := tls.LoadX509KeyPair(filepath.Join(root, "authority", "ca.crt"), filepath.Join(root, "authority", "ca.key"))
 	if err != nil {
@@ -36,7 +45,7 @@ func shift(t *testing.T, root, file string, start, end time.Duration) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificate.NotBefore, certificate.NotAfter = time.Now().Add(start), time.Now().Add(end)
+	change(certificate)
 	der, err := x509.CreateCertificate(rand.Reader, certificate, authority.Leaf, certificate.PublicKey, authority.PrivateKey)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +91,15 @@ func (r renewal) current(t *testing.T) *x509.Certificate {
 // ask plays the connection between both.
 func (r renewal) ask(t *testing.T, c *pki.ControlPlane) func([]byte) ([]byte, []byte, error) {
 	t.Helper()
-	return func(request []byte) ([]byte, []byte, error) { return c.Renew(r.current(t), request) }
+	return func(request []byte) ([]byte, []byte, error) { return renewWith(c, r.current(t), request) }
+}
+
+func renewWith(c *pki.ControlPlane, current *x509.Certificate, der []byte) ([]byte, []byte, error) {
+	request, err := pki.ParseRequest(der)
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.Renew(current, request)
 }
 
 func (r renewal) renew(t *testing.T, want bool) {
@@ -158,7 +175,7 @@ func TestRenewedControlPlane(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(certificate.DNSNames) != 1 || certificate.DNSNames[0] != "cp" {
+		if !slices.Equal(certificate.DNSNames, []string{"cp", pki.ControlPlaneName}) {
 			t.Errorf("names: %v", certificate.DNSNames)
 		}
 		return time.Until(certificate.NotAfter).Round(day)
@@ -268,11 +285,11 @@ func TestRefusedRequests(t *testing.T) {
 	forged := append([]byte{}, good...)
 	forged[len(forged)-1] ^= 1
 	for name, request := range map[string][]byte{"garbage": []byte("x"), "forged": forged} {
-		if _, _, err := c.Renew(r.current(t), request); err == nil {
+		if _, _, err := renewWith(c, r.current(t), request); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, _, err := c.Renew(other.current(t), good); err == nil || !strings.Contains(err.Error(), "another authority") {
+	if _, _, err := renewWith(c, other.current(t), good); err == nil || !strings.Contains(err.Error(), "another authority") {
 		t.Errorf("got %v", err)
 	}
 	// Such a control plane keeps its own certificate too.
@@ -303,7 +320,7 @@ func TestRefusedAnswers(t *testing.T) {
 		}
 	}
 	for name, answer := range map[string]func([]byte) ([]byte, []byte, error){
-		"another name": func(request []byte) ([]byte, []byte, error) { return r.controlPlane(t).Renew(neighbor, request) },
+		"another name": func(request []byte) ([]byte, []byte, error) { return renewWith(r.controlPlane(t), neighbor, request) },
 		"another key": func([]byte) ([]byte, []byte, error) {
 			key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 			return ask(must(x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)))
