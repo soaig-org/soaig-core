@@ -1,4 +1,4 @@
-# 0066. Accept unsigned plugins only where the operator of the gateway agrees
+# 0067. Accept unsigned plugins only where the operator of the gateway agrees
 
 ## Context
 
