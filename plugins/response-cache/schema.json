@@ -7,10 +7,15 @@
   "required": ["ttl"],
   "properties": {
     "ttl": {
-      "description": "Seconds to keep an answer when the service does not say how long, up to a day. With 0, only the answers that the service allows to keep are kept.",
+      "description": "Seconds to keep an answer, up to a day. The duration that the service gives in `Cache-Control` or `Expires` comes first, unless `force_ttl` is on. With 0, only the answers with a duration from the service are kept.",
       "type": "integer",
       "minimum": 0,
       "maximum": 86400
+    },
+    "force_ttl": {
+      "description": "Always keep the answers for `ttl` seconds, whatever duration the service gives, `no-cache` included. Answers with `no-store`, `private` or a cookie are still never kept.",
+      "type": "boolean",
+      "default": false
     },
     "per_client": {
       "description": "Keep the answers of each client apart: by consumer, and by headers Authorization and Cookie. Turn it off only when the service gives everyone the same answers.",
