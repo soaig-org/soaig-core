@@ -115,6 +115,7 @@ func handler() http.Handler {
 	mux.HandleFunc("/connections", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, connections.Load()) })
 	mux.HandleFunc("/upgrade", upgrade)
 	mux.HandleFunc("POST /llm/v1/chat/completions", chat)
+	mux.HandleFunc("POST /llm/v1/embeddings", embeddings)
 	mux.HandleFunc("POST /llm/v1/messages", messages)
 	mux.HandleFunc("POST /oauth/token", token)
 	mux.HandleFunc("/session", func(w http.ResponseWriter, r *http.Request) {
