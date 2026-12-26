@@ -124,7 +124,7 @@ A worker of nginx uses one CPU: it can be full while the machine looks idle. The
         for: 5m
 ```
 
-Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway.
+Then add workers with `SOAIG_WORKERS` if CPUs are free, or a gateway. For the connections alone, raise `SOAIG_WORKER_CONNECTIONS`.
 
 ## Find the problems
 
@@ -405,11 +405,15 @@ Gateway:
 | `SOAIG_TRUSTED_PROXIES` | | Load balancers in front, such as `10.0.0.0/8`, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed. They must replace the `X-Forwarded-Proto` of the client |
 | `SOAIG_REDIS_URL` | | Redis or Valkey for shared quotas, bans and answers of models, such as `rediss://user:password@redis:6379/0` |
 | `SOAIG_WORKERS` | `auto` | Worker processes. Set it when the container has a CPU limit |
+| `SOAIG_WORKER_CONNECTIONS` | `16384` | Connections that each worker can hold, with clients and with services |
 | `SOAIG_UPSTREAM_KEEPALIVE` | `1024` | Idle connections to your APIs that each worker keeps |
 | `SOAIG_MAX_BODY_SIZE` | `10m` | Largest request body of a service without `max_body_size` |
 | `SOAIG_BODY_SIZE_CEILING` | `100m` | Largest `max_body_size` that this gateway applies. A body sent without its length is stored up to there before it is refused. A gRPC call only meets it when it announces its length |
 | `SOAIG_CACHE_SIZE` | `64m` | Memory for the answers that the plugins `response-cache` and `llm-cache` keep |
+| `SOAIG_COUNTERS_SIZE` | `64m` | Memory for the counters, such as those of the quotas |
+| `SOAIG_METRICS_SIZE` | `16m` | Memory for the metrics |
 | `SOAIG_ACCESS_LOG` | `on` | JSON access log on the standard output. A line can come up to a second after its request |
+| `SOAIG_LOG_LEVEL` | `notice` | Least serious messages of the error log: `debug`, `info`, `notice`, `warn`, `error` or `crit` |
 | `SOAIG_HTTP_PORT`, `SOAIG_HTTPS_PORT`, `SOAIG_STATUS_PORT` | `8000`, `8443`, `8100` | Ports. The status port serves `/health`, `/ready`, `/status` and `/metrics`: keep it private |
 
 Control plane:
