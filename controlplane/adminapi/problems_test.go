@@ -128,6 +128,17 @@ func TestProblemsThatTheCallerMayKnow(t *testing.T) {
 	}
 }
 
+func TestProblemsOfAnEarlierWorkspace(t *testing.T) {
+	old := store.Problem{ProblemKey: store.ProblemKey{Kind: "service_failing", Workspace: "shop", Object: "old"}, OfEarlierWorkspace: true}
+	c := watch(t, watched{problems: []store.Problem{old}})
+	if got := c.do("GET", "/v1/problems?state=all", "", http.StatusOK); len(objects(got)) != 1 {
+		t.Errorf("%v", got)
+	}
+	if got := c.as("ada").do("GET", "/v1/problems?state=all", "", http.StatusOK); len(objects(got)) != 0 {
+		t.Errorf("%v", got)
+	}
+}
+
 func TestProblemsWithoutMonitoring(t *testing.T) {
 	c := client{t: t, handler: handler(t, watched{problems: someProblems}, nil)}
 	if got := c.do("GET", "/v1/problems", "", http.StatusOK); len(objects(got)) != 0 || got["monitoring"] != false {
