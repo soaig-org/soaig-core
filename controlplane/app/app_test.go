@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"maps"
@@ -378,7 +379,9 @@ func TestPodsNeedNoCertificate(t *testing.T) {
 func TestControllerNeedsNoToken(t *testing.T) {
 	dir := certificates(t)
 	cluster := testkube.New(t)
-	cluster.Review("a.pod.token", `{"authenticated":true,"audiences":["soaig-control-plane"],"user":{
+	// Like the tokens of Kubernetes, it names its account.
+	podToken := "a." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"system:serviceaccount:soaig:ingress"}`)) + ".token"
+	cluster.Review(podToken, `{"authenticated":true,"audiences":["soaig-control-plane"],"user":{
 		"username":"system:serviceaccount:soaig:ingress","extra":{"authentication.kubernetes.io/pod-name":["ingress-x"]}}}`)
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -407,7 +410,7 @@ func TestControllerNeedsNoToken(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request.Header.Set("Authorization", "Bearer a.pod.token")
+			request.Header.Set("Authorization", "Bearer "+podToken)
 			response, err := client.Do(request)
 			if err != nil {
 				t.Fatal(err)

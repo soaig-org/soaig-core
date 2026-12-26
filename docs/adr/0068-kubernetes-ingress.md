@@ -14,7 +14,7 @@ In a Kubernetes cluster, a team publishes its API with an `Ingress`, a standard 
 - A path whose service cannot be used is a disabled service. Its requests do not fall to a shorter path. A service of the type `ExternalName` is refused: it would let any team reach any host from the gateways.
 - What Soaig does not understand becomes an event on the object. There is no annotation: the plugins do the same work, with a schema.
 - The gateways call the address of the Kubernetes service, not its pods. Kubernetes balances the connections.
-- The control plane recognizes the controller by the token of its pod, as in [0007](0007-pods-identified-by-kubernetes.md). `SOAIG_KUBERNETES_WORKSPACES` gives it one workspace, with its certificates, and nothing else.
+- The control plane recognizes the controller by the token of its pod, as in [0007](0007-pods-identified-by-kubernetes.md). `SOAIG_KUBERNETES_WORKSPACES` gives it one workspace, with its certificates, and nothing else. Kubernetes is only asked about the tokens that name one of these accounts, and an address that sends five wrong ones waits for a minute. A controller that the control plane sees at the same address waits too: its changes come later, and the gateways keep serving.
 - `SOAIG_ADMIN_TLS_LISTEN` opens a second port of the Admin API, in HTTPS, with the certificate that the gateways already check. It is not a certificate for browsers.
 - A route has a `path_type`, `prefix` or `exact`. An exact path goes before every prefix, whatever their priority, as Kubernetes asks.
 - A workspace without a list of hosts accepts certificates for the hosts that its routes name. This changes [0052](0052-certificates-of-workspaces.md), which asked for a list: the hosts of an `Ingress` are not known in advance.

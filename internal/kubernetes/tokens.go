@@ -2,6 +2,8 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -50,6 +52,27 @@ type tokenReviewStatus struct {
 		Username string              `json:"username"`
 		Extra    map[string][]string `json:"extra"`
 	} `json:"user"`
+}
+
+// ClaimedAccount is the service account that a token names, empty when it names none.
+// Nothing proves it: this only avoids asking Kubernetes about the token of a stranger.
+func ClaimedAccount(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	var claims struct {
+		Subject string `json:"sub"`
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || json.Unmarshal(payload, &claims) != nil {
+		return ""
+	}
+	account, found := strings.CutPrefix(claims.Subject, accountPrefix)
+	if !found {
+		return ""
+	}
+	return account
 }
 
 // Verify asks Kubernetes whose token it is, and returns the pod. Any doubt, and
