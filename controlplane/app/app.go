@@ -202,7 +202,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          func() (*x509.Certificate, error) { return pki.Certificate(c.TLSDir) },
 		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c), NewerRelease: updates.Newer,
-		Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
+		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
 }

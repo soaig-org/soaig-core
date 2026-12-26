@@ -20,6 +20,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
+	"github.com/soaig-org/soaig-core/internal/settings"
 )
 
 // Store is what the API needs from the database.
@@ -43,6 +44,7 @@ type Store interface {
 	Apply(ctx context.Context, d *config.Declaration, dryRun bool) ([]config.Change, error)
 	LatestSnapshot(context.Context) (store.Snapshot, error)
 	DataPlanes(context.Context) ([]store.DataPlane, error)
+	GatewaySettings(context.Context) ([]store.GatewaySettings, error)
 	Activities(context.Context) ([]store.Report, error)
 	Findings(context.Context) ([]store.Report, error)
 	TokenBudgets(context.Context) ([]store.Report, error)
@@ -123,6 +125,8 @@ type Options struct {
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose packages may be installed.
 	MarketplaceKeys marketplace.Keys
+	// Settings are the active ones of this control plane, without its secrets.
+	Settings []settings.Setting
 	// Token opens everything, without a user. It creates the first one.
 	Token   string
 	OpenAPI []byte
@@ -211,6 +215,7 @@ func (s *server) fleetRoutes() []route {
 		{"GET /v1/cost-budgets", signedIn, s.listCostBudgets},
 		{"GET /v1/audit", signedIn, s.listChanges},
 		{"GET /v1/problems", signedIn, s.listProblems},
+		{"GET /v1/settings", administrator, s.getSettings},
 
 		{"GET /metrics", signedIn, s.getMetrics},
 		{"GET /v1/snapshot", signedIn, s.getSnapshot},
