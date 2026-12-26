@@ -27,8 +27,12 @@ func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Before the hash of the password, which is slow: a stranger must not ask for it.
 	hash := apikey.Hash(body.Code)
-	if works, err := s.Store.AdminLinkWorks(r.Context(), hash); err != nil || !works {
-		return wrongAdminLink(err)
+	works, err := s.Store.AdminLinkWorks(r.Context(), hash)
+	if err != nil {
+		return err
+	}
+	if !works {
+		return s.refuseAdminLink(r)
 	}
 	if !config.ValidName(body.Name) || body.Name == adminTokenName || body.Name == adminLinkName {
 		return invalidField("name", "is not a valid name")
@@ -36,25 +40,18 @@ func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
 	if err := checkNewPassword("password", body.Password); err != nil {
 		return err
 	}
-	err := s.Store.UseAdminLink(store.WithAuthor(r.Context(), adminLinkName), hash, body.Name, password.Hash(body.Password))
+	err = s.Store.UseAdminLink(store.WithAuthor(r.Context(), adminLinkName), hash, body.Name, password.Hash(body.Password))
 	if errors.Is(err, store.ErrNotFound) {
-		return wrongAdminLink(nil)
+		return s.refuseAdminLink(r)
 	}
 	if err != nil {
 		return err
 	}
-	token, session, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), body.Name, session, expiresAt); err != nil {
-		return err
-	}
-	replySession(w, token, expiresAt)
-	return nil
+	return s.enter(w, r, methodAdminLink, body.Name)
 }
 
-// wrongAdminLink is the answer to a code that opens nothing, unless something else failed.
-func wrongAdminLink(err error) error {
-	if err != nil {
-		return err
-	}
+// refuseAdminLink answers a code that opens nothing.
+func (s *server) refuseAdminLink(r *http.Request) error {
+	s.noteFailure(r, methodAdminLink, "", "wrong_link")
 	return &apiError{http.StatusUnauthorized, "unauthorized", "The link is wrong, was used, or has expired. Run soaig-control-plane admin-link again."}
 }
