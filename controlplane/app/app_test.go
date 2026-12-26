@@ -155,6 +155,23 @@ func TestSMTPFromEnv(t *testing.T) {
 	}
 }
 
+func TestSIEMFromEnv(t *testing.T) {
+	with := func(changes map[string]string) (app.Config, error) {
+		values := map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token}
+		maps.Copy(values, changes)
+		return app.ConfigFromEnv(environment(values))
+	}
+	if c, err := with(nil); err != nil || c.SIEM != nil || c.Monitoring {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if c, err := with(map[string]string{"SOAIG_SIEM_URL": "https://siem.example.com/events", "SOAIG_SIEM_FORMAT": "splunk"}); err != nil || c.SIEM == nil || !c.Monitoring {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if _, err := with(map[string]string{"SOAIG_SIEM_URL": "siem.example.com"}); err == nil {
+		t.Error("an address without scheme is accepted")
+	}
+}
+
 func TestAllowedAddresses(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{
 		"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token,

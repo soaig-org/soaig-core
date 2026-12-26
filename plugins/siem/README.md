@@ -1,6 +1,6 @@
 # siem
 
-Sends the attacks and the refused accesses to the SIEM of a security team, as [OCSF](https://ocsf.io) events. Soaig does not analyze them: it gives them to the product that does.
+Sends the attacks and the refused accesses to the SIEM of a security team, as [OCSF](https://ocsf.io) events. Soaig does not analyze them: it gives them to the product that does. The control plane sends the sign-ins, the audit log and the problems by itself, with `SOAIG_SIEM_URL`.
 
 ```yaml
 plugins:
