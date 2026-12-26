@@ -144,6 +144,18 @@ type Revocations struct {
 
 	mu   sync.Mutex
 	list *x509.RevocationList // nil without file
+	// lines are the ones that an administrator removed, by Line.
+	lines map[string]bool
+}
+
+// Refuse replaces the lines of certificates that an administrator removed.
+func (r *Revocations) Refuse(lines []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lines = make(map[string]bool, len(lines))
+	for _, line := range lines {
+		r.lines[line] = true
+	}
 }
 
 // LoadRevocations reads the list of dir. Without file, nothing is revoked.
@@ -180,10 +192,10 @@ func (r *Revocations) Reload() error {
 	return nil
 }
 
-// Revoked tells whether the list holds a certificate, or the one that it renews.
+// Revoked tells whether the lists hold a certificate, or the one that it renews.
 func (r *Revocations) Revoked(certificate *x509.Certificate) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.list != nil && bytes.Equal(r.list.RawIssuer, certificate.RawIssuer) &&
+	return r.lines[Line(certificate)] || r.list != nil && bytes.Equal(r.list.RawIssuer, certificate.RawIssuer) &&
 		(lists(r.list, certificate.SerialNumber) || lists(r.list, origin(certificate)))
 }

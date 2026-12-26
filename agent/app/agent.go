@@ -52,17 +52,21 @@ func dial(c Config) (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the TLS certificate: %w", err)
 	}
-	options := []grpc.DialOption{
-		grpc.WithTransportCredentials(freshTLS{credentials.NewTLS(tlsConfig), loadTLS}),
+	options := connectionOptions(c, freshTLS{credentials.NewTLS(tlsConfig), loadTLS})
+	if c.TokenFile != "" {
+		options = append(options, grpc.WithPerRPCCredentials(podToken(c.TokenFile)))
+	}
+	return grpc.NewClient(c.ControlPlane, options...)
+}
+
+func connectionOptions(c Config, transport credentials.TransportCredentials) []grpc.DialOption {
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(transport),
 		grpc.WithDefaultServiceConfig(anyControlPlane),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxSnapshotBytes)),
 		grpc.WithConnectParams(grpc.ConnectParams{Backoff: delays(c), MinConnectTimeout: c.ConnectTimeout}),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
 	}
-	if c.TokenFile != "" {
-		options = append(options, grpc.WithPerRPCCredentials(podToken(c.TokenFile)))
-	}
-	return grpc.NewClient(c.ControlPlane, options...)
 }
 
 // delays are the ones of Run: those of gRPC grow to two minutes.
@@ -74,7 +78,13 @@ func delays(c Config) backoff.Config {
 
 // Run connects to the control plane, and reconnects until ctx ends.
 func Run(ctx context.Context, c Config, logger *slog.Logger) error {
-	key, err := pki.LoadVerifyingKey(filepath.Join(c.TLSDir, pki.VerifyingFile))
+	if !enrol(ctx, c, logger) {
+		return nil
+	}
+	if c.Cluster == "" {
+		c.Cluster = identityOf(c).Cluster()
+	}
+	key, err := identityOf(c).VerifyingKey()
 	if err != nil {
 		return fmt.Errorf("loading the snapshot key: %w", err)
 	}

@@ -13,7 +13,9 @@
 [![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 [![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 
-The core of [Soaig](https://soaig.org), “So AI Gateway”: native, minimalist and open source. One gateway for three kinds of traffic:
+[Soaig](https://soaig.org), “So AI Gateway”, is the minimalist API Gateway + APP Gateway + AI Gateway + WAF. First an API gateway that keeps its promises, with a web application firewall inside, then the same rules for your AI agents.
+
+This repository is its core, open source like the rest. One gateway for three kinds of traffic:
 
 - **API**: authentication, quotas, metrics and a [web application firewall](#stop-the-attacks) in front of your APIs.
 - **AI**: your APIs become [tools for AI agents](#offer-an-api-to-ai-agents) over MCP, and the calls to LLM providers get a budget of tokens for each consumer.
@@ -334,6 +336,29 @@ Without a version, it is the newest one that works with your Soaig. The control 
 
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
+## Add a gateway
+
+The control plane creates its keys at its first start, in `SOAIG_TLS_DIR`: give this folder a volume, and save it with the database. A gateway on another machine then only needs a token, which gives it its name, works once and for an hour:
+
+```bash
+export SOAIG_ADMIN_URL=http://localhost:8001 SOAIG_ADMIN_TOKEN=...
+soaigctl join-token edge-1
+```
+
+```bash
+docker run -d --name soaig-gateway --restart unless-stopped -p 8000:8000 \
+  -e SOAIG_CONTROL_PLANE=soaig.example.com:8005 \
+  -e SOAIG_JOIN_TOKEN=soaig_join_... \
+  -v soaig-state:/var/lib/soaig \
+  ltoinel/soaig-gateway
+```
+
+The gateway obtains its certificate, keeps it in `/var/lib/soaig` and renews it. It needs a new token if it loses this folder, or if it stays stopped until its certificate ends. `POST /v1/join-tokens` does the same as the command.
+
+On a single machine, nobody has to carry a token. Give `SOAIG_JOIN_TOKEN_FILE=/etc/soaig/join/token` to the control plane and to the gateway, with a volume on `/etc/soaig/join` that both share: the control plane writes a new token there every half hour.
+
+To remove a gateway, stop it, then run `soaigctl remove-gateway edge-1`. Its certificate is refused within 20 seconds.
+
 ## Share a control plane between projects
 
 One control plane can serve the gateways of a whole company. Each project names its cluster of gateways, and an administrator chooses the workspaces that it serves:
@@ -342,20 +367,24 @@ One control plane can serve the gateways of a whole company. Each project names 
 curl -X PUT http://localhost:8001/v1/clusters/payments \
   -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
   -d '{"workspaces": ["payments"]}'
-soaigctl certs --dir tls --cluster payments # beside the authority of the control plane
+soaigctl join-token --cluster payments --days 90 payments-2026
 ```
 
-The gateways of the project start with `SOAIG_CLUSTER=payments` and that certificate. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with that certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
+The gateways of the project start with this token in `SOAIG_JOIN_TOKEN`, as many times as needed until it ends. `DELETE /v1/join-tokens/payments-2026` revokes it, and the gateways that joined stay. You can also give them the certificate that `soaigctl certs --dir tls --cluster payments` writes, with `SOAIG_CLUSTER=payments`. They receive the content of their workspaces and nothing else. Each one adds a random identifier to the name, and `GET /v1/data-planes?cluster=payments` shows their state. A cluster proves its name with its certificate or, in the Kubernetes of the control plane, with the `service_accounts` that an administrator gives it: this needs `SOAIG_KUBERNETES_SERVICE_ACCOUNTS`. A cluster that nobody declared appears in `GET /v1/clusters` when it connects, and receives an empty configuration.
 
 ## Refuse a stolen gateway
 
-Revoke its name, or the one of its cluster, beside the authority of the control plane:
+`soaigctl remove-gateway edge-1` refuses its certificate, and the ones that renewed it. It works for every gateway that has its own certificate.
+
+The gateways of a cluster may share the one that `soaigctl certs` wrote. Revoke the name of the cluster then, beside the authority of the control plane:
 
 ```bash
-soaigctl certs --dir tls --revoke edge-1
+soaigctl certs --dir tls --revoke payments
 ```
 
-Copy `tls/control-plane/crl.pem` to the `SOAIG_TLS_DIR` of every instance of the control plane. Without restart, the gateway is cut off within 20 seconds and receives nothing more. It still holds its last configuration: change the keys of the consumers that it served. To replace it under the same name, run `soaigctl certs --dir tls --data-plane edge-1` afterwards.
+Copy `tls/control-plane/crl.pem` to the `SOAIG_TLS_DIR` of every instance of the control plane. Without restart, its gateways are cut off within 20 seconds and receive nothing more. To replace them under the same name, run `soaigctl certs --dir tls --cluster payments` afterwards.
+
+A gateway that is refused still holds its last configuration: change the keys of the consumers that it served.
 
 With your own authority, put its list of revoked certificates (CRL, in PEM) in this file. The [protocol](docs/protocol.md) between the gateways and the control plane has the details.
 
@@ -416,6 +445,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`connection-limiting`](plugins/connection-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`data-mapper`](plugins/data-mapper), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
 | Bans | [`ban`](plugins/ban): the addresses that attack, or pass their limits, again and again are refused for a while, on every gateway, with the opinion of AbuseIPDB if you want it. List of the bans in the portal, to lift them | |
+| Security events | [`siem`](plugins/siem): attacks and refused accesses sent to Splunk, Datadog or another SIEM, in the format OCSF. The control plane sends the sign-ins, the audit log and the problems | |
 | Under attack | [`under-attack`](plugins/under-attack): for the time of an attack, the clients with a key pass as usual, and the others are slowed down or refused. It stops by itself, even without the control plane | |
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
@@ -434,7 +464,9 @@ Gateway:
 | --- | --- | --- |
 | `SOAIG_CONTROL_PLANE` | | Address of the control plane, such as `control-plane:8005` |
 | `SOAIG_TOKEN_FILE` | | Token of the Kubernetes pod, presented to the control plane in place of a certificate |
-| `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it |
+| `SOAIG_JOIN_TOKEN` | | Token that gives the gateway its certificate, when it has none |
+| `SOAIG_JOIN_TOKEN_FILE` | | File that holds this token, written by the control plane of the same machine |
+| `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it. Not needed with a token |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
 | `SOAIG_PLUGINS` | `bundled,installed` | Plugins that may run: `bundled` for those of the image, `installed` for those that the control plane installs, or names, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate |
@@ -465,7 +497,8 @@ Control plane:
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
 | `SOAIG_ADMIN_TOKEN` | none | Token that opens everything, for scripts, 32 characters or more. People use an account: see [the first administrator](#create-the-first-administrator) |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
-| `SOAIG_ADMIN_TLS_LISTEN` | | Address where the Admin API and the portal also listen in HTTPS, such as `:8443`, with the certificate that the gateways check: a client needs its `ca.crt` |
+| `SOAIG_ADMIN_TLS_LISTEN` | | Address where the Admin API and the portal also listen in HTTPS, such as `:8443`, with the certificate that the gateways check: a client needs its `ca.crt`, and calls it by one of its names: `soaig-control-plane` when the control plane created its keys |
+| `SOAIG_JOIN_TOKEN_FILE` | | File where the control plane writes a token for the gateways of the same machine, such as `/etc/soaig/join/token`. Whoever reads it can add a gateway |
 | `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. The status pages stay open. Everyone without it |
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
 | `SOAIG_OIDC_ISSUER` | | Address of the OpenID Connect provider. Without it, people sign in with a password |
@@ -484,6 +517,10 @@ Control plane:
 | `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
+| `SOAIG_SIEM_URL` | | Address that receives the security events: who signs in, who changes something, and the problems. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SIEM_FORMAT` | `json` | `json` for a JSON array, `splunk` or `datadog` |
+| `SOAIG_SIEM_TOKEN` | | Token of the receiver |
+| `SOAIG_SIEM_HEADER_NAME`, `SOAIG_SIEM_SCHEME` | | Header of the token and word before it, when the ones of the format do not fit. The scheme `none` is for the token alone |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 | `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
 
@@ -491,7 +528,7 @@ Both read `SOAIG_MARKETPLACE_KEYS`: files with the public keys of other marketpl
 
 An administrator reads the active settings of the control plane and of every gateway with `GET /v1/settings`. The secrets are never there, only whether they are set.
 
-Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. They last 365 days, or the number given with `--days`, from 1 to 3650, and never longer than their authority, which lasts ten years. At half of their life, the control plane renews its own certificate and the ones of the gateways, which keep them in `/var/lib/soaig`: there is nothing to do. It needs `ca.key` in its folder, which `soaigctl certs` writes there: run it once more, with the same options, for an older installation that has no such file. Protect this folder, whoever reads it can create gateways. Without `ca.key`, run the command again before the end, and copy the new `tls.crt` and `tls.key`. The same goes for a gateway that was stopped until its certificate ended. The port 8001 of the Admin API and of the portal speaks plain HTTP: keep it on a private network or behind a TLS proxy.
+Both read their certificates in `SOAIG_TLS_DIR` (`/etc/soaig/tls`). A new control plane creates its own there, and a gateway with a token does not need this folder. Otherwise, `soaigctl certs` creates them, or `soaigctl kubernetes-certs` in a cluster. They last 365 days, or the number given with `--days`, from 1 to 3650, and never longer than their authority, which lasts ten years. At half of their life, the control plane renews its own certificate and the ones of the gateways, which keep them in `/var/lib/soaig`: there is nothing to do. It needs `ca.key` in its folder, which `soaigctl certs` writes there: run it once more, with the same options, for an older installation that has no such file. Protect this folder, whoever reads it can create gateways. Without `ca.key`, run the command again before the end, and copy the new `tls.crt` and `tls.key`. The same goes for a gateway without token that was stopped until its certificate ended. The port 8001 of the Admin API and of the portal speaks plain HTTP: keep it on a private network or behind a TLS proxy.
 
 ## Work on Soaig
 

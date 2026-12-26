@@ -43,9 +43,9 @@ func environment(values map[string]string) func(string) string {
 }
 
 func TestConfigFromEnv(t *testing.T) {
-	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9",
+	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9", "SOAIG_JOIN_TOKEN_FILE": "/join/token",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "SOAIG_KUBERNETES_WORKSPACES": "a:ingress=kubernetes", "SOAIG_ADMIN_TLS_LISTEN": ":10", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
 		ServiceAccounts: []string{"a:b", "c:d"}, Controllers: map[string]string{"a:ingress": "kubernetes"}, AdminTLSListen: ":10", KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
 		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys, Settings: c.Settings}
@@ -171,6 +171,23 @@ func TestSMTPFromEnv(t *testing.T) {
 		if _, err := with(changes); err == nil {
 			t.Errorf("%v is accepted", changes)
 		}
+	}
+}
+
+func TestSIEMFromEnv(t *testing.T) {
+	with := func(changes map[string]string) (app.Config, error) {
+		values := map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token}
+		maps.Copy(values, changes)
+		return app.ConfigFromEnv(environment(values))
+	}
+	if c, err := with(nil); err != nil || c.SIEM != nil || c.Monitoring {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if c, err := with(map[string]string{"SOAIG_SIEM_URL": "https://siem.example.com/events", "SOAIG_SIEM_FORMAT": "splunk"}); err != nil || c.SIEM == nil || !c.Monitoring {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if _, err := with(map[string]string{"SOAIG_SIEM_URL": "siem.example.com"}); err == nil {
+		t.Error("an address without scheme is accepted")
 	}
 }
 

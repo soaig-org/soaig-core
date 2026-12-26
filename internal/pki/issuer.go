@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -52,7 +53,8 @@ func LoadControlPlane(dir string) (*ControlPlane, error) {
 	return c, nil
 }
 
-// TLS requires a client certificate signed by the authority.
+// TLS checks the client certificates, and requires one unless a gateway may join: it has
+// none yet. The synchronization server then checks who may do what.
 func (c *ControlPlane) TLS() (*tls.Config, error) {
 	content, err := os.ReadFile(filepath.Join(c.dir, CAFile))
 	if err != nil {
@@ -71,9 +73,13 @@ func (c *ControlPlane) TLS() (*tls.Config, error) {
 	if _, err := c.current(); err != nil {
 		return nil, err
 	}
+	policy := tls.RequireAndVerifyClientCert
+	if c.ca != nil {
+		policy = tls.VerifyClientCertIfGiven
+	}
 	return &tls.Config{
 		MinVersion:     tls.VersionTLS13,
-		ClientAuth:     tls.RequireAndVerifyClientCert,
+		ClientAuth:     policy,
 		ClientCAs:      pool,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.current() },
 	}, nil
@@ -99,7 +105,9 @@ func (c *ControlPlane) Certificate() (*x509.Certificate, error) {
 func (c *ControlPlane) current() (*tls.Certificate, error) {
 	given, err := reload(c.dir)
 	now := time.Now()
-	if err != nil || c.ca == nil || !due(given.Leaf, now) {
+	// The certificates of the first versions of Soaig do not have the name that a gateway
+	// checks when it joined.
+	if err != nil || c.ca == nil || !due(given.Leaf, now) && slices.Contains(given.Leaf.DNSNames, ControlPlaneName) {
 		return given, err
 	}
 	c.mu.Lock()
@@ -126,19 +134,12 @@ func (c *ControlPlane) current() (*tls.Certificate, error) {
 }
 
 // Renew signs the next certificate of a gateway, whose current one was verified. request is
-// a certificate request (CSR): only its key counts, the name stays the one that the
-// connection proved. It also returns the authority, which may last longer than the one that
+// a certificate request: only its key counts, the name stays the one that the connection
+// proved. It also returns the authority, which may last longer than the one that
 // the gateway knows.
-func (c *ControlPlane) Renew(current *x509.Certificate, request []byte) (cert, authority []byte, err error) {
+func (c *ControlPlane) Renew(current *x509.Certificate, request Request) (cert, authority []byte, err error) {
 	if c.ca == nil {
 		return nil, nil, ErrNoAuthority
-	}
-	parsed, err := x509.ParseCertificateRequest(request)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := parsed.CheckSignature(); err != nil {
-		return nil, nil, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -149,8 +150,8 @@ func (c *ControlPlane) Renew(current *x509.Certificate, request []byte) (cert, a
 		return nil, nil, err
 	}
 	template := next(current)
-	template.URIs = []*url.URL{{Scheme: originScheme, Opaque: origin(current).Text(16)}}
-	cert, err = c.ca.sign(template, parsed.PublicKey, lifetimeOf(current))
+	template.URIs = []*url.URL{{Scheme: originScheme, Opaque: Line(current)}}
+	cert, err = c.ca.sign(template, request.parsed.PublicKey, lifetimeOf(current))
 	return cert, c.ca.pem, err
 }
 
@@ -161,6 +162,9 @@ func next(current *x509.Certificate) *x509.Certificate {
 		KeyUsage: current.KeyUsage, ExtKeyUsage: current.ExtKeyUsage,
 	}
 }
+
+// Line names the certificates that a gateway renewed from the same first one.
+func Line(certificate *x509.Certificate) string { return origin(certificate).Text(16) }
 
 func lifetimeOf(certificate *x509.Certificate) time.Duration {
 	return certificate.NotAfter.Sub(certificate.NotBefore) - clockSkew

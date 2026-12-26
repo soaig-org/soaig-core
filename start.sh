@@ -170,6 +170,8 @@ test_stack() {
   . tests/resilience.sh
   # shellcheck source=tests/clusters.sh
   . tests/clusters.sh
+  # shellcheck source=tests/enrolment.sh
+  . tests/enrolment.sh
   # shellcheck source=tests/marketplace.sh
   . tests/marketplace.sh
   # shellcheck source=tests/acme.sh
