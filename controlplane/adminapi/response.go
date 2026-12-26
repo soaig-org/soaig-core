@@ -62,14 +62,29 @@ func toAPIError(err error) *apiError {
 		return &apiError{http.StatusConflict, "already_exists", "An object with this name already exists."}
 	case errors.Is(err, store.ErrNotEmpty):
 		return &apiError{http.StatusConflict, "not_empty", "The workspace has content, or a cluster serves it."}
-	case errors.Is(err, store.ErrTooManySignUps):
-		return &apiError{http.StatusTooManyRequests, "too_many_sign_ups", "Too many people are signing up. Try again in an hour."}
 	case errors.Is(err, store.ErrNoEncryptionKey):
 		return &apiError{http.StatusConflict, "no_encryption_key", "The control plane has no encryption.key to protect a private key. Run soaigctl certs again, and restart it."}
 	case errors.Is(err, store.ErrExternal):
 		return &apiError{http.StatusConflict, "external", "The identity provider manages this user. Change the rights of their groups."}
 	default:
+		if waiting := tooMany(err); waiting != nil {
+			return waiting
+		}
 		return toGatewayError(err)
+	}
+}
+
+// tooMany returns nil for an error that no wait repairs.
+func tooMany(err error) *apiError {
+	switch {
+	case errors.Is(err, store.ErrTooManySignUps):
+		return &apiError{http.StatusTooManyRequests, "too_many_sign_ups", "Too many people are signing up. Try again in an hour."}
+	case errors.Is(err, store.ErrTooManyCodes):
+		return &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many wrong codes. Wait before you try again, an hour at most."}
+	case errors.Is(err, store.ErrTooManyEmails):
+		return &apiError{http.StatusTooManyRequests, "too_many_codes", "Too many codes were sent. Use the last one, or try again in ten minutes."}
+	default:
+		return nil
 	}
 }
 

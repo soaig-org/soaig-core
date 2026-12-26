@@ -102,6 +102,10 @@ type CostBudget struct {
 	AlertAt float64
 	// Blocks is true when the gateways refuse the calls once it is spent.
 	Blocks bool
+	// EachConsumer is true when Consumer has this budget for itself. It is empty for the
+	// calls without consumer.
+	EachConsumer bool
+	Consumer     string
 }
 
 // Certificate is the one that the gateways use for a host.
@@ -279,14 +283,27 @@ func budgets(o Observation) []store.FoundProblem {
 	return problems
 }
 
+// owner names the budget in a problem, and says whose calls it covers.
+func (b CostBudget) owner() (object, who string) {
+	switch {
+	case !b.EachConsumer:
+		return b.Name, ""
+	case b.Consumer == "":
+		return b.Name, " without consumer"
+	default:
+		return b.Name + "/" + b.Consumer, " of the consumer " + b.Consumer
+	}
+}
+
 // costBudgets keeps the first warning once the budget is spent: an email that says that it
 // has ended would mislead.
 func costBudgets(o Observation) []store.FoundProblem {
 	var problems []store.FoundProblem
 	for _, b := range o.CostBudgets {
+		object, who := b.owner()
 		add := func(is bool, kind, format string, args ...any) {
 			if is {
-				key := store.ProblemKey{Kind: kind, Workspace: b.Workspace, Object: b.Name}
+				key := store.ProblemKey{Kind: kind, Workspace: b.Workspace, Object: object}
 				problems = append(problems, found(key, fmt.Sprintf(format, args...)))
 			}
 		}
@@ -294,8 +311,8 @@ func costBudgets(o Observation) []store.FoundProblem {
 		if b.Blocks {
 			effect = "The gateways refuse the calls until the end of the month."
 		}
-		add(b.Spent >= b.Budget*b.AlertAt, CostBudgetNearlySpent, "The calls spent %.0f%% or more of the budget %s for this month.", b.AlertAt*100, b.Name)
-		add(b.Spent >= b.Budget, CostBudgetSpent, "The budget %s of %.2f %s is spent for this month. %s", b.Name, b.Budget, b.Currency, effect)
+		add(b.Spent >= b.Budget*b.AlertAt, CostBudgetNearlySpent, "The calls%s spent %.0f%% or more of the budget %s for this month.", who, b.AlertAt*100, b.Name)
+		add(b.Spent >= b.Budget, CostBudgetSpent, "The calls%s spent the budget %s of %.2f %s for this month. %s", who, b.Name, b.Budget, b.Currency, effect)
 	}
 	return problems
 }

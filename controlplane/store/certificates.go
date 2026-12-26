@@ -100,12 +100,13 @@ func listCertificates(ctx context.Context, q querier, condition string, args ...
 var sealedTables = []struct{ name, owner, lost string }{
 	{"certificates", "'certificate/' || workspace || '/' || name", ""},
 	{"automatic_certificates", "'automatic/' || host", "UPDATE automatic_certificates SET chain = NULL, private_key = NULL, next_at = now()"},
+	{"authenticators", "'authenticator/' || user_name", ""},
 	{"acme_accounts", "'acme/' || directory", "DELETE FROM acme_accounts"},
 }
 
-// UseKeys gives the keys that encrypt the private keys of the certificates, and encrypts
-// again with the first one what another had encrypted. Without it, or with nil, the store
-// accepts no certificate.
+// UseKeys gives the keys that encrypt the private keys of the certificates and the secrets of
+// the authenticators, and encrypts again with the first one what another had encrypted.
+// Without it, or with nil, the store accepts neither.
 func (s *Store) UseKeys(ctx context.Context, keys *keyring.Keyring) error {
 	s.keys = keys
 	if keys == nil {
@@ -113,7 +114,7 @@ func (s *Store) UseKeys(ctx context.Context, keys *keyring.Keyring) error {
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Another instance may replace a certificate now.
-		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
 		for _, table := range sealedTables {
@@ -163,7 +164,7 @@ func (s *Store) open(c savedCertificate) ([]byte, error) {
 	return s.keys.Open(c.PrivateKey, c.owner())
 }
 
-// KeepsCertificates tells whether the store has a key to encrypt them.
+// KeepsCertificates tells whether the store has a key to encrypt them, and the authenticators.
 func (s *Store) KeepsCertificates() bool { return s.keys != nil }
 
 // Certificates lists the certificates of a workspace by name.

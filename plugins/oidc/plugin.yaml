@@ -1,0 +1,10 @@
+name: oidc
+version: 0.1.0
+author: Soaig
+summary: Protects APIs and web applications with an OpenID Connect provider, from its address alone.
+category: authentication
+priority: 1005
+phases: [access]
+scopes: [global, service, route]
+protocols: [http, grpc]
+soaig: ">=0.9.0 <1.0.0"

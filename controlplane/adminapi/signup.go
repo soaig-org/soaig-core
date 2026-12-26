@@ -213,7 +213,10 @@ func (s *server) acceptSignUp(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return signUpProblem(err)
 	}
-	return s.enter(w, r, method, user)
+	if method == methodOIDC {
+		return s.enter(w, r, method, user)
+	}
+	return s.askSecondFactor(w, r, user, true)
 }
 
 func (s *server) createExternalAccount(ctx context.Context, account newAccount) (user string, err error) {
@@ -247,7 +250,7 @@ func (s *server) createLocalAccount(ctx context.Context, account newAccount) (us
 }
 
 func checkLabel(name string) error {
-	if !validLabel.MatchString(name) || name == adminTokenName {
+	if !validLabel.MatchString(name) || name == adminTokenName || name == adminLinkName {
 		return invalidField("name", "must have lowercase letters, digits and hyphens only, 63 at most")
 	}
 	return nil

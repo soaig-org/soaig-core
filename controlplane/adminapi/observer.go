@@ -127,7 +127,7 @@ func (s *server) observeCostBudgets(ctx context.Context, o *monitoring.Observati
 		limit, _ := b.Budget.Float64()
 		o.CostBudgets = append(o.CostBudgets, monitoring.CostBudget{
 			Workspace: b.Workspace, Name: b.Name, Currency: b.Currency, Spent: spent, Budget: limit, AlertAt: b.AlertAt,
-			Blocks: b.OverBudget == config.BlockOverBudget,
+			Blocks: b.OverBudget == config.BlockOverBudget, EachConsumer: b.EachConsumer, Consumer: b.Consumer,
 		})
 	}
 	return err

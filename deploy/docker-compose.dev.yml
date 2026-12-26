@@ -169,6 +169,8 @@ services:
 
   test-integration:
     profiles: [test]
+    # The tests write it in YAML: the number of the container may read as a number there.
+    hostname: test-integration
     image: soaig-test-go:dev
     entrypoint: [go, test, -count=1, -tags=integration, ./tests/integration]
     environment:

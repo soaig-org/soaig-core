@@ -106,6 +106,9 @@ func TestExternalUsers(t *testing.T) {
 	if _, err := s.UpdateUser(ctx, "ada", store.ProfileUpdate{}, store.Rights{Administrator: true}, ""); !errors.Is(err, store.ErrExternal) {
 		t.Errorf("got %v", err)
 	}
+	if err := s.ResetAuthenticator(ctx, "ada"); !errors.Is(err, store.ErrExternal) {
+		t.Errorf("got %v", err)
+	}
 
 	// Without the group, the code and the sessions are worth nothing.
 	if err := s.OpenSession(ctx, "ada", "open", later); err != nil {

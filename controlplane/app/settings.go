@@ -9,7 +9,7 @@ import (
 // Definitions lists what ConfigFromEnv reads, for the administrators who look at it.
 var Definitions = []settings.Definition{
 	{Name: "SOAIG_DATABASE_URL", Secret: true, Description: "Address of PostgreSQL."},
-	{Name: "SOAIG_ADMIN_TOKEN", Secret: true, Description: "First administrator token."},
+	{Name: "SOAIG_ADMIN_TOKEN", Secret: true, Description: "Administrator token. Without a value, only users come in."},
 	{Name: "SOAIG_ADMIN_LISTEN", Default: ":8001", Description: "Address where the Admin API listens."},
 	{Name: "SOAIG_ADMIN_TLS_LISTEN", Description: "Address where the Admin API also listens in HTTPS, with the certificate that the gateways check."},
 	{Name: "SOAIG_SYNC_LISTEN", Default: ":8005", Description: "Address where the gateways connect."},

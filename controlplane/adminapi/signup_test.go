@@ -218,6 +218,9 @@ func (brokenSignUp) AcceptExternalUser(context.Context, store.ExternalUser, stor
 	return store.ErrNoRole
 }
 func (brokenSignUp) OpenSession(context.Context, string, string, time.Time) error { return errBroken }
+func (brokenSignUp) UserFactors(context.Context, string) (store.UserFactors, error) {
+	return store.UserFactors{}, nil
+}
 
 func TestSignUpWithoutDatabase(t *testing.T) {
 	with := func(s brokenSignUp) client { return client{t: t, handler: handlerWith(t, s, withSignUp)} }

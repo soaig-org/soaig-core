@@ -194,9 +194,19 @@ plugins:
   - {name: quota, plugin: rate-limiting, route: orders, priority: 1100, config: {by: ip, limits: [{window: minute, limit: 60}]}}
 ```
 
-This quota also counts the requests that `key-auth` then refuses. Be careful with what depends on another plugin: before `key-auth` or `jwt`, nobody knows the consumer. That is why a plugin limited to a consumer has no `priority`. `GET /v1/plugins` gives the number of each type. A gateway of version 0.4.0 or earlier ignores this field.
+This quota also counts the requests that `key-auth` then refuses. Be careful with what depends on another plugin: before `key-auth`, `jwt` or `oidc`, nobody knows the consumer. That is why a plugin limited to a consumer has no `priority`. `GET /v1/plugins` gives the number of each type. A gateway of version 0.4.0 or earlier ignores this field.
 
-Give each person an account rather than this token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
+### Create the first administrator
+
+Beside the control plane, `soaig-control-plane admin-link` writes a link that opens the portal. Choose a name and a password there:
+
+```bash
+docker exec soaig-control-plane soaig-control-plane admin-link
+```
+
+The link works once, for an hour. The same command helps an administrator who lost a password: with the name of an account that exists, it gets the new password and all the rights, and loses its authenticator application. `SOAIG_PUBLIC_URL` gives the link its address. Without it, the link opens the portal on the machine itself.
+
+Give each person an account rather than the administrator token. An `editor` changes a workspace, a `viewer` reads it, and the audit log keeps who changed what.
 
 ```bash
 curl -X POST http://localhost:8001/v1/users \
@@ -226,6 +236,21 @@ curl -X PUT http://localhost:8001/v1/sign-up \
 ```
 
 Someone who chooses the name `shop` gets the workspace `shop`, which only serves `shop.apis.example.com`. Point `*.apis.example.com` to the gateways. An `editor` can make the gateways call any address that they reach: only list domains whose people you trust with this network.
+
+An administrator can require a second factor from everyone who signs in with a password, on the page of the users in the portal or through the API:
+
+```bash
+curl -X PUT http://localhost:8001/v1/second-factor \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -d '{"methods": ["app", "email"]}'
+```
+
+- `app` is a code of an authenticator application: Google Authenticator, Microsoft Authenticator or any other that knows TOTP. Each person scans a QR code at their next sign in, and receives ten recovery codes. The control plane needs `encryption.key`, like the certificates below.
+- `email` is a code sent to the address of the user. The control plane needs `SOAIG_SMTP_SERVER`.
+- With both, people start with the email, and may add an application on the page of their account. It then replaces the email.
+- An empty list asks for the password alone, which is the default.
+
+Every change closes the sessions of the others. The people of the identity provider keep the second factor of this provider. The tokens and `SOAIG_ADMIN_TOKEN` work without one: a script cannot answer. For someone who lost their application and their recovery codes, `DELETE /v1/users/ada/authenticator` removes it. If no administrator can sign in any more, use the command `admin-link` above.
 
 Workspaces share the hosts and the paths of the gateways. Without a limit, the route of an `editor` can take the traffic of another workspace. An administrator reserves hosts for a workspace, in the portal or through the API:
 
@@ -260,7 +285,7 @@ jq -n --rawfile certificate shop.crt --rawfile private_key shop.key '$ARGS.named
 The certificate must name a host of the workspace: one of its list or, without a list, one that its routes name. It is only used for these hosts, 10 seconds later at most. Another `PUT` replaces it, without a restart. `GET /v1/workspaces/shop/certificates` tells when each one expires, never its private key.
 
 - Start the gateways with `SOAIG_HTTPS=on`, or with a default certificate.
-- The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates must be added again.
+- The private keys are encrypted in the database with `encryption.key`, in the `SOAIG_TLS_DIR` of the control plane. An installation made before this file needs `soaigctl certs` again, with the same options. Keep a copy of it: without this file, the certificates and the authenticator applications must be added again.
 - The Admin API refuses a private key that comes in clear from another machine. Open its HTTPS port with `SOAIG_ADMIN_TLS_LISTEN`, or put it behind a proxy with HTTPS that sets `X-Forwarded-Proto`, and name this proxy in `SOAIG_ADMIN_TRUSTED_PROXIES`.
 
 The control plane can also obtain them from [Let's Encrypt](https://letsencrypt.org), and renew them in time:
@@ -451,7 +476,7 @@ The gateway serves from memory. When the control plane or the database is down, 
 | --- | --- | --- |
 | Routing | Hosts, wildcards, path prefixes, exact paths, methods, headers, gRPC services and methods | TCP services |
 | Upstreams | Weights, retries and timeouts by service or route, health checks, largest request body by service, DNS, connection reuse, HTTPS, streams, WebSocket, gRPC | Circuit breaker |
-| Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`connection-limiting`](plugins/connection-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`data-mapper`](plugins/data-mapper), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
+| Plugins | [`key-auth`](plugins/key-auth), [`jwt`](plugins/jwt), [`oidc`](plugins/oidc), [`acl`](plugins/acl), [`rate-limiting`](plugins/rate-limiting), [`connection-limiting`](plugins/connection-limiting), [`response-cache`](plugins/response-cache), [`cors`](plugins/cors), [`correlation-id`](plugins/correlation-id), [`prometheus`](plugins/prometheus), [`ip-restriction`](plugins/ip-restriction), [`geoip`](plugins/geoip) to allow or deny countries, [`request-size-limiting`](plugins/request-size-limiting), [`request-transformer`](plugins/request-transformer), [`response-transformer`](plugins/response-transformer), [`data-mapper`](plugins/data-mapper), [`http-log`](plugins/http-log), [`fluent-bit`](plugins/fluent-bit), [`opentelemetry`](plugins/opentelemetry), [`mock`](plugins/mock) | Shared secrets for JWT |
 | Web application firewall | [`waf`](plugins/waf), with the OWASP Core Rule Set: detection or blocking by route, exceptions by rule and field, attacks of the last day in the portal | Inspection of the answers |
 | Bans | [`ban`](plugins/ban): the addresses that attack, or pass their limits, again and again are refused for a while, on every gateway, with the opinion of AbuseIPDB if you want it. List of the bans in the portal, to lift them | |
 | Security events | [`siem`](plugins/siem): attacks and refused accesses sent to Splunk, Datadog or another SIEM, in the format OCSF. The control plane sends the sign-ins, the audit log and the problems | |
@@ -459,11 +484,11 @@ The gateway serves from memory. When the control plane or the database is down, 
 | AI agents | APIs offered as MCP tools, from an OpenAPI document, with an interface for their answers (MCP Apps) | Your own interfaces |
 | Services of others | [`upstream-auth`](plugins/upstream-auth): your clients call a SaaS with their own key, and the gateway presents its API token, its password or its OAuth 2.0 token | An account of the service for each person |
 | LLM gateway | [`llm-proxy`](plugins/llm-proxy) for OpenAI, Anthropic, Mistral, Gemini, Ollama and compatible services, with nothing else to write, [`token-budget`](plugins/token-budget) by consumer, with the consumption in an API, [`agent-guard`](plugins/agent-guard) against loops, [`llm-cache`](plugins/llm-cache) for the calls that come back, [`semantic-cache`](plugins/semantic-cache) for the questions that come back in other words, another provider when one fails | Masking of secrets |
-| Costs | [`pricing`](plugins/pricing): a price for each call by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month that warns or refuses the calls | Price of the tokens of a model |
+| Costs | [`pricing`](plugins/pricing): a price for each call and for the tokens of the models, by service, route or consumer, what each month cost, in the portal, in an API and as a CSV file, and a budget by month, for an API or for each consumer, that warns or refuses the calls | |
 | Kubernetes | Helm chart, gateways identified by their pod, `Ingress` objects with their certificates, from the workspace that they fill | Gateway API |
 | Quotas | Per consumer, address, header or route, on each gateway or shared between them | Redis Cluster |
 | HTTPS | Certificates by host, from files, given to a workspace or obtained from Let's Encrypt, renewed without restart | Wildcards from Let's Encrypt |
-| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
+| Administration | Portal with accounts, REST API, workspaces, declarative files, state and version of the gateways, map of the infrastructure with the status of the services, clusters that receive only their workspaces, users with a role by workspace, hosts reserved for a workspace, plugins allowed in a workspace, audit log, single sign-on, second factor, detection of the problems, sent by email, public status pages, and MCP server for the agents that watch | |
 
 ## Settings
 
@@ -504,7 +529,7 @@ Control plane:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
-| `SOAIG_ADMIN_TOKEN` | required | First administrator token, 32 characters or more. Use it to create the users, then give each person their own account |
+| `SOAIG_ADMIN_TOKEN` | none | Token that opens everything, for scripts, 32 characters or more. People use an account: see [the first administrator](#create-the-first-administrator) |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
 | `SOAIG_ADMIN_TLS_LISTEN` | | Address where the Admin API and the portal also listen in HTTPS, such as `:8443`, with the certificate that the gateways check: a client needs its `ca.crt`, and calls it by one of its names: `soaig-control-plane` when the control plane created its keys |
 | `SOAIG_JOIN_TOKEN_FILE` | | File where the control plane writes a token for the gateways of the same machine, such as `/etc/soaig/join/token`. Whoever reads it can add a gateway |
@@ -522,7 +547,7 @@ Control plane:
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
 | `SOAIG_MONITORING` | `off` | Looks for problems every 10 seconds, for `/v1/problems` and `/metrics` |
 | `SOAIG_MCP` | `off` | Opens `/mcp` to AI agents, to read only. Also turns `SOAIG_MONITORING` on |
-| `SOAIG_SMTP_SERVER` | | Server that sends the problems and the sign-up links by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SMTP_SERVER` | | Server that sends the problems, the sign-up links and the sign-in codes by email, such as `smtp.example.com:587`. Also turns `SOAIG_MONITORING` on |
 | `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |

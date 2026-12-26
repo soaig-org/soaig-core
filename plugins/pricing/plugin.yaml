@@ -1,10 +1,10 @@
 name: pricing
-version: 0.2.0
+version: 0.3.0
 author: Soaig
-summary: Gives a price to each call and a budget to each API, for a cost by month, consumer and service.
+summary: Gives a price to the calls and to the tokens of the models, and a budget to each API and consumer.
 category: traffic
 priority: 5
 phases: [access, log]
 scopes: [global, service, route, consumer]
 protocols: [http, grpc]
-soaig: ">=0.7.0 <1.0.0"
+soaig: ">=0.9.0 <1.0.0"
