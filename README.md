@@ -13,7 +13,9 @@
 [![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 [![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 
-The core of [Soaig](https://soaig.org), “So AI Gateway”: native, minimalist and open source. One gateway for three kinds of traffic:
+[Soaig](https://soaig.org), “So AI Gateway”, is the minimalist API Gateway + APP Gateway + AI Gateway + WAF. First an API gateway that keeps its promises, with a web application firewall inside, then the same rules for your AI agents.
+
+This repository is its core, open source like the rest. One gateway for three kinds of traffic:
 
 - **API**: authentication, quotas, metrics and a [web application firewall](#stop-the-attacks) in front of your APIs.
 - **AI**: your APIs become [tools for AI agents](#offer-an-api-to-ai-agents) over MCP, and the calls to LLM providers get a budget of tokens for each consumer.
