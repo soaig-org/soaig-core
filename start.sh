@@ -204,9 +204,9 @@ test_images() {
   compose run --rm --use-aliases test-integration
 }
 
-# The demonstration of the production images: the ones of SOAIG_GATEWAY_IMAGE and
-# SOAIG_CONTROL_PLANE_IMAGE, or new ones made from the sources.
-demo() {
+# Makes the image of the demonstration out of the production images: the ones of
+# SOAIG_GATEWAY_IMAGE and SOAIG_CONTROL_PLANE_IMAGE, or new ones made from the sources.
+build_demo() {
   if [ -z "${SOAIG_GATEWAY_IMAGE:-}" ]; then
     SOAIG_GATEWAY_IMAGE=soaig-gateway:local
     docker build --quiet --file docker/gateway.Dockerfile --tag "$SOAIG_GATEWAY_IMAGE" . > /dev/null
@@ -215,11 +215,19 @@ demo() {
     SOAIG_CONTROL_PLANE_IMAGE=soaig-control-plane:local
     docker build --quiet --file docker/control-plane.Dockerfile --tag "$SOAIG_CONTROL_PLANE_IMAGE" . > /dev/null
   fi
-  docker build --quiet --file docker/demo.Dockerfile --tag soaig-demo --build-arg "GATEWAY_IMAGE=$SOAIG_GATEWAY_IMAGE" \
+  docker build --quiet --file docker/demo.Dockerfile --tag "$SOAIG_DEMO_IMAGE" --build-arg "GATEWAY_IMAGE=$SOAIG_GATEWAY_IMAGE" \
     --build-arg "CONTROL_PLANE_IMAGE=$SOAIG_CONTROL_PLANE_IMAGE" . > /dev/null
+}
+
+# Starts the image named by SOAIG_DEMO_IMAGE, or a new one.
+demo() {
+  if [ -z "${SOAIG_DEMO_IMAGE:-}" ]; then
+    SOAIG_DEMO_IMAGE=soaig-demo:local
+    build_demo
+  fi
   docker rm --force soaig-demo > /dev/null 2>&1 || true
   docker run --detach --name soaig-demo --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-    --memory 768m --pids-limit 200 --publish "127.0.0.1:${SOAIG_DEMO_PORT:-8080}:8080" soaig-demo > /dev/null
+    --memory 768m --pids-limit 200 --publish "127.0.0.1:${SOAIG_DEMO_PORT:-8080}:8080" "$SOAIG_DEMO_IMAGE" > /dev/null
   attempts=60
   until [ "$(docker inspect --format '{{.State.Health.Status}}' soaig-demo)" = healthy ]; do
     attempts=$((attempts - 1))

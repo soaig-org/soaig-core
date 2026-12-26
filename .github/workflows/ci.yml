@@ -152,6 +152,7 @@ jobs:
     env:
       SOAIG_GATEWAY_IMAGE: localhost:5000/soaig-gateway:ci
       SOAIG_CONTROL_PLANE_IMAGE: localhost:5000/soaig-control-plane:ci
+      SOAIG_DEMO_IMAGE: localhost:5000/soaig-demo:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,6 +169,7 @@ jobs:
             type=ref,event=branch
             type=ref,event=pr
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: gateway
         with:
           context: .
           file: docker/gateway.Dockerfile
@@ -177,6 +179,7 @@ jobs:
           build-args: VERSION=${{ steps.metadata.outputs.version }}
           outputs: type=oci,tar=false,dest=${{ runner.temp }}/images/gateway
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: control-plane
         with:
           context: .
           file: docker/control-plane.Dockerfile
@@ -185,18 +188,34 @@ jobs:
           labels: ${{ steps.metadata.outputs.labels }}
           build-args: VERSION=${{ steps.metadata.outputs.version }}
           outputs: type=oci,tar=false,dest=${{ runner.temp }}/images/control-plane
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/demo.Dockerfile
+          # The two images above. These names exist nowhere else: the build fails
+          # rather than take the published images.
+          build-args: |
+            GATEWAY_IMAGE=built-gateway
+            CONTROL_PLANE_IMAGE=built-control-plane
+          build-contexts: |
+            built-gateway=oci-layout://${{ runner.temp }}/images/gateway@${{ steps.gateway.outputs.digest }}
+            built-control-plane=oci-layout://${{ runner.temp }}/images/control-plane@${{ steps.control-plane.outputs.digest }}
+          provenance: mode=max
+          sbom: true
+          labels: ${{ steps.metadata.outputs.labels }}
+          outputs: type=oci,tar=false,dest=${{ runner.temp }}/images/demo
       - name: Load the images
         run: |
           docker buildx imagetools create --tag "$SOAIG_GATEWAY_IMAGE" "oci-layout://$RUNNER_TEMP/images/gateway"
           docker buildx imagetools create --tag "$SOAIG_CONTROL_PLANE_IMAGE" "oci-layout://$RUNNER_TEMP/images/control-plane"
+          docker buildx imagetools create --tag "$SOAIG_DEMO_IMAGE" "oci-layout://$RUNNER_TEMP/images/demo"
           docker pull --quiet "$SOAIG_GATEWAY_IMAGE"
           docker pull --quiet "$SOAIG_CONTROL_PLANE_IMAGE"
+          docker pull --quiet "$SOAIG_DEMO_IMAGE"
       - name: Integration tests on the production images
         run: ./start.sh test images
-      - name: Public demonstration, made of the production images
+      - name: Public demonstration
         run: ./start.sh test demo
-        env:
-          BUILDX_BUILDER: default # the only one that sees the images loaded above
       - name: Known vulnerabilities, gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -208,6 +227,13 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: localhost:5000/soaig-control-plane:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Known vulnerabilities, demonstration
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: localhost:5000/soaig-demo:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
@@ -240,7 +266,7 @@ jobs:
           pattern: images-*
       - name: Join the architectures
         run: |
-          for image in gateway control-plane; do
+          for image in gateway control-plane demo; do
             docker buildx imagetools create --tag "localhost:5000/$image:ci" \
               "oci-layout://images-amd64/$image" "oci-layout://images-arm64/$image"
             docker buildx imagetools inspect "localhost:5000/$image:ci"

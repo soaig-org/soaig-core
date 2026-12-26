@@ -35,8 +35,9 @@ jobs:
       contents: read
       id-token: write # keyless signature
     strategy:
+      fail-fast: false # an image that fails does not stop the others halfway
       matrix:
-        image: [gateway, control-plane]
+        image: [gateway, control-plane, demo]
     steps:
       # The images that the job "ci" has just tested.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

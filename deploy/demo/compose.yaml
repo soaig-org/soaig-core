@@ -1,16 +1,10 @@
 # The demonstration on a server, behind a proxy that gets its certificate by itself:
-#   DEMO_DOMAIN=demo.example.com docker compose -f deploy/demo/compose.yaml up --detach
+#   DEMO_DOMAIN=demo.example.com docker compose up --detach
 name: soaig-demo
 
 services:
   demo:
-    image: soaig-demo
-    build:
-      context: ../..
-      dockerfile: docker/demo.Dockerfile
-      args:
-        GATEWAY_IMAGE: "${SOAIG_GATEWAY_IMAGE:-ltoinel/soaig-gateway:latest}"
-        CONTROL_PLANE_IMAGE: "${SOAIG_CONTROL_PLANE_IMAGE:-ltoinel/soaig-control-plane:latest}"
+    image: ${SOAIG_DEMO_IMAGE:-ltoinel/soaig-demo:latest}
     environment:
       # Starts again as new every day.
       DEMO_LIFETIME: 1d
