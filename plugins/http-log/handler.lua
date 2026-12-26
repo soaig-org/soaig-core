@@ -10,6 +10,8 @@ end
 function _M.prepare(config)
   return {
     secret = config.secret,
+    -- A configuration saved before the option existed sends everything.
+    ratio = config.sampling_ratio or 1,
     receiver = soaig.receiver.new({
       name = _M.name, config = config, sourcetype = "soaig:access", attribute = "soaig",
       time_of = started_at,
@@ -22,8 +24,22 @@ function _M.secrets(conf)
   return { conf.secret }
 end
 
+--- Whether the request must be known: it failed, a service failed before another one
+-- answered, or a plugin found something. A failed gRPC call has the status of its error.
+local function matters()
+  return soaig.response.status() >= 400 or soaig.request.failures() ~= nil or #soaig.findings.list() > 0
+end
+
 function _M.log(conf)
-  conf.receiver:push(soaig.request.summary())
+  local sampled = conf.ratio < 1 and not matters()
+  if sampled and math.random() >= conf.ratio then
+    return
+  end
+  local entry = soaig.request.summary()
+  if sampled then
+    entry.sampling_ratio = conf.ratio
+  end
+  conf.receiver:push(entry)
 end
 
 return _M
