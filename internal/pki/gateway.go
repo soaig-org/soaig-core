@@ -38,16 +38,21 @@ type Gateway struct {
 type identity struct {
 	certificate *tls.Certificate
 	authorities []byte
+	// joined is true for a gateway that has no file, and joined with a token.
+	joined bool
 }
 
 // current returns the renewed certificate, unless the administrator gave another one since.
 func (g Gateway) current() (identity, error) {
+	renewed, extended, missing := g.renewed()
 	authorities, err := os.ReadFile(filepath.Join(g.Dir, CAFile))
+	if errors.Is(err, os.ErrNotExist) && missing == nil {
+		return identity{certificate: renewed, authorities: extended, joined: true}, nil
+	}
 	if err != nil {
 		return identity{}, err
 	}
 	given, err := reload(g.Dir)
-	renewed, extended, missing := g.renewed()
 	if missing == nil && (err != nil || bytes.Equal(given.Leaf.RawSubject, renewed.Leaf.RawSubject) && !given.Leaf.NotBefore.After(renewed.Leaf.NotBefore)) {
 		return identity{certificate: renewed, authorities: slices.Concat(authorities, []byte("\n"), extended)}, nil
 	}
@@ -83,13 +88,17 @@ func (g Gateway) TLS() (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", g.Dir, err)
 	}
-	return &tls.Config{
+	config := &tls.Config{
 		MinVersion: tls.VersionTLS13, RootCAs: pool,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 			latest, err := g.current()
 			return latest.certificate, err
 		},
-	}, nil
+	}
+	if current.joined {
+		config.ServerName = ControlPlaneName
+	}
+	return config, nil
 }
 
 // AnonymousTLS only trusts the authority of dir, and presents no certificate.
@@ -114,49 +123,58 @@ func (g Gateway) Renew(ask func(request []byte) (cert, authority []byte, err err
 		return false, err
 	}
 	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
-	cert, extended, err := ask(must(x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)))
+	cert, extended, err := ask(newRequest(key))
 	if err != nil {
 		return false, err
 	}
-	if err := current.accepts(cert, extended, key); err != nil {
+	next, err := verify(cert, extended, current.authorities, key)
+	if err == nil && !bytes.Equal(next.RawSubject, current.certificate.Leaf.RawSubject) {
+		err = errors.New("it has another name")
+	}
+	if err != nil {
 		return false, fmt.Errorf("the new certificate is refused: %w", err)
 	}
-	// The authority first: it also works with the previous certificate.
-	return true, errors.Join(
-		g.Write(filepath.Join(g.State, renewedAuthorityFile), extended),
+	return true, g.keep(cert, extended, key)
+}
+
+func newRequest(key *ecdsa.PrivateKey) []byte {
+	return must(x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key))
+}
+
+// keep writes the authority first: it also works with the previous certificate.
+func (g Gateway) keep(cert, authority []byte, key *ecdsa.PrivateKey) error {
+	return errors.Join(
+		g.Write(filepath.Join(g.State, renewedAuthorityFile), authority),
 		g.Write(filepath.Join(g.State, renewedFile), append(cert, encodePrivate(key)...)),
 	)
 }
 
-// accepts checks a new certificate as the control plane will. An authority with another key
-// is not the same one, whatever the control plane says.
-func (i identity) accepts(cert, extended []byte, key *ecdsa.PrivateKey) error {
+// verify checks a new certificate as the control plane will. An authority whose key is not
+// one of known is refused, whatever the control plane says.
+func verify(cert, extended, known []byte, key *ecdsa.PrivateKey) (*x509.Certificate, error) {
 	pair, err := tls.X509KeyPair(cert, encodePrivate(key))
 	if err != nil {
-		return err
-	}
-	if !bytes.Equal(pair.Leaf.RawSubject, i.certificate.Leaf.RawSubject) {
-		return errors.New("it has another name")
+		return nil, err
 	}
 	block, _ := pem.Decode(extended)
 	if block == nil {
-		return errors.New("it comes without its authority")
+		return nil, errors.New("it comes without its authority")
 	}
 	authority, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	known, err := parseCertificates(i.authorities)
+	trusted, err := parseCertificates(known)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !slices.ContainsFunc(known, func(k *x509.Certificate) bool {
+	if !slices.ContainsFunc(trusted, func(k *x509.Certificate) bool {
 		return bytes.Equal(k.RawSubjectPublicKeyInfo, authority.RawSubjectPublicKeyInfo)
 	}) {
-		return errors.New("it comes from another authority")
+		return nil, errors.New("it comes from another authority")
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(authority)
 	_, err = pair.Leaf.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
-	return err
+	return pair.Leaf, err
 }

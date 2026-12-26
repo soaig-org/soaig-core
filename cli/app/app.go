@@ -18,6 +18,12 @@ Usage:
   soaigctl compile [--output FILE] FILE...  build the snapshot of a standalone gateway
   soaigctl apply [--dry-run] FILE           bring a workspace to the state of a file
   soaigctl tools SERVICE FILE               turn an OpenAPI document into MCP tools
+  soaigctl join-token [--cluster NAME] [--days N] NAME
+                                            let a gateway join the control plane with this
+                                            name, within an hour. With --cluster, let any
+                                            number of gateways join a cluster, for 365 days
+                                            without --days
+  soaigctl remove-gateway NAME              remove a gateway, and refuse its certificate
   soaigctl key                              generate an API key and its hash
   soaigctl certs --dir DIR [--host NAME]... [--data-plane NAME]... [--cluster NAME]... [--revoke NAME]... [--days N]
                                             issue the certificates of the sync channel,
@@ -25,6 +31,9 @@ Usage:
                                             without --days
   soaigctl kubernetes-certs --name NAME --host NAME... [--days N]
                                             the same in a cluster, run by the Helm chart
+  soaigctl ingress [--class NAME] [--workspace NAME] [--publish-service NAMESPACE/NAME] [--cluster-domain DOMAIN] [--token-file FILE] [--ca-file FILE]
+                                            serve the Ingress objects of a cluster, run by
+                                            the Helm chart
   soaigctl plugin install [--key FILE] [--from SOURCE] [--dir DIR] NAME[@VERSION]
                                             install a plugin of a marketplace for a
                                             standalone gateway. SOURCE is the address of
@@ -37,7 +46,7 @@ FILE is a YAML or JSON file, or - for the standard input.
 
 Environment:
   SOAIG_ADMIN_URL    address of the Admin API (default http://localhost:8001)
-  SOAIG_ADMIN_TOKEN  administrator token
+  SOAIG_ADMIN_TOKEN  token of the Admin API
   SOAIG_PLUGINS_DIR  folder of additional plugins
 `
 
@@ -71,7 +80,10 @@ func Run(ctx context.Context, args []string, env Env) int {
 		"plugin":   plugin,
 		"version":  version,
 
+		"join-token":       joinToken,
+		"remove-gateway":   removeGateway,
 		"kubernetes-certs": kubernetesCerts,
+		"ingress":          ingressController,
 	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(env.Stderr, usage)

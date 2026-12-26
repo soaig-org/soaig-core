@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Soaig Admin API
-  version: 0.8.0
+  version: 0.9.0
   summary: The only way to change the configuration of Soaig.
   description: 'Every write is checked as a whole before it is saved: a configuration that a gateway could not run
     is refused with the list of its problems. Each accepted write publishes a new version, which gateways apply
@@ -371,6 +371,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -622,6 +624,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -641,6 +645,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/routes:
@@ -756,6 +762,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -775,6 +783,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/consumers:
@@ -1321,6 +1331,103 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/data-planes/{name}:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    delete:
+      tags:
+      - Operations
+      operationId: removeDataPlane
+      summary: Remove a gateway
+      description: Its certificate is refused within twenty seconds, and so are the ones that renewed it. It keeps
+        serving the configuration that it has. Refused for the gateways that share a certificate, and for a pod
+        that runs, whose name Kubernetes proves.
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/join-tokens:
+    get:
+      tags:
+      - Operations
+      operationId: listJoinTokens
+      summary: List the tokens that let gateways join
+      responses:
+        '200':
+          description: The tokens that still work, by name, without their value.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/JoinToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Operations
+      operationId: createJoinToken
+      summary: Let a gateway, or those of a cluster, join
+      description: The gateway presents it in `SOAIG_JOIN_TOKEN`, and receives its certificate. Without a cluster,
+        the token gives its name to a single gateway, in place of the one that had it, and works once. With a
+        cluster, any number of gateways join it until the token ends or is revoked. A token replaces the one with
+        the same name. Refused while a gateway with this name is connected, and when the control plane does not
+        hold the key of an authority that Soaig created.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinTokenDocument'
+      responses:
+        '201':
+          description: The new token. Its value is never shown again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedJoinToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/join-tokens/{name}:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    delete:
+      tags:
+      - Operations
+      operationId: deleteJoinToken
+      summary: Revoke a join token
+      description: The gateways that joined with it stay.
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/data-planes:
     get:
       tags:
@@ -1728,7 +1835,7 @@ paths:
       operationId: putCertificate
       summary: Add or replace a certificate of a workspace
       description: Only an administrator may do this. The gateways that serve the workspace use it within seconds, for the
-        hosts of the workspace that it names. The private key is encrypted in the database. Send it on HTTPS or
+        hosts of the workspace that it names. Without a list, these are the hosts of its routes. The private key is encrypted in the database. Send it on HTTPS or
         to localhost, it is refused otherwise. Behind a proxy with HTTPS, set `SOAIG_ADMIN_TRUSTED_PROXIES`.
       requestBody:
         required: true
@@ -2936,6 +3043,7 @@ paths:
       operationId: listChanges
       summary: List what changed, the latest first
       description: Only what the caller may read. Changes of users, of their tokens and of clusters are for administrators.
+        What an earlier workspace with the same name did is for those who read all of them.
       parameters:
       - name: workspace
         in: query
@@ -3221,6 +3329,13 @@ components:
             $ref: '#/components/schemas/Error'
     MarketplaceUnreachable:
       description: The control plane cannot read the marketplace.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Managed:
+      description: The services and the routes of this workspace come from the Ingress objects of Kubernetes. The code is
+        `managed_by_kubernetes`.
       content:
         application/json:
           schema:
@@ -3528,6 +3643,68 @@ components:
           description: Missing for a token with all the rights of its user.
         token:
           type: string
+    JoinToken:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - created_at
+      - expires_at
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        cluster:
+          description: Missing for the token of a single gateway.
+          $ref: '#/components/schemas/Name'
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+    JoinTokenDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        cluster:
+          description: Missing for the token of a single gateway.
+          $ref: '#/components/schemas/Name'
+        expires_at:
+          type: string
+          format: date-time
+          description: A year from now at most. Required with a cluster, an hour from now by default without one.
+    CreatedJoinToken:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - created_at
+      - expires_at
+      - token
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        cluster:
+          description: Missing for the token of a single gateway.
+          $ref: '#/components/schemas/Name'
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        token:
+          type: string
     AuditEntry:
       description: One object that changed. A file applied at once gives one change for each object.
       type: object
@@ -3574,6 +3751,8 @@ components:
           - status_page
           - installed_plugin
           - sign_up
+          - join_token
+          - data_plane
         name:
           type: string
         before:
@@ -3707,6 +3886,8 @@ components:
           $ref: schemas/route.json#/properties/hosts
         paths:
           $ref: schemas/route.json#/properties/paths
+        path_type:
+          $ref: schemas/route.json#/properties/path_type
         methods:
           $ref: schemas/route.json#/properties/methods
         headers:

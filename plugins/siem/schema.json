@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/siem.json",
+  "title": "siem",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "url"
+  ],
+  "properties": {
+    "url": {
+      "description": "Address that receives the events in POST requests.",
+      "type": "string",
+      "pattern": "^https?://[^/\\s]+(/\\S*)?$"
+    },
+    "format": {
+      "description": "How the events are sent: `json` for a JSON array, `splunk` for the HTTP Event Collector of Splunk, or `datadog` for the logs API of Datadog.",
+      "type": "string",
+      "enum": [
+        "json",
+        "splunk",
+        "datadog"
+      ],
+      "default": "json"
+    },
+    "secret": {
+      "description": "Name of the file that holds the token of the receiver, in the folder of the workspace in SOAIG_SECRETS_DIR.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+    },
+    "header_name": {
+      "description": "Header that carries the token. By default `DD-API-KEY` with the format `datadog`, else `Authorization`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$",
+      "not": {
+        "pattern": "^(?i:host|connection|content-length|content-type|transfer-encoding|upgrade)$"
+      }
+    },
+    "scheme": {
+      "description": "Word before the token in the header Authorization. By default `Splunk` with the format `splunk`, else `Bearer`. `none` for the token alone.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$"
+    },
+    "events": {
+      "description": "What is sent. `attack` is what a plugin such as waf found suspicious, refused or not. `unauthorized` and `forbidden` are the requests that the gateway refused with the status 401 or 403, for instance for a wrong key. `banned`, `over_limit` and `under_attack` are the requests refused by the plugins ban, rate-limiting, connection-limiting and under-attack: a flood makes a great many of them.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "attack",
+          "unauthorized",
+          "forbidden",
+          "banned",
+          "over_limit",
+          "under_attack"
+        ]
+      },
+      "default": [
+        "attack",
+        "unauthorized",
+        "forbidden"
+      ]
+    },
+    "batch_size": {
+      "description": "Largest number of events sent together.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 200
+    },
+    "flush_interval": {
+      "description": "Seconds to wait for more events before sending.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 1
+    }
+  }
+}

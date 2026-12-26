@@ -18,6 +18,8 @@ type Config struct {
 	TLSDir       string
 	// TokenFile replaces the client certificate in a Kubernetes pod.
 	TokenFile string
+	// JoinToken, or the content of JoinTokenFile, gives the first certificate.
+	JoinToken, JoinTokenFile string
 	// Cluster is the name that the project gives to its gateways, if any.
 	Cluster string
 	// MarketplaceKeys are the ones whose plugins are trusted.
@@ -54,6 +56,8 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		ControlPlane:  getenv("SOAIG_CONTROL_PLANE"),
 		TLSDir:        or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		TokenFile:     getenv("SOAIG_TOKEN_FILE"),
+		JoinToken:     getenv("SOAIG_JOIN_TOKEN"),
+		JoinTokenFile: getenv("SOAIG_JOIN_TOKEN_FILE"),
 		Cluster:       getenv("SOAIG_CLUSTER"),
 		Snapshot:      or("SOAIG_SNAPSHOT", "/var/lib/soaig/snapshot.json"),
 		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),

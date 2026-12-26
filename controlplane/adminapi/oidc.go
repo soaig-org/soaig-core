@@ -133,6 +133,7 @@ func (s *server) refuseSignIn(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, store.ErrConflict):
 		reason = "name_taken"
 	}
+	s.noteFailure(r, methodOIDC, "", reason)
 	s.Logger.WarnContext(r.Context(), "sign in refused", "reason", reason, "error", err)
 	redirect(w, s.SingleSignOn.Portal+"#error="+reason)
 }
@@ -147,13 +148,14 @@ func redirect(w http.ResponseWriter, address string) {
 // whose hash is the challenge that began the sign in: a stolen code is useless.
 func (s *server) redeemCode(w http.ResponseWriter, r *http.Request, code, verifier string) error {
 	token, hash, expiresAt := s.newSession()
-	err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challengeOf(verifier), hash, expiresAt)
+	name, err := s.Store.RedeemCode(r.Context(), apikey.Hash(code), challengeOf(verifier), hash, expiresAt)
 	if errors.Is(err, store.ErrNotFound) {
 		return wrongCode()
 	}
 	if err != nil {
 		return err
 	}
+	s.noteSignIn(r, methodOIDC, name)
 	replySession(w, token, expiresAt)
 	return nil
 }

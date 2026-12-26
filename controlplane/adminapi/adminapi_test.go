@@ -365,6 +365,8 @@ func (f fakeStore) Catalog(context.Context) (*config.Catalog, error) {
 	return config.NewCatalog(api.Schemas, plugins.Folders("")...)
 }
 
+func (f fakeStore) ServedHosts(context.Context, string) ([]string, error) { return nil, nil }
+
 func (f fakeStore) InstalledPlugins(context.Context) ([]store.InstalledPlugin, error) {
 	return nil, f.installedError
 }

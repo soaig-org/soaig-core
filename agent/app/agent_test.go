@@ -85,6 +85,8 @@ type controlPlane struct {
 	renewal   func([]byte) (*syncpb.RenewedCertificate, error)
 	renewals  atomic.Int32
 	downloads atomic.Int32
+	// membership answers the tokens. Without it, they are not implemented.
+	membership func(*syncpb.JoinRequest) (*syncpb.Membership, error)
 }
 
 type connection struct {

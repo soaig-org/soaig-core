@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#7399b22922b163d0d92d9860d2b60aafb424570b .
+ADD https://github.com/soaig-org/soaig-portal.git#8d228e63917dc8e9039d439e1ac9ef0299651234 .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 # Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
@@ -36,10 +36,13 @@ VOLUME /var/cache/go-build
 ENTRYPOINT ["soaig-watch", "/src", "sh", "-c", "go build -o /tmp/soaig-control-plane ./cmd/soaig-control-plane && exec /tmp/soaig-control-plane"]
 
 FROM source AS build
-ARG TARGETOS TARGETARCH VERSION=0.8.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.9.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-control-plane
+# A new volume takes the owner of the folder that it covers: the keys, and the token that the
+# gateways of the same machine read.
+RUN install -d -m 700 /folders/tls /folders/join
 RUN mkdir /licenses \
  && cp LICENSE THIRD_PARTY.md /licenses/ \
  && licenses/collect.sh go ./cmd/soaig-control-plane > /licenses/go.txt
@@ -47,6 +50,7 @@ RUN mkdir /licenses \
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/soaig-control-plane /usr/local/bin/
 COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
+COPY --from=build --chown=65532:65532 /folders /etc/soaig
 COPY --from=portal /portal/dist /usr/share/soaig/portal
 COPY --from=build /licenses /usr/share/licenses/soaig
 COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt

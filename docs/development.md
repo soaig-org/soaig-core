@@ -33,6 +33,8 @@ The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
+The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](../plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](../plugins/semantic-cache/questions.lua) the ones that are close.
+
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
 An administrator installs a plugin of the [marketplace](https://github.com/soaig-org/soaig-marketplace) with [`adminapi/marketplace.go`](../controlplane/adminapi/marketplace.go). [`store/plugins.go`](../controlplane/store/plugins.go) keeps its package, [`agent/app/plugins.go`](../agent/app/plugins.go) puts it on the disk of each gateway, and [`plugins.lua`](../dataplane/soaig/plugins.lua) loads it. [`internal/marketplace`](../internal/marketplace) checks the signature on both sides. A plugin sent as a file follows the same path from [`adminapi/uploads.go`](../controlplane/adminapi/uploads.go), without a signature: see [ADR 0067](adr/0067-uploaded-plugins.md).
@@ -57,6 +59,8 @@ With `SOAIG_MONITORING=on`, [`controlplane/monitoring`](../controlplane/monitori
 Steps 4 and 5 are a protocol of their own, described in [`protocol.md`](protocol.md).
 
 The admin portal is a client of the Admin API like any other. Its code is in [soaig-portal](https://github.com/soaig-org/soaig-portal). The image of the control plane builds it from the commit named in [`control-plane.Dockerfile`](../docker/control-plane.Dockerfile), and [`controlplane/portal`](../controlplane/portal) serves its files. To use a newer portal, change this commit.
+
+[`ingress`](../ingress) is the controller of the Ingress objects of Kubernetes, started by `soaigctl ingress`. [`translate.go`](../ingress/translate.go) turns them into services and routes, and [`controller.go`](../ingress/controller.go) gives them to the Admin API, with their certificates. [`internal/kubernetes`](../internal/kubernetes) reads the cluster, and [`adminapi/controllers.go`](../controlplane/adminapi/controllers.go) recognizes the controller.
 
 [`cli/app`](../cli/app) is `soaigctl`, and [`cmd/`](../cmd) only holds the entry points. The reasons behind this design are in the [architecture decisions](adr/README.md).
 
@@ -130,10 +134,13 @@ Each branch belongs to an issue of the repository, and is named after its type a
 | Who may pass | `allow` and `deny`, and `deny` wins |
 | Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
 | Counters or answers in common between gateways | `shared` |
+| Share of the requests, from 0 to 1 | `sampling_ratio` |
 
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
 
 **Let a plugin work apart from the requests.** Give its handler `init(folder)` to read a file before it serves, `every_second()` to work in each worker, and `report()` to tell the control plane. Counts that the workers share go in `soaig.memory("my-plugin")`. The plugin `geoip` uses the four, see [ADR 0054](adr/0054-geoip-outside-the-core.md).
+
+**Send what happened to another product.** `soaig.receiver` sends entries in batches, in the format and with the token that the product expects. The plugin [`http-log`](../plugins/http-log) uses it. A product that wants another envelope is a new format in [`receiver.lua`](../dataplane/soaig/receiver.lua), not a plugin, see [ADR 0056](adr/0056-formats-of-receivers.md).
 
 **Give a program to a plugin.** Add an executable file `engine` to its folder, which answers on the Unix socket that it receives. Call `soaig.start_engine(_M)` in `prepare`: it returns this socket. [ADR 0051](adr/0051-programs-of-plugins.md) says how packages hold it.
 
