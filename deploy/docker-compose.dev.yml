@@ -28,6 +28,7 @@ services:
       # tests/proxies.sh plays a load balancer from inside the container.
       SOAIG_TRUSTED_PROXIES: 127.0.0.1
       SOAIG_WORKERS: "${SOAIG_WORKERS:-2}"
+      SOAIG_PLUGINS: "${SOAIG_PLUGINS:-bundled,installed}"
       # tests/marketplace.sh plays another marketplace.
       SOAIG_MARKETPLACE_KEYS: "${SOAIG_MARKETPLACE_KEYS:-}"
     volumes:

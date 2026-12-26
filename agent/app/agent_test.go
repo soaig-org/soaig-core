@@ -548,6 +548,14 @@ func TestSettings(t *testing.T) {
 	if err != nil || c.TLSDir != "/tls" || c.Snapshot != "/var/lib/soaig/snapshot.json" || c.ReportPeriod == 0 || c.ConnectTimeout == 0 {
 		t.Errorf("%+v, %v", c, err)
 	}
+	for value, want := range map[string]bool{"": false, "bundled,installed": false, "bundled, uploaded": true, "uploaded-files": false} {
+		c, err := app.ConfigFromEnv(func(name string) string {
+			return map[string]string{"SOAIG_CONTROL_PLANE": "cp:8005", "SOAIG_PLUGINS": value}[name]
+		})
+		if err != nil || c.AcceptsUploads != want {
+			t.Errorf("SOAIG_PLUGINS=%q: %v, %v", value, c.AcceptsUploads, err)
+		}
+	}
 	if _, err := app.ConfigFromEnv(func(string) string { return "" }); err == nil {
 		t.Error("SOAIG_CONTROL_PLANE must be required")
 	}

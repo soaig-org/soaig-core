@@ -349,6 +349,25 @@ Update every gateway to 0.6.0 or later first: an older one does not know the ins
 
 Without a version, it is the newest one that works with your Soaig. The control plane and the gateways check the signature of the package. `DELETE` on the same address uninstalls the plugin, unless a configuration or the list of a workspace still names it. Nothing is updated without you: after an update of Soaig, look at the versions of your plugins too. When `third_party` is true, the plugin does not come from Soaig, which is not responsible for its code: install it only if you trust its author.
 
+### Try your own plugin
+
+An administrator can also send a plugin as a file, without a marketplace. Start from the [template](https://github.com/soaig-org/soaig-plugin-template), then make a `.tar.gz` archive with one folder, which has the name of the plugin:
+
+```bash
+curl -X POST "http://localhost:8001/v1/installed-plugins?workspace=staging" \
+  -H "Authorization: Bearer $SOAIG_ADMIN_TOKEN" \
+  -H "Content-Type: application/gzip" --data-binary @translator.tar.gz
+```
+
+Nobody signed this code, and it sees all the traffic of the gateway. A gateway refuses it, unless you add `uploaded` to its settings: `SOAIG_PLUGINS=bundled,installed,uploaded`. On such a gateway, whoever takes the control plane can run code.
+
+- Only the workspaces that you name may use the plugin, or all of them with `workspace=*`. `PUT /v1/installed-plugins/translator/workspaces` changes them.
+- Send the file again to replace the plugin, even with the same version. `?dry_run=true` only checks it.
+- `soaigctl` checks a file on your machine before it sends it: give it the folder of your plugins in `SOAIG_PLUGINS_DIR`.
+- The plugin cannot have the name of an official plugin, nor bring a program.
+- A gateway that serves one of these workspaces and does not accept the plugin keeps its previous configuration, and receives no new one as long as a route uses the plugin.
+- A plugin that never ends blocks the whole gateway, with all its workspaces. To isolate a test, give it a cluster of its own.
+
 A configuration that a gateway could not run is refused, with the list of its problems. Gateways apply an accepted one within seconds, without dropping requests.
 
 ## Add a gateway
@@ -483,7 +502,7 @@ Gateway:
 | `SOAIG_JOIN_TOKEN_FILE` | | File that holds this token, written by the control plane of the same machine |
 | `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it. Not needed with a token |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
-| `SOAIG_PLUGINS` | `bundled,installed` | Plugins that may run: `bundled` for those of the image, `installed` for those that the control plane installs, or names, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
+| `SOAIG_PLUGINS` | `bundled,installed` | Plugins that may run: `bundled` for those of the image, `installed` for those that the control plane installs, `uploaded` for those that an administrator [sent as a file](#try-your-own-plugin) and nobody signed, or names, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate |
 | `SOAIG_HTTPS` | `on` with a default certificate, else `off` | Opens the port 8443. Without a default certificate, a host that has none receives one that no client trusts |
 | `SOAIG_CERTIFICATES_DIR` | | Certificates by host: `<name>/tls.crt` and `<name>/tls.key`. Changes are applied within 10 seconds |

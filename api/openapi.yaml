@@ -2120,7 +2120,8 @@ paths:
       summary: List the plugins that the gateways receive from the control plane
       responses:
         '200':
-          description: The installed plugins, by name. `GET /v1/plugins` also lists the ones of the image.
+          description: The installed plugins, by name. `GET /v1/plugins` also lists the ones of the image. Of the workspaces
+            of an uploaded plugin, the caller only sees those that they may read.
           content:
             application/json:
               schema:
@@ -2134,6 +2135,104 @@ paths:
                       $ref: '#/components/schemas/InstalledPlugin'
         '401':
           $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+      - Plugins
+      operationId: uploadPlugin
+      summary: Upload your own plugin, or replace it
+      description: Nobody signs an uploaded plugin, and its code sees all the traffic of the gateways. A gateway only runs
+        it when `SOAIG_PLUGINS` has `uploaded`. Another one refuses every configuration in which one of its workspaces
+        uses the plugin. The archive holds a folder with the name of the plugin, and no program. An uploaded plugin may
+        be replaced without a new version. Refused when a configuration of the plugin is not valid with the new one.
+      parameters:
+      - name: workspace
+        in: query
+        description: A workspace that may use the plugin, as many times as needed, or `*` for all of them. Without it,
+          nothing changes for a plugin that is already there, and no workspace may use a new one.
+        schema:
+          type: array
+          items:
+            type: string
+      - name: dry_run
+        in: query
+        description: Check the plugin without installing it.
+        schema:
+          type: boolean
+          default: false
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+              description: A `.tar.gz` archive of 10 MiB at most.
+      responses:
+        '200':
+          description: The installed plugin, or the one that would be.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledPlugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A plugin of the image or of the marketplace already has this name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/installed-plugins/{name}/workspaces:
+    parameters:
+    - $ref: '#/components/parameters/name'
+    put:
+      tags:
+      - Plugins
+      operationId: shareUploadedPlugin
+      summary: Choose the workspaces that may use an uploaded plugin
+      description: Refused when a workspace that leaves the list still uses the plugin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - workspaces
+              properties:
+                workspaces:
+                  type: array
+                  description: '`*` stands for all of them, those of the future included.'
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: The plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledPlugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No uploaded plugin has this name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/installed-plugins/{name}:
     parameters:
     - $ref: '#/components/parameters/name'
@@ -5402,6 +5501,8 @@ components:
       - repository
       - third_party
       - installed_at
+      - uploaded_by
+      - workspaces
       properties:
         name:
           type: string
@@ -5409,11 +5510,23 @@ components:
           type: string
         repository:
           type: string
-          description: Where the source is.
+          description: Where the source is. Empty for an uploaded plugin.
         third_party:
           $ref: '#/components/schemas/ThirdParty'
         installed_at:
           $ref: '#/components/schemas/Time'
+        uploaded_by:
+          type:
+          - string
+          - 'null'
+          description: Who sent the plugin as a file. Nobody signed it. Null for a plugin of a marketplace.
+        workspaces:
+          type:
+          - array
+          - 'null'
+          description: The only ones that may use an uploaded plugin. Null when all may.
+          items:
+            type: string
     ThirdParty:
       type: boolean
       description: True when the source is not in a repository of Soaig. Soaig is then not responsible for its code,

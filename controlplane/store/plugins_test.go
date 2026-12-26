@@ -207,3 +207,92 @@ func TestUnusablePluginCanBeUninstalled(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func upload(version, content string, workspaces ...string) store.Upload {
+	return store.Upload{
+		Name: "hello", Version: version, Files: pluginFiles(version, "{}"), Workspaces: workspaces,
+		Package: store.PluginPackage{Platform: "any", SHA256: content, Signature: []byte{}, Content: []byte(content)},
+	}
+}
+
+func TestUploadedPlugin(t *testing.T) {
+	s := open(t, testdb.New(t))
+	ctx := store.WithAuthor(t.Context(), "ada")
+	for _, name := range []string{"shop", "lab"} {
+		if _, err := s.CreateWorkspace(ctx, name, store.Settings{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := s.UploadPlugin(ctx, upload("1.0.0", "first", "default", "lab"))
+	if err != nil || *saved.UploadedBy != "ada" || len(saved.Workspaces) != 2 {
+		t.Fatalf("got %+v, %v", saved, err)
+	}
+	greet(t, s, `{}`)
+	_, body := latest(t, s)
+	if len(body.InstalledPlugins) != 1 || body.InstalledPlugins["hello"].Uploaded != "first" || body.InstalledPlugins["hello"].SHA256 != nil {
+		t.Errorf("got %+v", body.InstalledPlugins)
+	}
+
+	// Another file, the same version: the workspaces stay.
+	again := upload("1.0.0", "second")
+	again.KeepWorkspaces = true
+	if saved, err = s.UploadPlugin(ctx, again); err != nil || len(saved.Workspaces) != 2 {
+		t.Fatalf("got %+v, %v", saved, err)
+	}
+	if _, body = latest(t, s); body.InstalledPlugins["hello"].Uploaded != "second" {
+		t.Errorf("got %+v", body.InstalledPlugins)
+	}
+	dry := upload("2.0.0", "third", "default")
+	dry.DryRun = true
+	if saved, err = s.UploadPlugin(ctx, dry); err != nil || saved.Version != "2.0.0" {
+		t.Errorf("got %+v, %v", saved, err)
+	}
+	if installed, err := s.InstalledPlugins(ctx); err != nil || installed[0].Version != "1.0.0" {
+		t.Errorf("a dry run changed the plugin: %+v, %v", installed, err)
+	}
+
+	// The workspace "default" uses it, and "shop" may not.
+	_, err = s.ShareUploadedPlugin(ctx, "hello", []string{"shop"})
+	refused(t, err, `the workspace "default" may not use the plugin hello`)
+	_, err = s.ShareUploadedPlugin(ctx, "hello", []string{"none"})
+	refused(t, err, `unknown workspace "none"`)
+	_, err = s.UploadPlugin(ctx, upload("1.0.0", "x", "none"))
+	refused(t, err, `unknown workspace "none"`)
+
+	// A new workspace with the name of a deleted one gets nothing.
+	if err := s.DeleteWorkspace(ctx, "lab"); err != nil {
+		t.Fatal(err)
+	}
+	if installed, err := s.InstalledPlugins(ctx); err != nil || len(installed[0].Workspaces) != 1 {
+		t.Errorf("got %+v, %v", installed, err)
+	}
+	if saved, err = s.ShareUploadedPlugin(ctx, "hello", nil); err != nil || saved.Workspaces != nil {
+		t.Errorf("got %+v, %v", saved, err)
+	}
+}
+
+func TestUploadedPluginNeedsItsOwnName(t *testing.T) {
+	s := open(t, testdb.New(t))
+	official := upload("1.0.0", "x")
+	official.Name, official.Files.Manifest = "mock", []byte("name: mock\nversion: 1.0.0\nscopes: [global]\n")
+	if _, err := s.UploadPlugin(t.Context(), official); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("the name of an official plugin gives %v", err)
+	}
+	if err := install(t, s, "1.0.0", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UploadPlugin(t.Context(), upload("1.0.0", "x")); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("the name of an installed plugin gives %v", err)
+	}
+	if _, err := s.ShareUploadedPlugin(t.Context(), "hello", nil); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a plugin of the marketplace is shared: %v", err)
+	}
+	if err := s.UninstallPlugin(t.Context(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	nobody := upload("1.0.0", "x")
+	nobody.KeepWorkspaces = true
+	if saved, err := s.UploadPlugin(t.Context(), nobody); err != nil || saved.Workspaces == nil || len(saved.Workspaces) != 0 {
+		t.Errorf("a new plugin is for %v, %v", saved.Workspaces, err)
+	}
+}

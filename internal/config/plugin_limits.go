@@ -30,10 +30,29 @@ func (c *Catalog) ValidatePlugins(names []string) error {
 // Check refuses the plugins that their workspace may not configure, even disabled:
 // an editor could enable them. The error is a *ValidationError.
 func (l PluginLimits) Check(entities []Entity) error {
+	return refusePlugins(entities, func(workspace, plugin string) bool {
+		allowed := l[workspace]
+		return allowed == nil || slices.Contains(allowed, plugin)
+	})
+}
+
+// UploadLimits lists the workspaces that may configure each plugin that was sent as a
+// file. A plugin that is absent, or whose list is nil, has no limit.
+type UploadLimits map[string][]string
+
+// Check refuses these plugins in the other workspaces, even disabled. The error is a
+// *ValidationError.
+func (l UploadLimits) Check(entities []Entity) error {
+	return refusePlugins(entities, func(workspace, plugin string) bool {
+		allowed := l[plugin]
+		return allowed == nil || slices.Contains(allowed, workspace)
+	})
+}
+
+func refusePlugins(entities []Entity, mayUse func(workspace, plugin string) bool) error {
 	var problems []Problem
 	for _, e := range entities {
-		allowed := l[e.Workspace]
-		if e.Kind != KindPlugin || allowed == nil {
+		if e.Kind != KindPlugin {
 			continue
 		}
 		var binding struct {
@@ -42,7 +61,7 @@ func (l PluginLimits) Check(entities []Entity) error {
 		if err := json.Unmarshal(e.Spec, &binding); err != nil {
 			return err
 		}
-		if !slices.Contains(allowed, binding.Plugin) {
+		if !mayUse(e.Workspace, binding.Plugin) {
 			problems = append(problems, Problem{e.ref(), "plugin",
 				fmt.Sprintf("the workspace %q may not use the plugin %s", e.Workspace, binding.Plugin)})
 		}

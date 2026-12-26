@@ -163,5 +163,66 @@ done
 loads_countries '/var/lib/soaig/[^,]*geoip-9.0.0/'
 admin_call DELETE /v1/installed-plugins/geoip '' > /dev/null
 echo "ok: the gateway reads the countries of an installed package"
-unset SOAIG_MARKETPLACE SOAIG_MARKETPLACE_KEYS
+
+# An administrator sends a plugin that nobody signed.
+# send_own <answer>
+send_own() {
+  mkdir -p "$market/own"
+  printf 'name: own\nversion: 1.0.0\npriority: 1\nphases: [access]\nscopes: [route]\nsoaig: ">=0.6.0"\n' > "$market/own/plugin.yaml"
+  echo '{"type": "object", "additionalProperties": false}' > "$market/own/schema.json"
+  cat > "$market/own/handler.lua" <<EOF
+local soaig = require "soaig"
+return { name = "own", version = "1.0.0", priority = 1, access = function()
+  return soaig.response.exit(200, "$1")
+end }
+EOF
+  # The wget of the image stops at the first zero byte of a file.
+  # The container expands the variables.
+  # shellcheck disable=SC2016
+  answer=$(tar -czf - -C "$market" own | compose exec -T -e SOAIG_ADMIN_TOKEN gateway sh -c 'cat > /tmp/own.tar.gz
+    { printf "POST /v1/installed-plugins?workspace=default HTTP/1.0\r\nAuthorization: Bearer %s\r\nContent-Length: %s\r\n\r\n" \
+      "$SOAIG_ADMIN_TOKEN" "$(wc -c < /tmp/own.tar.gz)"; cat /tmp/own.tar.gz; sleep 1; } | nc -w 5 control-plane 8001')
+  case $answer in
+    *'"uploaded_by":"admin-token"'*) ;;
+    *)
+      echo "FAILED: the plugin is not sent: $answer" >&2
+      exit 1
+      ;;
+  esac
+}
+
+# wait_for_own <answer>
+wait_for_own() {
+  attempts=30
+  until compose exec -T gateway wget -qO - http://127.0.0.1:8000/own 2> /dev/null | grep -qx "$1"; do
+    attempts=$((attempts - 1))
+    if [ "$attempts" -le 0 ]; then
+      echo "FAILED: the gateway does not run the plugin that was sent: $1" >&2
+      compose logs --tail 20 gateway >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+
+send_own first
+# soaigctl would refuse a plugin that is not on its machine.
+admin_call PUT /v1/workspaces/default/config '{"format":"soaig/v1","services":[{"name":"own","host":"echo","port":8080}],
+  "routes":[{"name":"own","service":"own","paths":["/own"]}],"plugins":[{"name":"own","plugin":"own","route":"own"}]}' > /dev/null
+attempts=30
+until compose logs --no-log-prefix gateway | grep -q "'own' was sent as a file and nobody signed it"; do
+  attempts=$((attempts - 1))
+  [ "$attempts" -gt 0 ] || { echo "FAILED: the gateway does not refuse a plugin that nobody signed" >&2; exit 1; }
+  sleep 1
+done
+echo "ok: the gateway refuses a plugin that nobody signed"
+export SOAIG_PLUGINS=bundled,installed,uploaded
+start gateway control-plane
+wait_for_own first
+send_own second
+wait_for_own second
+echo "ok: a gateway that accepts such a plugin runs it, and its next file without a new version"
+soaigctl apply - < examples/orders.yaml > /dev/null
+admin_call DELETE /v1/installed-plugins/own '' | grep -q ' 204 ' || { echo "FAILED: the plugin stays" >&2; exit 1; }
+unset SOAIG_PLUGINS SOAIG_MARKETPLACE SOAIG_MARKETPLACE_KEYS
 start gateway control-plane

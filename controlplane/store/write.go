@@ -11,6 +11,14 @@ import (
 
 var errDryRun = errors.New("dry run")
 
+// ignoreDryRun hides the error that cancels the transaction of a dry run.
+func ignoreDryRun(err error) error {
+	if errors.Is(err, errDryRun) {
+		return nil
+	}
+	return err
+}
+
 // write runs plan on the current entities, checks the result and commits it with
 // its snapshot. Writes are serialized, so plan always sees the latest state.
 func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entity) ([]config.Change, error)) ([]config.Change, error) {
@@ -38,10 +46,7 @@ func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entit
 		}
 		return s.publishIfNeeded(ctx, tx, snapshot, len(changes) > 0)
 	})
-	if errors.Is(err, errDryRun) {
-		err = nil
-	}
-	return changes, err
+	return changes, ignoreDryRun(err)
 }
 
 // publishIfNeeded publishes the snapshot, unless nothing changed since the last
@@ -116,6 +121,13 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err := plugins.Check(entities); err != nil {
 		return nil, err
 	}
+	uploads, err := uploadLimitsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if err := uploads.Check(entities); err != nil {
+		return nil, err
+	}
 	hosts.Complete(snapshot)
 	clusters, err := listClusters(ctx, tx)
 	if err != nil {
@@ -128,6 +140,7 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if snapshot.InstalledPlugins, err = listPackages(ctx, tx); err != nil {
 		return nil, err
 	}
+	snapshot.KeepUsedUploads()
 	snapshot.LiftedBans, err = listLiftedBans(ctx, tx)
 	return snapshot, err
 }

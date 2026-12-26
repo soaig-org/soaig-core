@@ -43,7 +43,26 @@ type Snapshot struct {
 type SnapshotPackage struct {
 	Version string `json:"version"`
 	// SHA256 is the hash of its archive for each platform, see internal/marketplace.
-	SHA256 map[string]string `json:"sha256"`
+	SHA256 map[string]string `json:"sha256,omitempty"`
+	// Uploaded is the hash of the archive when an administrator sent it. Nobody signed it:
+	// a gateway refuses it unless its operator accepts such plugins.
+	Uploaded string `json:"uploaded,omitempty"`
+}
+
+// KeepUsedUploads removes the uploaded plugins that no route needs, so that only the
+// gateways that run one have to accept it.
+func (s *Snapshot) KeepUsedUploads() {
+	used := map[string]bool{}
+	mark := func(plugins []SnapshotPlugin) {
+		for _, p := range plugins {
+			used[p.Plugin] = true
+		}
+	}
+	mark(s.GlobalPlugins)
+	for _, route := range s.Routes {
+		mark(route.Plugins)
+	}
+	maps.DeleteFunc(s.InstalledPlugins, func(name string, p SnapshotPackage) bool { return p.Uploaded != "" && !used[name] })
 }
 
 // SnapshotLiftedBan ends the bans of a client that began at this time or before.
@@ -92,7 +111,7 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 		Consumers:        maps.Clone(s.Consumers),
 		Credentials:      map[string]map[string]SnapshotIdentity{},
 		GlobalPlugins:    s.GlobalPlugins,
-		InstalledPlugins: s.InstalledPlugins,
+		InstalledPlugins: maps.Clone(s.InstalledPlugins),
 		LiftedBans:       slices.DeleteFunc(slices.Clone(s.LiftedBans), func(v SnapshotLiftedBan) bool { return foreign(v.Workspace) }),
 		CostBudgets:      budgetsOf(s.CostBudgets),
 
@@ -114,6 +133,7 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 	if foreign(DefaultWorkspace) {
 		restricted.GlobalPlugins = []SnapshotPlugin{}
 	}
+	restricted.KeepUsedUploads()
 	return restricted
 }
 

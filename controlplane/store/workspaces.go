@@ -174,8 +174,9 @@ func describeWorkspace(w Workspace) json.RawMessage {
 	return document
 }
 
-// DeleteWorkspace removes an empty workspace, and the roles that users and
-// groups had in it: a new workspace with the same name must not inherit them.
+// DeleteWorkspace removes an empty workspace, the roles that users and groups had in it,
+// and its right to the uploaded plugins: a new workspace with the same name must not
+// inherit them.
 func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM workspaces WHERE name = $1", name)
@@ -189,6 +190,9 @@ func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE groups SET roles = roles - $1::text WHERE roles ? $1", name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE installed_plugins SET workspaces = array_remove(workspaces, $1) WHERE $1 = ANY (workspaces)", name); err != nil {
 			return err
 		}
 		if err := wake(ctx, tx); err != nil { // its certificates are gone

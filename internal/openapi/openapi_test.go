@@ -305,7 +305,8 @@ func TestAdminAPI(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	for _, skipped := range result.Skipped {
-		if !strings.Contains(skipped.Reason, "not in the document") {
+		upload := skipped.Path == "/v1/installed-plugins"
+		if !upload && !strings.Contains(skipped.Reason, "not in the document") {
 			t.Errorf("got %+v", skipped)
 		}
 	}

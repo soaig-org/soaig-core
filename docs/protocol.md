@@ -137,6 +137,7 @@ A snapshot lists the plugins that an administrator installed, with their version
 - The gateway loads the plugins with the snapshot, in each worker, without restarting nginx. A plugin that cannot be loaded refuses the snapshot, and the previous version keeps running.
 - Once the snapshot runs, the agent removes the versions that it does not need. A gateway that restarts finds its plugins on the disk: keep its folder on a volume.
 - `NOT_FOUND` means that another version was just installed: its snapshot follows.
+- An administrator may also send a plugin as a file. Nobody signed it: the snapshot holds the hash of its archive in `uploaded`, and the agent only installs it when `SOAIG_PLUGINS` has `uploaded`. Otherwise, the gateway refuses the snapshot. Only the gateways that serve a route with this plugin find it in their snapshot. Its folder is `plugins/<name>-<version>@<hash>`, because the file may change without a new version.
 
 ## When something fails
 
@@ -174,7 +175,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 | `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type |
 | `upstreams`, `consumers` | By identifier |
 | `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
-| `installed_plugins` | By name: the version, and the SHA-256 of the package by platform |
+| `installed_plugins` | By name: the version, and the SHA-256 of the package by platform in `sha256`, or the one of the archive in `uploaded` |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
 | `lifted_bans` | Workspace, address and time of the bans that an editor lifted: the ones that began before do not count any more |
 | `clusters` | Only in the snapshot of the gateways without cluster |

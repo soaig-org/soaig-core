@@ -135,8 +135,8 @@ end)
 describe("plugins.install", function()
   local folder
 
-  local function put(name, version, content)
-    local dir = folder .. "/plugins/" .. name .. "-" .. version .. "/plugins/" .. name
+  local function put(name, version, content, hash)
+    local dir = folder .. "/plugins/" .. name .. "-" .. version .. (hash and "@" .. hash or "") .. "/plugins/" .. name
     os.execute("mkdir -p " .. dir)
     local output = assert(io.open(dir .. "/handler.lua", "w"))
     output:write(content or ([[
@@ -231,6 +231,27 @@ describe("plugins.install", function()
       assert.equal("1.0.0", plugins.versions()["t-one"])
       assert.equal("1.0.0", require("plugins.t-one.handler").version)
     end
+  end)
+
+  it("loads an uploaded plugin again when its file changes, without a new version", function()
+    plugins.load({ "t-one" }, false, true)
+    for _, hash in ipairs({ "aa", "bb" }) do
+      put("t-one", "2.0.0", "return { name = 't-one', version = '2.0.0', priority = 1, access = function() return '"
+        .. hash .. "' end }", hash)
+    end
+    for _, hash in ipairs({ "aa", "bb", "aa" }) do
+      assert.is_function(plugins.install({ ["t-one"] = { version = "2.0.0", uploaded = hash } }, folder))
+      assert.equal(hash, plugins.get("t-one").access())
+    end
+  end)
+
+  it("refuses an uploaded plugin unless the operator accepts them", function()
+    put("t-one", "2.0.0", nil, "aa")
+    local undo, err = plugins.install({ ["t-one"] = { version = "2.0.0", uploaded = "aa" } }, folder)
+    assert.is_nil(undo)
+    assert.equal("plugin 't-one' was sent as a file and nobody signed it: this gateway only runs it with "
+      .. '"uploaded" in SOAIG_PLUGINS', err)
+    assert.equal("1.0.0", plugins.versions()["t-one"])
   end)
 
   it("leaves out what the operator does not allow", function()

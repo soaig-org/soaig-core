@@ -3,7 +3,10 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 	"github.com/soaig-org/soaig-core/internal/settings"
@@ -21,8 +24,11 @@ type Config struct {
 	Cluster string
 	// MarketplaceKeys are the ones whose plugins are trusted.
 	MarketplaceKeys marketplace.Keys
-	Snapshot        string
-	ControlSocket   string
+	// AcceptsUploads is true when the operator lets this gateway run the plugins that an
+	// administrator sent as a file, which nobody signed.
+	AcceptsUploads bool
+	Snapshot       string
+	ControlSocket  string
 	// Settings are the active ones of the whole gateway, which shares its environment.
 	Settings []settings.Setting
 
@@ -55,12 +61,14 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Cluster:       getenv("SOAIG_CLUSTER"),
 		Snapshot:      or("SOAIG_SNAPSHOT", "/var/lib/soaig/snapshot.json"),
 		ControlSocket: or("SOAIG_CONTROL_SOCKET", "/tmp/soaig/control.sock"),
-		Settings:      settings.Read(settings.Gateway, getenv),
-		ReportPeriod:  10 * time.Second,
-		RetryPeriod:   10 * time.Second,
-		RenewPeriod:   time.Hour,
-		MinBackoff:    time.Second,
-		MaxBackoff:    10 * time.Second,
+		// dataplane/soaig/runtime.lua reads this list in the same way.
+		AcceptsUploads: slices.Contains(strings.FieldsFunc(getenv("SOAIG_PLUGINS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) }), "uploaded"),
+		Settings:       settings.Read(settings.Gateway, getenv),
+		ReportPeriod:   10 * time.Second,
+		RetryPeriod:    10 * time.Second,
+		RenewPeriod:    time.Hour,
+		MinBackoff:     time.Second,
+		MaxBackoff:     10 * time.Second,
 		// gRPC waits for 20 seconds. The address of a control plane that has just
 		// stopped can still be in the DNS, and must not hold the agent that long.
 		ConnectTimeout: 5 * time.Second,

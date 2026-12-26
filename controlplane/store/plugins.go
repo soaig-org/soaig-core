@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
 
 // InstalledPlugin is a plugin that the gateways receive from the control plane.
@@ -19,6 +20,11 @@ type InstalledPlugin struct {
 	Version     string    `json:"version"`
 	Repository  string    `json:"repository"`
 	InstalledAt time.Time `json:"installed_at"`
+	// UploadedBy is who sent the plugin as a file, which nobody signed. Nil for one of a
+	// marketplace.
+	UploadedBy *string `json:"uploaded_by"`
+	// Workspaces are the only ones that may use an uploaded plugin. Nil when all may.
+	Workspaces []string `json:"workspaces"`
 }
 
 // PluginPackage is the signed archive of a plugin for one platform.
@@ -82,7 +88,7 @@ func (s *Store) InstalledPlugins(ctx context.Context) ([]InstalledPlugin, error)
 }
 
 func listInstalled(ctx context.Context, q querier) ([]InstalledPlugin, error) {
-	rows, err := q.Query(ctx, "SELECT name, version, repository, installed_at FROM installed_plugins ORDER BY name")
+	rows, err := q.Query(ctx, "SELECT name, version, repository, installed_at, uploaded_by, workspaces FROM installed_plugins ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -102,30 +108,124 @@ func (s *Store) PluginPackage(ctx context.Context, plugin, sha256 string) (Plugi
 // InstallPlugin adds a plugin, or replaces its version, and publishes it. It fails when
 // the new version refuses a configuration that uses the plugin.
 func (s *Store) InstallPlugin(ctx context.Context, wanted InstalledPlugin, files config.PluginFiles, packages []PluginPackage) (InstalledPlugin, error) {
-	err := s.changePlugin(ctx, wanted.Name, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM installed_plugins WHERE name = $1", wanted.Name); err != nil {
-			return err
-		}
-		err := tx.QueryRow(ctx, `INSERT INTO installed_plugins (name, version, repository, manifest, schema)
-			VALUES ($1, $2, $3, $4, $5) RETURNING installed_at`,
-			wanted.Name, wanted.Version, wanted.Repository, files.Manifest, files.Schema).Scan(&wanted.InstalledAt)
+	err := s.changePlugin(ctx, wanted.Name, false, func(tx pgx.Tx) error {
+		return replacePlugin(ctx, tx, &wanted, files, packages)
+	})
+	return wanted, err
+}
+
+// Upload is a plugin that an administrator sends as a file.
+type Upload struct {
+	Name, Version string
+	Files         config.PluginFiles
+	Package       PluginPackage
+	// Workspaces may use it, nil for all of them. KeepWorkspaces leaves them as they are:
+	// a new plugin then has none.
+	Workspaces     []string
+	KeepWorkspaces bool
+	// DryRun checks everything and changes nothing.
+	DryRun bool
+}
+
+// UploadPlugin adds a plugin that nobody signed, or replaces the one that was uploaded
+// before. ErrConflict means that its name is the one of another plugin.
+func (s *Store) UploadPlugin(ctx context.Context, upload Upload) (InstalledPlugin, error) {
+	author := authorOf(ctx)
+	wanted := InstalledPlugin{Name: upload.Name, Version: upload.Version, UploadedBy: &author, Workspaces: upload.Workspaces}
+	err := s.changePlugin(ctx, upload.Name, upload.DryRun, func(tx pgx.Tx) error {
+		installed, err := listInstalled(ctx, tx)
 		if err != nil {
 			return err
 		}
-		batch := &pgx.Batch{}
-		for _, p := range packages {
-			batch.Queue("INSERT INTO plugin_packages (plugin, platform, sha256, signature, content) VALUES ($1, $2, $3, $4, $5)",
-				wanted.Name, p.Platform, p.SHA256, p.Signature, p.Content)
+		i := slices.IndexFunc(installed, func(p InstalledPlugin) bool { return p.Name == upload.Name })
+		if isOfficial := s.bundled.ValidatePlugins([]string{upload.Name}) == nil; isOfficial || i >= 0 && installed[i].UploadedBy == nil {
+			return ErrConflict
 		}
-		return tx.SendBatch(ctx, batch).Close()
+		if upload.KeepWorkspaces {
+			wanted.Workspaces = []string{}
+			if i >= 0 {
+				wanted.Workspaces = installed[i].Workspaces
+			}
+		}
+		if err := requireWorkspaces(ctx, tx, wanted.Workspaces); err != nil {
+			return err
+		}
+		return replacePlugin(ctx, tx, &wanted, upload.Files, []PluginPackage{upload.Package})
 	})
 	return wanted, err
+}
+
+// ShareUploadedPlugin changes the workspaces that may use an uploaded plugin, nil for all
+// of them. It fails when one that leaves the list still uses it.
+func (s *Store) ShareUploadedPlugin(ctx context.Context, name string, workspaces []string) (InstalledPlugin, error) {
+	var saved InstalledPlugin
+	err := s.changePlugin(ctx, name, false, func(tx pgx.Tx) error {
+		if err := requireWorkspaces(ctx, tx, workspaces); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `UPDATE installed_plugins SET workspaces = $2 WHERE name = $1 AND uploaded_by IS NOT NULL
+			RETURNING name, version, repository, installed_at, uploaded_by, workspaces`, name, workspaces)
+		if err != nil {
+			return err
+		}
+		saved, err = one(pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[InstalledPlugin]))
+		return err
+	})
+	return saved, err
+}
+
+// requireWorkspaces refuses the names of workspaces that do not exist.
+func requireWorkspaces(ctx context.Context, tx pgx.Tx, names []string) error {
+	existing, err := listWorkspaces(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var problems []config.Problem
+	for i, name := range names {
+		if !slices.ContainsFunc(existing, func(w Workspace) bool { return w.Name == name }) {
+			problems = append(problems, config.Problem{Path: fmt.Sprintf("workspaces.%d", i), Message: fmt.Sprintf("unknown workspace %q", name)})
+		}
+	}
+	if len(problems) > 0 {
+		return &config.ValidationError{Problems: problems}
+	}
+	return nil
+}
+
+// replacePlugin writes a version of a plugin in the place of the previous one, if any.
+func replacePlugin(ctx context.Context, tx pgx.Tx, wanted *InstalledPlugin, files config.PluginFiles, packages []PluginPackage) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM installed_plugins WHERE name = $1", wanted.Name); err != nil {
+		return err
+	}
+	err := tx.QueryRow(ctx, `INSERT INTO installed_plugins (name, version, repository, manifest, schema, uploaded_by, workspaces)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING installed_at`,
+		wanted.Name, wanted.Version, wanted.Repository, files.Manifest, files.Schema, wanted.UploadedBy, wanted.Workspaces).
+		Scan(&wanted.InstalledAt)
+	if err != nil {
+		return err
+	}
+	batch := &pgx.Batch{}
+	for _, p := range packages {
+		batch.Queue("INSERT INTO plugin_packages (plugin, platform, sha256, signature, content) VALUES ($1, $2, $3, $4, $5)",
+			wanted.Name, p.Platform, p.SHA256, p.Signature, p.Content)
+	}
+	return tx.SendBatch(ctx, batch).Close()
+}
+
+// uploadLimitsOf returns the workspaces that may use each uploaded plugin.
+func uploadLimitsOf(ctx context.Context, tx pgx.Tx) (config.UploadLimits, error) {
+	installed, err := listInstalled(ctx, tx)
+	limits := config.UploadLimits{}
+	for _, p := range installed {
+		limits[p.Name] = p.Workspaces
+	}
+	return limits, err
 }
 
 // UninstallPlugin removes a plugin. The one of the image with the same name, if any, takes
 // its place. It fails while a configuration, or the list of a workspace, needs the plugin.
 func (s *Store) UninstallPlugin(ctx context.Context, name string) error {
-	return s.changePlugin(ctx, name, func(tx pgx.Tx) error {
+	return s.changePlugin(ctx, name, false, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM installed_plugins WHERE name = $1", name)
 		if err == nil && tag.RowsAffected() == 0 {
 			return ErrNotFound
@@ -135,9 +235,9 @@ func (s *Store) UninstallPlugin(ctx context.Context, name string) error {
 }
 
 // changePlugin runs change alone, checks the configurations of the plugin again, then
-// publishes the result.
-func (s *Store) changePlugin(ctx context.Context, name string, change func(pgx.Tx) error) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+// publishes the result. A dry run stops before that, and leaves nothing.
+func (s *Store) changePlugin(ctx context.Context, name string, dryRun bool, change func(pgx.Tx) error) error {
+	return ignoreDryRun(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		entities, err := lockEntities(ctx, tx)
 		if err != nil {
 			return err
@@ -146,25 +246,21 @@ func (s *Store) changePlugin(ctx context.Context, name string, change func(pgx.T
 		if err != nil {
 			return err
 		}
-		before, err := describeInstalled(ctx, tx, name)
-		if err != nil {
-			return err
-		}
-		if err := change(tx); err != nil {
+		if err := recordInstallation(ctx, tx, name, change); err != nil {
 			return err
 		}
 		if err := s.renormalize(ctx, tx, name, previous, entities); err != nil {
-			return err
-		}
-		if err := recordInstallation(ctx, tx, name, before); err != nil {
 			return err
 		}
 		snapshot, err := s.compile(ctx, tx, entities)
 		if err != nil {
 			return err
 		}
+		if dryRun {
+			return errDryRun
+		}
 		return s.publish(ctx, tx, snapshot)
-	})
+	}))
 }
 
 // previousCatalog reads the catalog before a change. An update of Soaig may refuse an
@@ -258,10 +354,25 @@ func describeInstalled(ctx context.Context, tx pgx.Tx, name string) (json.RawMes
 	if i < 0 {
 		return nil, nil
 	}
-	return json.Marshal(map[string]string{"version": installed[i].Version, "repository": installed[i].Repository})
+	found := installed[i]
+	if found.UploadedBy == nil {
+		return json.Marshal(map[string]string{"version": found.Version, "repository": found.Repository})
+	}
+	var sum string
+	if err := tx.QueryRow(ctx, "SELECT sha256 FROM plugin_packages WHERE plugin = $1", name).Scan(&sum); err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"version": found.Version, "uploaded": sum, "workspaces": found.Workspaces})
 }
 
-func recordInstallation(ctx context.Context, tx pgx.Tx, name string, before json.RawMessage) error {
+func recordInstallation(ctx context.Context, tx pgx.Tx, name string, change func(pgx.Tx) error) error {
+	before, err := describeInstalled(ctx, tx, name)
+	if err != nil {
+		return err
+	}
+	if err := change(tx); err != nil {
+		return err
+	}
 	after, err := describeInstalled(ctx, tx, name)
 	if err != nil {
 		return err
@@ -278,15 +389,19 @@ func recordInstallation(ctx context.Context, tx pgx.Tx, name string, before json
 
 // listPackages returns what the gateways need to fetch the installed plugins.
 func listPackages(ctx context.Context, tx pgx.Tx) (map[string]config.SnapshotPackage, error) {
-	rows, err := tx.Query(ctx, `SELECT name, version, jsonb_object_agg(platform, sha256)
+	rows, err := tx.Query(ctx, `SELECT name, version, uploaded_by IS NOT NULL, jsonb_object_agg(platform, sha256)
 		FROM installed_plugins JOIN plugin_packages ON plugin = name GROUP BY name`)
 	if err != nil {
 		return nil, err
 	}
 	packages := map[string]config.SnapshotPackage{}
 	var name string
+	var uploaded bool
 	var found config.SnapshotPackage
-	_, err = pgx.ForEachRow(rows, []any{&name, &found.Version, &found.SHA256}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&name, &found.Version, &uploaded, &found.SHA256}, func() error {
+		if uploaded {
+			found = config.SnapshotPackage{Version: found.Version, Uploaded: found.SHA256[marketplace.AnyPlatform]}
+		}
 		packages[name] = found
 		found = config.SnapshotPackage{}
 		return nil

@@ -29,6 +29,8 @@ type Store interface {
 	Catalog(context.Context) (*config.Catalog, error)
 	InstalledPlugins(context.Context) ([]store.InstalledPlugin, error)
 	InstallPlugin(context.Context, store.InstalledPlugin, config.PluginFiles, []store.PluginPackage) (store.InstalledPlugin, error)
+	UploadPlugin(context.Context, store.Upload) (store.InstalledPlugin, error)
+	ShareUploadedPlugin(ctx context.Context, name string, workspaces []string) (store.InstalledPlugin, error)
 	UninstallPlugin(ctx context.Context, name string) error
 	Workspaces(context.Context) ([]store.Workspace, error)
 	Workspace(context.Context, string) (store.Workspace, error)
@@ -261,7 +263,9 @@ func (s *server) pluginRoutes() []route {
 		{"GET /v1/plugins", signedIn, s.listPlugins},
 		{"GET /v1/marketplace", administrator, s.listMarketplace},
 		{"GET /v1/installed-plugins", signedIn, s.listInstalledPlugins},
+		{"POST /v1/installed-plugins", administrator, s.uploadPlugin},
 		{"PUT /v1/installed-plugins/{name}", administrator, s.installPlugin},
+		{"PUT /v1/installed-plugins/{name}/workspaces", administrator, s.sharePlugin},
 		{"DELETE /v1/installed-plugins/{name}", administrator, s.uninstallPlugin},
 	}
 }
