@@ -115,10 +115,11 @@ func describeStatusPage(p StatusPage) json.RawMessage {
 }
 
 // ProblemsSince lists the confirmed problems of a kind that were still there after since,
-// open or closed, the oldest first.
+// open or closed, the oldest first. Those of an earlier workspace with this name are left out.
 func (s *Store) ProblemsSince(ctx context.Context, kind, workspace string, since time.Time) ([]Problem, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+problemColumns+` FROM problems
-		WHERE opened_at IS NOT NULL AND kind = $1 AND workspace = $2 AND last_seen_at >= $3 ORDER BY first_seen_at`, kind, workspace, since)
+		WHERE opened_at IS NOT NULL AND kind = $1 AND workspace = $2 AND last_seen_at >= $3
+			AND NOT `+ofEarlierWorkspace+` ORDER BY first_seen_at`, kind, workspace, since)
 	if err != nil {
 		return nil, err
 	}

@@ -1,10 +1,11 @@
 --- Compiled router.
 -- Routes are indexed by host, then by path prefix. Prefixes match on segment
 -- boundaries: "/orders" matches "/orders" and "/orders/1", never "/orders-old".
+-- A route with path_type "exact" only matches its paths themselves.
 -- A lookup costs one table read per path segment, whatever the number of routes.
 --
 -- Precedence, from strongest to weakest: exact host, longest wildcard host, no
--- host; then longest path; then priority, number of header conditions, method
+-- host; then exact path; then longest prefix; then priority, number of header conditions, method
 -- condition, and name.
 local find = string.find
 local lower = string.lower
@@ -55,7 +56,14 @@ local function stronger(a, b)
 end
 
 local function new_tree()
-  return { paths = {}, depth = 0 }
+  return { paths = {}, depth = 0, exact = nil }
+end
+
+local function insert_exact(tree, path, matcher)
+  tree.exact = tree.exact or {}
+  local list = tree.exact[path] or {}
+  tree.exact[path] = list
+  list[#list + 1] = matcher
 end
 
 local function insert(tree, prefix, matcher)
@@ -119,7 +127,11 @@ local function add(self, route)
       prefix_length = #prefix,
     }
     for _, tree in ipairs(trees) do
-      insert(tree, prefix, matcher)
+      if route.path_type == "exact" then
+        insert_exact(tree, path, matcher)
+      else
+        insert(tree, prefix, matcher)
+      end
     end
   end
 end
@@ -127,6 +139,9 @@ end
 local function sort_matchers(trees)
   for _, tree in pairs(trees) do
     for _, list in pairs(tree.paths) do
+      sort(list, stronger)
+    end
+    for _, list in pairs(tree.exact or EMPTY) do
       sort(list, stronger)
     end
   end
@@ -165,7 +180,7 @@ local function first_match(list, method, get_header)
   end
 end
 
-local function match_tree(tree, path, method, get_header)
+local function match_prefix(tree, path, method, get_header)
   local paths = tree.paths
   local n, position, depth = 0, 1, tree.depth
   while n < depth do
@@ -186,6 +201,11 @@ local function match_tree(tree, path, method, get_header)
   end
   local root = paths[""]
   return root and first_match(root, method, get_header)
+end
+
+local function match_tree(tree, path, method, get_header)
+  local same = tree.exact and tree.exact[path]
+  return same and first_match(same, method, get_header) or match_prefix(tree, path, method, get_header)
 end
 
 --- Finds the route of a request.

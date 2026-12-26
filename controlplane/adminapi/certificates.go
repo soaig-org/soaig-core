@@ -34,7 +34,8 @@ func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
 	if !s.isConfidential(r) {
 		return &apiError{http.StatusForbidden, "clear_text", "A private key must not travel in clear. Use HTTPS, or localhost."}
 	}
-	workspace, err := s.Store.Workspace(r.Context(), r.PathValue("workspace"))
+	workspace := r.PathValue("workspace")
+	hosts, err := s.Store.ServedHosts(r.Context(), workspace)
 	if err != nil {
 		return err
 	}
@@ -49,7 +50,7 @@ func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	certificate, err := readCertificate(body.Certificate, workspace.Hosts, s.Now())
+	certificate, err := readCertificate(body.Certificate, hosts, s.Now())
 	if err != nil {
 		return err
 	}
@@ -57,7 +58,7 @@ func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return invalidField("private_key", err.Error())
 	}
-	saved, err := s.Store.PutCertificate(r.Context(), workspace.Name, name, certificate.Chain, key)
+	saved, err := s.Store.PutCertificate(r.Context(), workspace, name, certificate.Chain, key)
 	if err != nil {
 		return err
 	}
@@ -75,7 +76,7 @@ func readCertificate(content string, hosts []string, now time.Time) (*certificat
 		return nil, invalidField("certificate", err.Error())
 	}
 	if len(hosts) == 0 {
-		return nil, invalidField("certificate", "needs a workspace with hosts: give it some first")
+		return nil, invalidField("certificate", "needs a workspace with hosts: give it some first, or name them in its routes")
 	}
 	if len(certificate.Serves(hosts)) == 0 {
 		return nil, invalidField("certificate", "names no host of the workspace")
@@ -96,10 +97,13 @@ func (s *server) deleteCertificate(w http.ResponseWriter, r *http.Request) error
 }
 
 // isConfidential tells whether a request came without crossing a network in clear, as far
-// as the control plane can know: through the HTTPS of a trusted proxy, or on one machine.
+// as the control plane can know: in HTTPS, through the one of a trusted proxy, or on one machine.
 // Behind the published port of a container, only the name that the client used tells it.
 // This prevents a mistake, not an attack: a client can always send what it wants.
 func (s *server) isConfidential(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
 	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
 	address := peer.Addr().Unmap()
 	if contains(s.Addresses.TrustedProxies, address) && r.Header.Get("X-Forwarded-Proto") != "" {

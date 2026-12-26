@@ -24,11 +24,20 @@ Every option is in [`schema.json`](schema.json).
 
 ## What is kept
 
-The answers 200, 301 and 308 to a GET without body, for the time that the service gives in `Cache-Control` (`s-maxage`, then `max-age`) or in `Expires`. When it says nothing, for `ttl` seconds. With `ttl: 0`, only what the service allows is kept.
+The answers 200, 301 and 308 to a GET without body. Two ways to say for how long:
 
-Never kept:
+| Configuration | Duration |
+| --- | --- |
+| `ttl: 60` | The one that the service gives in `Cache-Control` (`s-maxage`, then `max-age`) or in `Expires`. When it says nothing, 60 seconds. An answer with `no-cache` is not kept |
+| `ttl: 60`, `force_ttl: true` | Always 60 seconds, whatever duration the service gives, `no-cache` included |
 
-- an answer with `Cache-Control: no-store`, `no-cache` or `private`, or with `Set-Cookie`;
+With `ttl: 0`, only the answers with a duration from the service are kept, and none with `force_ttl`.
+
+`force_ttl` only decides for the gateway: the client still receives the `Cache-Control` of the service. A new duration is for the next answers. To drop the ones already kept, raise `generation`.
+
+Never kept, even with `force_ttl`:
+
+- an answer with `Cache-Control: no-store` or `private`, or with `Set-Cookie`;
 - an answer with `Vary: *`, or that varies with a header that the gateway writes, such as `X-Consumer-Name`;
 - a stream of events (`text/event-stream`);
 - an answer larger than `max_bytes`, 1 MiB by default, or cut before its end.

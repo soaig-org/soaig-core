@@ -62,6 +62,8 @@ type Options struct {
 	ServiceAccounts []string
 	// Revocations lists the certificates to refuse.
 	Revocations *pki.Revocations
+	// Certificates renews the ones of the gateways.
+	Certificates *pki.ControlPlane
 	// Refused receives the name of each gateway that proves it and may not connect.
 	Refused func(name string)
 	Logger  *slog.Logger

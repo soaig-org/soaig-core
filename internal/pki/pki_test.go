@@ -28,14 +28,18 @@ func generate(t *testing.T, dir string, hosts, nodes []string) {
 // handshake returns the name that the server reads in the client certificate.
 func handshake(t *testing.T, serverDir, clientDir, host string) (string, error) {
 	t.Helper()
-	server, err := pki.ServerTLS(serverDir)
+	server, err := controlPlaneTLS(serverDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := pki.ClientTLS(clientDir)
+	client, err := pki.Gateway{Dir: clientDir}.TLS()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return shake(server, client, host)
+}
+
+func shake(server, client *tls.Config, host string) (string, error) {
 	client.ServerName = host
 	near, far := net.Pipe()
 	defer func() { _ = near.Close() }()
@@ -124,7 +128,7 @@ func TestSigningKeys(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "node", pki.SigningFile)); err == nil {
 		t.Error("a data plane must not receive the signing key")
 	}
-	for _, file := range []string{"control-plane/tls.key", "control-plane/signing.key", "control-plane/encryption.key", "authority/encryption.key", "authority/ca.key", "node/tls.key"} {
+	for _, file := range []string{"control-plane/tls.key", "control-plane/signing.key", "control-plane/encryption.key", "control-plane/ca.key", "authority/encryption.key", "authority/ca.key", "node/tls.key"} {
 		info, err := os.Stat(filepath.Join(dir, file))
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v, %v", file, info.Mode(), err)
@@ -174,17 +178,21 @@ func TestInvalidFiles(t *testing.T) {
 	}
 
 	load := func() error {
-		if _, err := pki.ServerTLS(node); err == nil {
+		if _, err := controlPlaneTLS(node); err == nil {
 			t.Error("ServerTLS accepts a broken folder")
 		}
-		_, err := pki.ClientTLS(node)
+		_, err := pki.Gateway{Dir: node}.TLS()
 		return err
 	}
-	if err := os.Remove(filepath.Join(node, pki.KeyFile)); err != nil {
+	key := filepath.Join(node, pki.KeyFile)
+	if err := os.Rename(key, key+".away"); err != nil {
 		t.Fatal(err)
 	}
 	if load() == nil {
 		t.Error("a missing key is accepted")
+	}
+	if err := os.Rename(key+".away", key); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(node, pki.CAFile), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -271,9 +279,8 @@ func TestForeignAuthority(t *testing.T) {
 
 func TestLifetime(t *testing.T) {
 	dir := t.TempDir()
-	const day = 24 * time.Hour
 	lasts := func(name string) time.Duration {
-		certificate, err := pki.Certificate(filepath.Join(dir, name))
+		certificate, err := pki.Gateway{Dir: filepath.Join(dir, name)}.Certificate()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -294,4 +301,13 @@ func TestLifetime(t *testing.T) {
 	if lasts("node") != 3650*day {
 		t.Errorf("%s", lasts("node"))
 	}
+}
+
+// controlPlaneTLS is what a control plane serves with this folder.
+func controlPlaneTLS(dir string) (*tls.Config, error) {
+	c, err := pki.LoadControlPlane(dir)
+	if err != nil {
+		return nil, err
+	}
+	return c.TLS()
 }

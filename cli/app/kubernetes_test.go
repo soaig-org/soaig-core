@@ -1,9 +1,14 @@
 package app_test
 
 import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -13,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/soaig-org/soaig-core/cli/app"
 	"github.com/soaig-org/soaig-core/internal/testkube"
 )
 
@@ -33,7 +39,7 @@ func TestKubernetesCerts(t *testing.T) {
 	certsInCluster(t, api).want(t, 0, "")
 	first := api.Data("secrets/x-control-plane-tls")
 	trust := api.Data("configmaps/x-gateway-trust")
-	if len(first) != 5 || len(trust) != 2 || !strings.Contains(trust["signing.pub"].(string), "PUBLIC KEY") {
+	if len(first) != 6 || len(trust) != 2 || !strings.Contains(trust["signing.pub"].(string), "PUBLIC KEY") {
 		t.Fatalf("control plane: %d files, gateways: %v", len(first), trust)
 	}
 
@@ -103,6 +109,51 @@ func TestKubernetesCertsAddTheEncryptionKey(t *testing.T) {
 	}
 }
 
+// An authority near its end lasts longer, once this is saved.
+func TestKubernetesCertsExtendTheAuthority(t *testing.T) {
+	const authority = "secrets/x-authority"
+	api := testkube.New(t)
+	certsInCluster(t, api).want(t, 0, "")
+	old := maps.Clone(api.Data(authority))
+	old["ca.crt"] = nearItsEnd(t, old)
+	api.Put(authority, old)
+	api.Protect(authority)
+	certsInCluster(t, api).want(t, 0, "the next run tries again")
+	if api.Data("secrets/x-control-plane-tls")["encryption.key"] == nil {
+		t.Error("the control plane lost its key")
+	}
+
+	api = testkube.New(t)
+	api.Put(authority, old)
+	certsInCluster(t, api).want(t, 0, "")
+	saved := api.Data(authority)
+	if saved["ca.crt"] == old["ca.crt"] || saved["ca.key"] != old["ca.key"] {
+		t.Error("the authority is not extended")
+	}
+}
+
+// nearItsEnd returns the certificate of an authority that ends in a year.
+func nearItsEnd(t *testing.T, authority map[string]any) string {
+	t.Helper()
+	file := func(name string) []byte {
+		content, err := base64.StdEncoding.DecodeString(authority[name].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return content
+	}
+	pair, err := tls.X509KeyPair(file("ca.crt"), file("ca.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair.Leaf.NotAfter = time.Now().AddDate(1, 0, 0)
+	der, err := x509.CreateCertificate(rand.Reader, pair.Leaf, pair.Leaf, pair.Leaf.PublicKey, pair.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
 func TestKubernetesCertsFailures(t *testing.T) {
 	run(t, nil, "", "kubernetes-certs", "x").want(t, 2, "Usage:")
 	run(t, nil, "", "kubernetes-certs", "--name", "x").want(t, 2, "Usage:")
@@ -130,5 +181,34 @@ func TestKubernetesCertsFailures(t *testing.T) {
 	certsInCluster(t, api).want(t, 1, "loading the authority")
 	if got := api.Data("secrets/x-authority"); len(got) != 1 || got["ca.crt"] != damaged {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestIngress(t *testing.T) {
+	api := testkube.New(t)
+	host, port, err := net.SplitHostPort(api.Server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment := map[string]string{"KUBERNETES_SERVICE_HOST": host, "KUBERNETES_SERVICE_PORT": port}
+	account := []string{"ingress", "--account-dir", api.AccountDir}
+	authority := filepath.Join(api.AccountDir, "ca.crt")
+	token := filepath.Join(api.AccountDir, "token")
+
+	run(t, environment, "", "ingress", "--unknown").want(t, 2, "")
+	run(t, environment, "", "ingress", "--account-dir", t.TempDir()).want(t, 1, "")
+	run(t, environment, "", account...).want(t, 1, "")
+	run(t, environment, "", append(account, "--token-file", token, "--ca-file", "none")...).want(t, 1, "")
+	run(t, environment, "", append(account, "--token-file", token, "--ca-file", token)...).want(t, 1, "")
+
+	// It runs until it is stopped.
+	var output bytes.Buffer
+	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	getenv := func(name string) string { return environment[name] }
+	env := app.Env{Stdin: strings.NewReader(""), Stdout: &output, Stderr: io.Discard, Getenv: getenv}
+	status := app.Run(ctx, append(account, "--token-file", token, "--ca-file", authority), env)
+	if status != 0 || !strings.Contains(output.String(), "ingress controller started") {
+		t.Errorf("got %d, %s", status, &output)
 	}
 }
