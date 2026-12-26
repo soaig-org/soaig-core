@@ -23,6 +23,7 @@ const (
 	migrationLock int64 = 0x50a16001
 	writeLock     int64 = 0x50a16002
 	problemLock   int64 = 0x50a16003
+	forwardLock   int64 = 0x50a16004
 )
 
 // Error codes of PostgreSQL.

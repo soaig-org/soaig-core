@@ -32,7 +32,7 @@ type protected struct {
 	clock *time.Time
 }
 
-func newProtected(t *testing.T, methods string) protected {
+func newProtected(t *testing.T, methods string, change ...func(*adminapi.Options)) protected {
 	t.Helper()
 	admin, s := newClient(t)
 	keys, err := keyring.Parse(keyring.Generate())
@@ -46,6 +46,9 @@ func newProtected(t *testing.T, methods string) protected {
 	admin.handler = handlerWith(t, s, func(o *adminapi.Options) {
 		withSignUp(o)
 		o.Now = func() time.Time { return clock }
+		for _, apply := range change {
+			apply(o)
+		}
 	})
 	admin.do("PUT", secondFactor, `{"methods":`+methods+`}`, http.StatusOK)
 	return protected{admin, s, &clock}
@@ -337,8 +340,8 @@ func (brokenFactors) UserFactors(context.Context, string) (store.UserFactors, er
 	return store.UserFactors{Accepted: []store.Factor{store.FactorApp}}, nil
 }
 func (brokenFactors) OpenChallenge(context.Context, store.Challenge) error { return errBroken }
-func (brokenFactors) AnswerChallenge(context.Context, store.Answer, store.Session) ([]string, error) {
-	return nil, errBroken
+func (brokenFactors) AnswerChallenge(context.Context, store.Answer, store.Session) (store.Answered, error) {
+	return store.Answered{}, errBroken
 }
 func (brokenFactors) SecondFactor(context.Context) (store.SecondFactor, error) {
 	return store.SecondFactor{}, errBroken

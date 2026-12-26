@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/soaig-org/soaig-core/internal/keyring"
@@ -73,7 +74,7 @@ func createAuthority(dir string, now time.Time) error {
 		CAFile:           encode(certificateBlock, cert),
 		authorityKeyFile: encodePrivate(key),
 		SigningFile:      encodePrivate(signing),
-		VerifyingFile:    encode("PUBLIC KEY", must(x509.MarshalPKIXPublicKey(verifying))),
+		VerifyingFile:    EncodeVerifyingKey(verifying),
 	}))
 }
 
@@ -154,9 +155,13 @@ func (a *authority) issue(subject pkix.Name, usage x509.ExtKeyUsage, hosts []str
 	return a.signNew(template, lifetime)
 }
 
-// issueAgain returns a certificate that follows another one, and its key.
+// issueAgain returns a certificate that follows the one of a control plane, and its key.
 func (a *authority) issueAgain(previous *x509.Certificate) (cert, key []byte, err error) {
-	return a.signNew(next(previous), lifetimeOf(previous))
+	template := next(previous)
+	if !slices.Contains(template.DNSNames, ControlPlaneName) {
+		template.DNSNames = append(slices.Clone(template.DNSNames), ControlPlaneName)
+	}
+	return a.signNew(template, lifetimeOf(previous))
 }
 
 func (a *authority) signNew(template *x509.Certificate, lifetime time.Duration) (cert, key []byte, err error) {

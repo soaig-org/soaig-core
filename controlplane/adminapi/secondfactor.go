@@ -104,20 +104,21 @@ func (s *server) checkFactor(field string, method store.Factor) error {
 	}
 }
 
-// enter lets in a user whose password is right, or asks for the second factor that the
+// askSecondFactor lets in a user whose password is right, or asks for the second factor that the
 // administrator requires. ownsAddress is true when they have just opened a link sent to
 // their address: another email would prove nothing more.
-func (s *server) enter(w http.ResponseWriter, r *http.Request, user string, ownsAddress bool) error {
+func (s *server) askSecondFactor(w http.ResponseWriter, r *http.Request, user string, ownsAddress bool) error {
 	factors, err := s.Store.UserFactors(r.Context(), user)
 	if err != nil {
 		return err
 	}
 	method, isNew, err := s.chooseFactor(factors)
 	if err != nil {
+		s.noteFailure(r, methodPassword, user, "no_second_factor")
 		return err
 	}
 	if method == "" || method == store.FactorEmail && ownsAddress {
-		return s.startSession(w, r, user)
+		return s.enter(w, r, methodPassword, user)
 	}
 	var asked challenge
 	if method == store.FactorEmail {
@@ -130,15 +131,6 @@ func (s *server) enter(w http.ResponseWriter, r *http.Request, user string, owns
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusAccepted, asked)
-	return nil
-}
-
-func (s *server) startSession(w http.ResponseWriter, r *http.Request, user string) error {
-	token, hash, expiresAt := s.newSession()
-	if err := s.Store.OpenSession(r.Context(), user, hash, expiresAt); err != nil {
-		return err
-	}
-	replySession(w, token, expiresAt)
 	return nil
 }
 
@@ -244,17 +236,29 @@ func (s *server) answerChallenge(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	token, hash, expiresAt := s.newSession()
-	recovery, err := s.Store.AnswerChallenge(r.Context(), given, store.Session{Hash: hash, ExpiresAt: expiresAt})
+	answered, err := s.Store.AnswerChallenge(r.Context(), given, store.Session{Hash: hash, ExpiresAt: expiresAt})
 	if err != nil {
+		s.noteWrongCode(r, answered.User, err)
 		return s.codeProblem(err)
 	}
+	s.noteSignIn(r, methodPassword, answered.User)
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusCreated, struct {
 		Token         string    `json:"token"`
 		ExpiresAt     time.Time `json:"expires_at"`
 		RecoveryCodes []string  `json:"recovery_codes,omitempty"`
-	}{token, expiresAt, recovery})
+	}{token, expiresAt, answered.RecoveryCodes})
 	return nil
+}
+
+// noteWrongCode tells the SIEM that somebody who has the password stopped at the second factor.
+func (s *server) noteWrongCode(r *http.Request, user string, err error) {
+	switch {
+	case errors.Is(err, store.ErrWrongCode):
+		s.noteFailure(r, methodPassword, user, "wrong_code")
+	case errors.Is(err, store.ErrTooManyCodes):
+		s.noteFailure(r, methodPassword, user, "too_many_codes")
+	}
 }
 
 func (s *server) codeProblem(err error) error {

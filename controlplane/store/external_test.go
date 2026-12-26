@@ -73,10 +73,10 @@ func TestExternalUsers(t *testing.T) {
 		if err := s.AcceptExternalUser(ctx, ada, code("")); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.RedeemCode(ctx, "", "challenge", "session", later); err != nil {
+		if _, err := s.RedeemCode(ctx, "", "challenge", "session", later); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.RedeemCode(ctx, "", "challenge", "session", later); !errors.Is(err, store.ErrNotFound) {
+		if _, err := s.RedeemCode(ctx, "", "challenge", "session", later); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("used twice: %v", err)
 		}
 		if caller, err := s.Authenticate(ctx, "session"); err != nil || !caller.External || caller.In("default") != store.RoleEditor {
@@ -91,13 +91,13 @@ func TestExternalUsers(t *testing.T) {
 	if err := s.AcceptExternalUser(ctx, ada, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RedeemCode(ctx, "old", "challenge", "session", later); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.RedeemCode(ctx, "old", "challenge", "session", later); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("expired: %v", err)
 	}
 	if err := s.AcceptExternalUser(ctx, ada, code("new")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RedeemCode(ctx, "new", "other", "session", later); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.RedeemCode(ctx, "new", "other", "session", later); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("wrong challenge: %v", err)
 	}
 	if err := s.AcceptExternalUser(ctx, store.ExternalUser{Subject: "issuer 2", Name: "ada", Groups: []string{"team"}}, code("x")); !errors.Is(err, store.ErrConflict) {
@@ -120,7 +120,7 @@ func TestExternalUsers(t *testing.T) {
 	if _, err := s.Authenticate(ctx, "open"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the session stays: %v", err)
 	}
-	if err := s.RedeemCode(ctx, "new", "challenge", "session", later); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.RedeemCode(ctx, "new", "challenge", "session", later); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the code stays: %v", err)
 	}
 	if err := s.AcceptExternalUser(ctx, ada, code("y")); !errors.Is(err, store.ErrNoRole) {
@@ -159,7 +159,7 @@ func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
 	if err := s.AcceptExternalUser(ctx, ada, code("x")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RedeemCode(ctx, "x", "challenge", "session", time.Now().Add(time.Hour)); err != nil {
+	if _, err := s.RedeemCode(ctx, "x", "challenge", "session", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	ada.Groups = nil
@@ -169,7 +169,7 @@ func TestPersonWithoutGroupLosesTheirRights(t *testing.T) {
 	if caller, err := s.Authenticate(ctx, "session"); err != nil || caller.Administrator || len(caller.Roles) != 0 {
 		t.Errorf("the open session keeps %+v, %v", caller, err)
 	}
-	if err := s.RedeemCode(ctx, "y", "challenge", "other", time.Now().Add(time.Hour)); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.RedeemCode(ctx, "y", "challenge", "other", time.Now().Add(time.Hour)); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a code was given: %v", err)
 	}
 }

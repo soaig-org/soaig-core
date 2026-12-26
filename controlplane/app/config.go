@@ -9,6 +9,8 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/issuer"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
+	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 	"github.com/soaig-org/soaig-core/internal/settings"
@@ -27,7 +29,11 @@ type Config struct {
 	AdminToken  string
 	AdminListen string
 	SyncListen  string
-	TLSDir      string
+	// AdminTLSListen also serves the Admin API in HTTPS. Empty by default.
+	AdminTLSListen string
+	TLSDir         string
+	// JoinTokenFile receives a token for the gateways that share it. Empty by default.
+	JoinTokenFile string
 	// PluginsDir holds the plugins that are not official ones, if any.
 	PluginsDir string
 	// PortalDir holds the files of the admin portal. Without it, there is no portal.
@@ -35,6 +41,9 @@ type Config struct {
 	// ServiceAccounts are the Kubernetes accounts whose pods may be data planes
 	// without a certificate, as "namespace:name". None by default.
 	ServiceAccounts []string
+	// Controllers gives the workspace that each of these accounts manages with the Ingress
+	// objects of its cluster. None by default.
+	Controllers map[string]string
 	// KubernetesAPI and AccountDir are how a pod reaches the API of its cluster.
 	KubernetesAPI string
 	AccountDir    string
@@ -48,6 +57,8 @@ type Config struct {
 	Monitoring, MCP bool
 	// SMTP sends the problems by email. It is nil without a server, and needs Monitoring.
 	SMTP *alerts.Server
+	// SIEM receives the security events. It is nil without an address, and needs Monitoring.
+	SIEM *siem.Receiver
 	// Marketplace is where plugins are installed from. It is empty when that is off.
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose plugins are trusted.
@@ -69,21 +80,22 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		return fallback
 	}
 	c := Config{
-		DatabaseURL: getenv("SOAIG_DATABASE_URL"),
-		AdminToken:  getenv("SOAIG_ADMIN_TOKEN"),
+		DatabaseURL: getenv("SOAIG_DATABASE_URL"), AdminToken: getenv("SOAIG_ADMIN_TOKEN"),
 		AdminListen: or("SOAIG_ADMIN_LISTEN", ":8001"),
 		SyncListen:  or("SOAIG_SYNC_LISTEN", ":8005"),
 		TLSDir:      or("SOAIG_TLS_DIR", "/etc/soaig/tls"),
 		PluginsDir:  getenv("SOAIG_PLUGINS_DIR"),
 
+		JoinTokenFile:        getenv("SOAIG_JOIN_TOKEN_FILE"),
+		AdminTLSListen:       getenv("SOAIG_ADMIN_TLS_LISTEN"),
 		CertificateAuthority: or("SOAIG_ACME_DIRECTORY", issuer.LetsEncrypt),
 
 		KubernetesAPI: kubernetes.Server(getenv),
 		AccountDir:    kubernetes.AccountDir,
 	}
 	// Every problem at once: who installs Soaig does not restart it to find the next one.
-	err := errors.Join(c.checkRequired(), c.readSwitches(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
-		c.readAddresses(getenv), c.readPeople(getenv, or), c.readServiceAccounts(getenv))
+	err := errors.Join(c.checkRequired(), c.readPortal(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
+		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv))
 	c.Settings = c.activeSettings(getenv)
 	return c, err
 }
@@ -102,8 +114,17 @@ func (c *Config) checkRequired() error {
 	return errors.Join(problems...)
 }
 
-// readSwitches reads what is on by default.
-func (c *Config) readSwitches(or func(name, fallback string) string) error {
+// readKubernetes reads which accounts of the cluster are known here, and what for.
+func (c *Config) readKubernetes(getenv func(string) string) (err error) {
+	if c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS")); err != nil {
+		return err
+	}
+	c.Controllers, err = controllers(getenv("SOAIG_KUBERNETES_WORKSPACES"))
+	return err
+}
+
+// readPortal reads whether the portal is served, and whether it tells the new releases.
+func (c *Config) readPortal(or func(name, fallback string) string) error {
 	withPortal, portalErr := onOrOff("SOAIG_PORTAL", "on", or)
 	if withPortal {
 		c.PortalDir = portalDir
@@ -111,11 +132,6 @@ func (c *Config) readSwitches(or func(name, fallback string) string) error {
 	updateCheck, updateErr := onOrOff("SOAIG_UPDATE_CHECK", "on", or)
 	c.UpdateCheck = updateCheck
 	return errors.Join(portalErr, updateErr)
-}
-
-func (c *Config) readServiceAccounts(getenv func(string) string) (err error) {
-	c.ServiceAccounts, err = serviceAccounts(getenv("SOAIG_KUBERNETES_SERVICE_ACCOUNTS"))
-	return err
 }
 
 // readAddresses reads who may reach the Admin API.
@@ -138,8 +154,8 @@ func (c *Config) readMarketplace(getenv func(string) string, or func(name, fallb
 	return nil
 }
 
-// readMonitoring reads what finds the problems, and what tells them. Agents and emails need
-// problems to tell: they turn the monitoring on.
+// readMonitoring reads what finds the problems, and what tells them. Agents, emails and a
+// SIEM need problems to tell: they turn the monitoring on.
 func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallback string) string) error {
 	monitored, err := onOrOff(monitoringSwitch, "off", or)
 	if err != nil {
@@ -151,7 +167,10 @@ func (c *Config) readMonitoring(getenv func(string) string, or func(name, fallba
 	if c.SMTP, err = smtpFromEnv(getenv, or); err != nil {
 		return err
 	}
-	c.Monitoring = monitored || c.MCP || c.SMTP != nil
+	if c.SIEM, err = siemFromEnv(getenv); err != nil {
+		return err
+	}
+	c.Monitoring = monitored || c.MCP || c.SMTP != nil || c.SIEM != nil
 	return nil
 }
 
@@ -197,4 +216,21 @@ func serviceAccounts(list string) ([]string, error) {
 		}
 	}
 	return accounts, nil
+}
+
+// controllers reads a list such as "namespace:name=workspace".
+func controllers(list string) (map[string]string, error) {
+	if list == "" {
+		return nil, nil
+	}
+	workspaces := map[string]string{}
+	for item := range strings.SplitSeq(list, ",") {
+		account, workspace, _ := strings.Cut(item, "=")
+		namespace, name, _ := strings.Cut(account, ":")
+		if namespace == "" || name == "" || !config.ValidName(workspace) {
+			return nil, fmt.Errorf("SOAIG_KUBERNETES_WORKSPACES: %q is not namespace:name=workspace", item)
+		}
+		workspaces[account] = workspace
+	}
+	return workspaces, nil
 }

@@ -884,6 +884,123 @@ func (x *RenewedCertificate) GetAuthority() []byte {
 	return nil
 }
 
+type JoinRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As the administrator received it.
+	Token string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	// PKCS #10, in DER. Only its key counts: the token gives the name.
+	Request       []byte `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JoinRequest) Reset() {
+	*x = JoinRequest{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JoinRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JoinRequest) ProtoMessage() {}
+
+func (x *JoinRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
+func (*JoinRequest) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *JoinRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *JoinRequest) GetRequest() []byte {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+type Membership struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In PEM, like the others.
+	Certificate []byte `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// Certificate of the authority that the token designates.
+	Authority []byte `protobuf:"bytes,2,opt,name=authority,proto3" json:"authority,omitempty"`
+	// Ed25519 public key that checks the snapshots.
+	VerifyingKey  []byte `protobuf:"bytes,3,opt,name=verifying_key,json=verifyingKey,proto3" json:"verifying_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Membership) Reset() {
+	*x = Membership{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Membership) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Membership) ProtoMessage() {}
+
+func (x *Membership) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Membership.ProtoReflect.Descriptor instead.
+func (*Membership) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *Membership) GetCertificate() []byte {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
+func (x *Membership) GetAuthority() []byte {
+	if x != nil {
+		return x.Authority
+	}
+	return nil
+}
+
+func (x *Membership) GetVerifyingKey() []byte {
+	if x != nil {
+		return x.VerifyingKey
+	}
+	return nil
+}
+
 var File_soaig_sync_v1_sync_proto protoreflect.FileDescriptor
 
 const file_soaig_sync_v1_sync_proto_rawDesc = "" +
@@ -942,14 +1059,23 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\arequest\x18\x01 \x01(\fR\arequest\"T\n" +
 	"\x12RenewedCertificate\x12 \n" +
 	"\vcertificate\x18\x01 \x01(\fR\vcertificate\x12\x1c\n" +
-	"\tauthority\x18\x02 \x01(\fR\tauthority2\xb6\x02\n" +
+	"\tauthority\x18\x02 \x01(\fR\tauthority\"=\n" +
+	"\vJoinRequest\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12\x18\n" +
+	"\arequest\x18\x02 \x01(\fR\arequest\"q\n" +
+	"\n" +
+	"Membership\x12 \n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\x12\x1c\n" +
+	"\tauthority\x18\x02 \x01(\fR\tauthority\x12#\n" +
+	"\rverifying_key\x18\x03 \x01(\fR\fverifyingKey2\xf5\x02\n" +
 	"\n" +
 	"ConfigSync\x12I\n" +
 	"\aConnect\x12\x1b.soaig.sync.v1.AgentMessage\x1a\x1d.soaig.sync.v1.ControlMessage(\x010\x01\x12>\n" +
 	"\vReportCosts\x12\x14.soaig.sync.v1.Costs\x1a\x19.soaig.sync.v1.CostsSaved\x12C\n" +
 	"\n" +
 	"GetPackage\x12\x1d.soaig.sync.v1.PackageRequest\x1a\x16.soaig.sync.v1.Package\x12X\n" +
-	"\x10RenewCertificate\x12!.soaig.sync.v1.CertificateRequest\x1a!.soaig.sync.v1.RenewedCertificateB8Z6github.com/soaig-org/soaig-core/internal/syncpb;syncpbb\x06proto3"
+	"\x10RenewCertificate\x12!.soaig.sync.v1.CertificateRequest\x1a!.soaig.sync.v1.RenewedCertificate\x12=\n" +
+	"\x04Join\x12\x1a.soaig.sync.v1.JoinRequest\x1a\x19.soaig.sync.v1.MembershipB8Z6github.com/soaig-org/soaig-core/internal/syncpb;syncpbb\x06proto3"
 
 var (
 	file_soaig_sync_v1_sync_proto_rawDescOnce sync.Once
@@ -963,7 +1089,7 @@ func file_soaig_sync_v1_sync_proto_rawDescGZIP() []byte {
 	return file_soaig_sync_v1_sync_proto_rawDescData
 }
 
-var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*AgentMessage)(nil),          // 0: soaig.sync.v1.AgentMessage
 	(*ControlMessage)(nil),        // 1: soaig.sync.v1.ControlMessage
@@ -978,7 +1104,9 @@ var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*Package)(nil),               // 10: soaig.sync.v1.Package
 	(*CertificateRequest)(nil),    // 11: soaig.sync.v1.CertificateRequest
 	(*RenewedCertificate)(nil),    // 12: soaig.sync.v1.RenewedCertificate
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*JoinRequest)(nil),           // 13: soaig.sync.v1.JoinRequest
+	(*Membership)(nil),            // 14: soaig.sync.v1.Membership
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	2,  // 0: soaig.sync.v1.AgentMessage.hello:type_name -> soaig.sync.v1.Hello
@@ -986,19 +1114,21 @@ var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	6,  // 2: soaig.sync.v1.AgentMessage.report:type_name -> soaig.sync.v1.Report
 	3,  // 3: soaig.sync.v1.ControlMessage.snapshot:type_name -> soaig.sync.v1.Snapshot
 	4,  // 4: soaig.sync.v1.ControlMessage.certificates:type_name -> soaig.sync.v1.Certificates
-	13, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
-	13, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
-	13, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
+	15, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
+	15, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
+	15, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
 	0,  // 8: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
 	7,  // 9: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
 	9,  // 10: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
 	11, // 11: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
-	1,  // 12: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	8,  // 13: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
-	10, // 14: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
-	12, // 15: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
+	13, // 12: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
+	1,  // 13: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	8,  // 14: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	10, // 15: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
+	12, // 16: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
+	14, // 17: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
+	13, // [13:18] is the sub-list for method output_type
+	8,  // [8:13] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name
 	8,  // [8:8] is the sub-list for extension extendee
 	0,  // [0:8] is the sub-list for field type_name
@@ -1024,7 +1154,7 @@ func file_soaig_sync_v1_sync_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_soaig_sync_v1_sync_proto_rawDesc), len(file_soaig_sync_v1_sync_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

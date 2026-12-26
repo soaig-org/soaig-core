@@ -75,3 +75,8 @@ func ParseVerifyingKey(content []byte) (ed25519.PublicKey, error) {
 	}
 	return public, nil
 }
+
+// EncodeVerifyingKey writes a public key in PEM.
+func EncodeVerifyingKey(key ed25519.PublicKey) []byte {
+	return encode("PUBLIC KEY", must(x509.MarshalPKIXPublicKey(key)))
+}

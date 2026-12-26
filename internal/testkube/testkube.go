@@ -30,6 +30,8 @@ type API struct {
 	reviews map[string]string
 	// protected are the objects that nobody may change.
 	protected map[string]bool
+	// handlers answer for some paths.
+	handlers map[string]http.HandlerFunc
 	// failure answers instead of the API when it is not nil.
 	failure http.HandlerFunc
 }
@@ -37,7 +39,7 @@ type API struct {
 // New starts a cluster that stops with the test.
 func New(t testing.TB) *API {
 	t.Helper()
-	api := &API{AccountDir: t.TempDir(), objects: map[string]map[string]any{}, reviews: map[string]string{}, protected: map[string]bool{}}
+	api := &API{AccountDir: t.TempDir(), objects: map[string]map[string]any{}, reviews: map[string]string{}, protected: map[string]bool{}, handlers: map[string]http.HandlerFunc{}}
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	api.Server = server.Listener.Addr().String()
@@ -64,6 +66,22 @@ func (a *API) Fail(answer http.HandlerFunc) {
 	a.failure = answer
 }
 
+// Handle answers the requests of one method and path. It may last, as a watch does.
+func (a *API) Handle(method, path string, answer http.HandlerFunc) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.handlers[method+" "+path] = answer
+}
+
+func (a *API) handler(r *http.Request) http.HandlerFunc {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failure != nil || r.Header.Get("Authorization") != "Bearer "+accountToken {
+		return nil
+	}
+	return a.handlers[r.Method+" "+r.URL.Path]
+}
+
 // Protect refuses the changes of an object that exists, such as "secrets/name".
 func (a *API) Protect(object string) {
 	a.mu.Lock()
@@ -87,6 +105,10 @@ func (a *API) Put(object string, data map[string]any) {
 }
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if answer := a.handler(r); answer != nil {
+		answer(w, r)
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {

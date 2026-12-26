@@ -58,7 +58,7 @@ type HostCertificate struct {
 	Failing bool
 }
 
-// savedCertificate is a row, with the hosts of its workspace.
+// savedCertificate is a row, with the hosts that its workspace serves.
 type savedCertificate struct {
 	Workspace, Name, Chain string
 	PrivateKey             []byte
@@ -69,9 +69,25 @@ type savedCertificate struct {
 // owner ties a private key to its row, see keyring.Seal. A name holds no slash.
 func (c savedCertificate) owner() string { return "certificate/" + c.Workspace + "/" + c.Name }
 
+// selectServedHosts gives the hosts of each workspace: its list, or without one what its
+// routes name.
+const selectServedHosts = `SELECT name, COALESCE(workspaces.hosts, named.hosts) AS hosts FROM workspaces LEFT JOIN (
+	SELECT workspace, array_agg(DISTINCT host ORDER BY host) AS hosts
+	FROM entities, jsonb_array_elements_text(spec->'hosts') AS host WHERE kind = 'route' GROUP BY workspace
+	) named ON named.workspace = workspaces.name`
+
+// ServedHosts returns the hosts that a certificate of the workspace may be for.
+func (s *Store) ServedHosts(ctx context.Context, workspace string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, "SELECT hosts FROM ("+selectServedHosts+") w WHERE name = $1", workspace)
+	if err != nil {
+		return nil, err
+	}
+	return one(pgx.CollectExactlyOneRow(rows, pgx.RowTo[[]string]))
+}
+
 func listCertificates(ctx context.Context, q querier, condition string, args ...any) ([]savedCertificate, error) {
 	rows, err := q.Query(ctx, `SELECT c.workspace, c.name, c.chain, c.private_key, c.updated_at, w.hosts
-		FROM certificates c JOIN workspaces w ON w.name = c.workspace `+condition+" ORDER BY c.workspace, c.name", args...)
+		FROM certificates c JOIN (`+selectServedHosts+`) w ON w.name = c.workspace `+condition+" ORDER BY c.workspace, c.name", args...)
 	if err != nil {
 		return nil, err
 	}

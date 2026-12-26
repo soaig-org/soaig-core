@@ -47,6 +47,13 @@ type Answer struct {
 	Now         time.Time
 }
 
+// Answered is who answered, right or wrong. It holds the recovery codes when they have just
+// added an application.
+type Answered struct {
+	User          string
+	RecoveryCodes []string
+}
+
 // Session is one to open.
 type Session struct {
 	Hash      string
@@ -91,10 +98,9 @@ func (s *Store) OpenChallenge(ctx context.Context, c Challenge) error {
 	})
 }
 
-// AnswerChallenge opens the session of the user who gives the right code. It returns the
-// recovery codes when the user has just added an application. It returns ErrNotFound for a
-// challenge that has expired, and ErrWrongCode or ErrTooManyCodes for a code that is not read.
-func (s *Store) AnswerChallenge(ctx context.Context, a Answer, session Session) ([]string, error) {
+// AnswerChallenge opens the session of the user who gives the right code. It returns
+// ErrNotFound for a challenge that has expired, and ErrWrongCode or ErrTooManyCodes for a code that is not read.
+func (s *Store) AnswerChallenge(ctx context.Context, a Answer, session Session) (Answered, error) {
 	return s.answer(ctx, a, func(tx pgx.Tx, p pendingChallenge) error {
 		return openSession(ctx, tx, p.user, session.Hash, session.ExpiresAt)
 	})
@@ -102,12 +108,13 @@ func (s *Store) AnswerChallenge(ctx context.Context, a Answer, session Session) 
 
 // ReplaceAuthenticator adds the application of a user who is already signed in.
 func (s *Store) ReplaceAuthenticator(ctx context.Context, user string, a Answer) ([]string, error) {
-	return s.answer(ctx, a, func(_ pgx.Tx, p pendingChallenge) error {
+	answered, err := s.answer(ctx, a, func(_ pgx.Tx, p pendingChallenge) error {
 		if p.user != user || p.sealed == nil {
 			return ErrNotFound
 		}
 		return nil
 	})
+	return answered.RecoveryCodes, err
 }
 
 // pendingChallenge is a row, with what its user got wrong before.
@@ -119,17 +126,18 @@ type pendingChallenge struct {
 }
 
 // answer checks a code, then lets accept refuse it before anything is saved.
-func (s *Store) answer(ctx context.Context, a Answer, accept func(pgx.Tx, pendingChallenge) error) (recovery []string, err error) {
+func (s *Store) answer(ctx context.Context, a Answer, accept func(pgx.Tx, pendingChallenge) error) (answered Answered, err error) {
 	wrong := false
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		p, err := lockChallenge(ctx, tx, a.Hash)
 		if err != nil {
 			return err
 		}
+		answered.User = p.user
 		if p.mustWait {
 			return ErrTooManyCodes
 		}
-		recovery, err = s.prove(WithAuthor(ctx, p.user), tx, p, a)
+		answered.RecoveryCodes, err = s.prove(WithAuthor(ctx, p.user), tx, p, a)
 		if errors.Is(err, ErrWrongCode) {
 			wrong = true
 			return countWrongCode(ctx, tx, p.user)
@@ -146,9 +154,9 @@ func (s *Store) answer(ctx context.Context, a Answer, accept func(pgx.Tx, pendin
 		return tx.SendBatch(ctx, batch).Close()
 	})
 	if err == nil && wrong {
-		return nil, ErrWrongCode
+		return answered, ErrWrongCode
 	}
-	return recovery, err
+	return answered, err
 }
 
 // lockChallenge locks the user too: the codes that they give at the same time are all counted.

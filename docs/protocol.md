@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md) and [0062](adr/0062-certificate-renewal.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md) and [0069](adr/0069-gateways-join-with-a-token.md).
 
 ## Who talks to whom
 
@@ -45,7 +45,7 @@ A certificate wins over a token. Give each gateway its own certificate, or use a
 
 `Hello.cluster` is a claim. It must be equal to what the connection proves, or the stream ends with `PERMISSION_DENIED`.
 
-The control plane reads its list of revoked certificates, `crl.pem`, every 10 seconds, and checks the certificate of each open connection as often. A revoked or expired certificate ends the stream with `UNAUTHENTICATED`, and the connection is closed so that the agent comes back with the certificate that its folder holds by then. The token of a pod is only checked when the stream opens.
+The control plane reads its list of revoked certificates, `crl.pem`, and the gateways that an administrator removed, every 10 seconds, and checks the certificate of each open connection as often. A revoked or expired certificate ends the stream with `UNAUTHENTICATED`, and the connection is closed so that the agent comes back with the certificate that its folder holds by then. The token of a pod is only checked when the stream opens.
 
 ## Messages
 
@@ -85,6 +85,17 @@ The certificates of the workspaces are not in the snapshot, which the database k
 - The agent checks the signature and replaces `certificates.json`, beside the snapshot. The gateway reads this file every 10 seconds, when it serves HTTPS.
 - `challenges` names the hosts whose certificates come from an authority, with the thumbprint of the account of the control plane. The gateway answers `<token>.<thumbprint>` to `/.well-known/acme-challenge/<token>` for them, before any plugin. The field is missing when there are none.
 - When a private key cannot be decrypted, the control plane sends nothing: the gateways keep the list that they have.
+
+## Joining
+
+A gateway without certificate that has a token sends `Join`, before anything else. It is the only call that needs no identity.
+
+- The token is `soaig_join_` and, in base64 for URLs, the public key of the authority (a point of P-256 on 65 bytes) then 32 random bytes. The agent accepts the certificate of the control plane if this key signed it, for the name `soaig-control-plane`. It never sends the token to another server.
+- `request` is a certificate request (PKCS #10). Only its key counts. The name comes from the token: the one of the gateway, the one of the cluster, or `gateway-` and the beginning of the fingerprint of the key for the token of a file.
+- The agent checks the answer, then writes `signing.pub`, `gateway-ca.pem` and `gateway.pem` beside the snapshot. From then on, it checks the name `soaig-control-plane` at each connection, whatever the address is.
+- `UNAUTHENTICATED` means that the token is unknown, used or expired. The agent tries again, after a delay that grows to 10 seconds. It reads `SOAIG_JOIN_TOKEN_FILE` each time.
+- When `SOAIG_TLS_DIR` holds a `ca.crt`, or while the certificate that it obtained is valid, the agent ignores the token.
+- A control plane without the name `soaig-control-plane` in its `tls.crt` signs itself another certificate, in memory, if it has `ca.key`.
 
 ## Renewal
 
@@ -181,7 +192,7 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 
 ## Keys
 
-`soaigctl certs` creates them, for 365 days or for the number given with `--days`. With your own authority, `SOAIG_TLS_DIR` must hold the same files.
+A new control plane creates its own, and a gateway that joins receives its own. `soaigctl certs` also creates them, for 365 days or for the number given with `--days`. With your own authority, `SOAIG_TLS_DIR` must hold the same files.
 
 | File | Control plane | Gateway |
 | --- | --- | --- |
@@ -190,7 +201,7 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 | `signing.key` | Signs the snapshots and the certificates | |
 | `signing.pub` | | Checks them |
 | `encryption.key` | Encrypts the private keys of the workspaces and the authenticator applications of the users in the database. Optional: without it, there are none | |
-| `ca.key` | Renews the certificates. Optional: without it, someone issues them again before their end | |
+| `ca.key` | Signs the certificates of the gateways that join, and renews all of them. Optional: without it, someone issues them, and again before their end | |
 | `crl.pem` | Revoked certificates, optional, signed by an authority of `ca.crt` | |
 
 A new `tls.crt` is used at the next connection, without restart, and so is a new `ca.crt` on a gateway. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run. A gateway knows one signing key: to replace it, replace `signing.pub` on every gateway at the same time as `signing.key`.

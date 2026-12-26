@@ -15,6 +15,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
 	"github.com/soaig-org/soaig-core/controlplane/status"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
@@ -61,6 +62,11 @@ type Store interface {
 	PutCluster(ctx context.Context, name string, document config.SnapshotCluster) (store.Cluster, error)
 	DeleteCluster(ctx context.Context, name string) error
 
+	JoinTokens(context.Context) ([]store.JoinToken, error)
+	CreateJoinToken(ctx context.Context, hash string, wanted store.JoinToken) (store.JoinToken, error)
+	DeleteJoinToken(ctx context.Context, name string) error
+	RemoveDataPlane(ctx context.Context, name string) error
+
 	Authenticate(ctx context.Context, hash string) (store.Caller, error)
 	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
 	CloseSession(ctx context.Context, hash string) error
@@ -72,7 +78,7 @@ type Store interface {
 	PutSecondFactor(ctx context.Context, methods []store.Factor, keptSession string) error
 	UserFactors(ctx context.Context, user string) (store.UserFactors, error)
 	OpenChallenge(context.Context, store.Challenge) error
-	AnswerChallenge(context.Context, store.Answer, store.Session) (recovery []string, err error)
+	AnswerChallenge(context.Context, store.Answer, store.Session) (store.Answered, error)
 	ReplaceAuthenticator(ctx context.Context, user string, answer store.Answer) (recovery []string, err error)
 	ResetAuthenticator(ctx context.Context, name string) error
 
@@ -88,7 +94,7 @@ type Store interface {
 	DeleteUser(ctx context.Context, name string) error
 
 	AcceptExternalUser(context.Context, store.ExternalUser, store.SignInCode) error
-	RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) error
+	RedeemCode(ctx context.Context, hash, challenge, sessionHash string, expiresAt time.Time) (string, error)
 	Groups(context.Context) ([]store.Group, error)
 	Group(ctx context.Context, name string) (store.Group, error)
 	PutGroup(ctx context.Context, name string, rights store.Rights) (store.Group, error)
@@ -97,6 +103,7 @@ type Store interface {
 	Audit(context.Context, store.AuditFilter) ([]store.AuditEntry, error)
 
 	KeepsCertificates() bool
+	ServedHosts(ctx context.Context, workspace string) ([]string, error)
 	Certificates(ctx context.Context, workspace string) ([]store.Certificate, error)
 	PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (store.Certificate, error)
 	DeleteCertificate(ctx context.Context, workspace, name string) error
@@ -154,10 +161,18 @@ type Options struct {
 	CertificateAuthority string
 	// Certificate reads the one that the gateways check. Only the monitoring needs it.
 	Certificate func() (*x509.Certificate, error)
+	// NewJoinToken draws a token that lets a gateway join.
+	NewJoinToken func() (string, error)
+	// Pods recognizes the pods that act as a Kubernetes account. Nil outside Kubernetes.
+	Pods PodVerifier
+	// Controllers gives the workspace that each of these accounts manages, by "namespace:name".
+	Controllers map[string]string
 	// Monitoring is true when something looks for problems.
 	Monitoring bool
 	// Signals receives what only the control plane sees. Nil without monitoring.
 	Signals *monitoring.Signals
+	// SignIns receives who signs in, for a SIEM. Nil without one.
+	SignIns *siem.SignIns
 	// Emails is true when a server sends the emails.
 	Emails bool
 	// MCP opens the monitoring to agents.
@@ -219,6 +234,10 @@ func (s *server) fleetRoutes() []route {
 		{"PUT /v1/clusters/{name}", administrator, s.putCluster},
 		{"DELETE /v1/clusters/{name}", administrator, s.deleteCluster},
 		{"GET /v1/data-planes", signedIn, s.listDataPlanes},
+		{"DELETE /v1/data-planes/{name}", administrator, s.removeDataPlane},
+		{"GET /v1/join-tokens", administrator, s.listJoinTokens},
+		{"POST /v1/join-tokens", administrator, s.createJoinToken},
+		{"DELETE /v1/join-tokens/{name}", administrator, s.deleteJoinToken},
 		{"GET /v1/activity", signedIn, s.getActivity},
 		{"GET /v1/findings", signedIn, s.getFindings},
 		{"GET /v1/token-budgets", signedIn, s.listTokenBudgets},
@@ -256,8 +275,8 @@ func (s *server) workspaceRoutes() []route {
 		{"DELETE /v1/workspaces/{workspace}", administrator, s.deleteWorkspace},
 
 		{"GET /v1/workspaces/{workspace}/certificates", viewer, s.listCertificates},
-		{"PUT /v1/workspaces/{workspace}/certificates/{name}", administrator, s.putCertificate},
-		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", administrator, s.deleteCertificate},
+		{"PUT /v1/workspaces/{workspace}/certificates/{name}", certifier, s.putCertificate},
+		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", certifier, s.deleteCertificate},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},

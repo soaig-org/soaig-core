@@ -48,6 +48,8 @@ type Store interface {
 	SaveCosts(context.Context, store.CostReport) error
 	ForgetCostReports(context.Context) error
 	CostBudgets(ctx context.Context, month, cluster string) ([]store.CostBudget, error)
+	UseJoinToken(ctx context.Context, hash, key string) (store.JoinToken, error)
+	RemovedCertificates(context.Context) ([]string, error)
 	PluginPackage(ctx context.Context, plugin, sha256 string) (store.PluginPackage, error)
 }
 
@@ -122,6 +124,11 @@ func (s *Server) followRevocations(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := s.Revocations.Reload(); err != nil {
 			s.Logger.Error("cannot read the revoked certificates, the previous list stays", "error", err)
+		}
+		if removed, err := s.Store.RemovedCertificates(ctx); err == nil {
+			s.Revocations.Refuse(removed)
+		} else if ctx.Err() == nil {
+			s.Logger.Error("cannot read which gateways are removed, the previous list stays", "error", err)
 		}
 		sleep(ctx, s.checkPeriod)
 	}
@@ -248,6 +255,7 @@ func (s *Server) serve(stream stream) error {
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
 	node.CertificateStartsAt, node.CertificateExpiresAt = identity.lifetime()
+	node.CertificateLine = identity.line()
 	node.Settings = readSettings(hello, logger)
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)

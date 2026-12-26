@@ -22,7 +22,11 @@ func (s *Server) RenewCertificate(ctx context.Context, request *syncpb.Certifica
 		return nil, status.Error(codes.InvalidArgument, "a pod has no certificate to renew")
 	}
 	name := identity.certificate.Subject.CommonName
-	certificate, authority, err := s.Certificates.Renew(identity.certificate, request.GetRequest())
+	parsed, err := pki.ParseRequest(request.GetRequest())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	certificate, authority, err := s.Certificates.Renew(identity.certificate, parsed)
 	if errors.Is(err, pki.ErrNoAuthority) {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}

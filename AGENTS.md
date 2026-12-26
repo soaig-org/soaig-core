@@ -1,6 +1,6 @@
 # Soaig, instructions for coding agents
 
-Soaig is a minimalist, open source gateway: an API gateway first, an AI gateway next. This repository holds the gateway (Lua on OpenResty), its control plane (Go, PostgreSQL), the agent that links them and the `soaigctl` command.
+Soaig is the minimalist, open source API Gateway + APP Gateway + AI Gateway + WAF: an API gateway first, then the same rules for AI agents. This repository holds the gateway (Lua on OpenResty), its control plane (Go, PostgreSQL), the agent that links them and the `soaigctl` command.
 
 Read [`docs/development.md`](docs/development.md) before a change: it has the tour of the code and the common changes. The decisions in [`docs/adr`](docs/adr/README.md) are binding. A change that contradicts one comes with a new record.
 
@@ -14,6 +14,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
 | `waf/` | `soaig-waf`, engine of the plugin `waf`, in Rust: zentinel-modsec and the OWASP rules. `reference/` compares it with Coraza |
 | `mapper/` | `soaig-mapper`, engine of the plugin `data-mapper`, in Rust: filters of jq, on jaq |
+| `ingress/` | Controller of the Ingress objects of Kubernetes, `soaigctl ingress` |
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
