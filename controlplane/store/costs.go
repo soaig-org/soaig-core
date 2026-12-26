@@ -3,13 +3,14 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
-// CostReport holds the calls that a gateway counted since it started.
+// CostReport holds the calls that a gateway counted since it started, and their tokens.
 type CostReport struct {
 	Gateway, Cluster string
 	// Run names one start of the gateway, and Sequence orders its reports.
@@ -18,7 +19,8 @@ type CostReport struct {
 	Items    json.RawMessage
 }
 
-// Cost is what the calls of a consumer to a route cost over a month, at one price.
+// Cost is what the calls of a consumer to a route cost over a month, at one price, or the
+// tokens of one kind that these calls consumed.
 type Cost struct {
 	Workspace string `json:"workspace"`
 	Service   string `json:"service"`
@@ -29,30 +31,48 @@ type Cost struct {
 	Currency string      `json:"currency"`
 	Calls    int64       `json:"calls"`
 	Cost     json.Number `json:"cost"`
+	// Provider and the fields below are only for tokens. Calls is then 0, and Price is the
+	// one of a million tokens. Provider is the service that answered.
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
+	TokenType string `json:"token_type,omitempty"`
+	Tokens    int64  `json:"tokens,omitempty"`
 }
 
 // CostMonth is a month where a workspace has costs.
 type CostMonth struct{ Month, Workspace string }
 
-const costColumns = "month text, workspace text, service text, route text, consumer text, price numeric, currency text, calls bigint"
+// costTable is a table that adds what the gateways count: columns names a line, and total
+// is the field of the report that counts it. A line without this field is for another table.
+type costTable struct{ name, columns, total string }
+
+var costTables = []costTable{
+	{"costs", "month, workspace, service, route, consumer, price, currency", "calls"},
+	{"token_costs", "month, workspace, service, route, consumer, provider, model, token_type, price, currency", "tokens"},
+}
+
+const costFields = `month text, workspace text, service text, route text, consumer text, provider text, model text, token_type text,
+	price numeric, currency text, calls bigint, tokens bigint`
 
 // addCosts adds the difference between two reports of the same run. A gateway of a
 // cluster only speaks for the workspaces that it serves. The oldest months are left out:
 // ForgetCostReports may have removed what was already counted of them.
-const addCosts = `INSERT INTO costs (month, workspace, service, route, consumer, price, currency, calls)
-	SELECT month, workspace, service, route, consumer, price, currency, sum(new.calls - COALESCE(old.calls, 0))
-	FROM jsonb_to_recordset($1) AS new (` + costColumns + `)
-	LEFT JOIN jsonb_to_recordset($2) AS old (` + costColumns + `)
-		USING (month, workspace, service, route, consumer, price, currency)
-	WHERE new.calls > COALESCE(old.calls, 0)
-		AND month >= to_char((now() AT TIME ZONE 'UTC') - interval '1 month', 'YYYY-MM')
-		AND workspace IN (SELECT name FROM workspaces)
-		AND ($3 = '' OR workspace IN (SELECT workspace FROM cluster_workspaces WHERE cluster = $3))
-	GROUP BY month, workspace, service, route, consumer, price, currency
-	-- The same order for every gateway: two of them never wait for each other.
-	ORDER BY month, workspace, service, route, consumer, price, currency
-	ON CONFLICT (month, workspace, service, route, consumer, price, currency)
-		DO UPDATE SET calls = costs.calls + excluded.calls`
+func (t costTable) addCosts() string {
+	return strings.NewReplacer("{table}", t.name, "{columns}", t.columns, "{total}", t.total, "{fields}", costFields).Replace(
+		`INSERT INTO {table} ({columns}, {total})
+		SELECT {columns}, sum(new.{total} - COALESCE(old.{total}, 0))
+		FROM jsonb_to_recordset($1) AS new ({fields})
+		LEFT JOIN (SELECT {columns}, {total} FROM jsonb_to_recordset($2) AS known ({fields}) WHERE {total} IS NOT NULL) AS old
+			USING ({columns})
+		WHERE new.{total} > COALESCE(old.{total}, 0)
+			AND month >= to_char((now() AT TIME ZONE 'UTC') - interval '1 month', 'YYYY-MM')
+			AND workspace IN (SELECT name FROM workspaces)
+			AND ($3 = '' OR workspace IN (SELECT workspace FROM cluster_workspaces WHERE cluster = $3))
+		GROUP BY {columns}
+		-- The same order for every gateway: two of them never wait for each other.
+		ORDER BY {columns}
+		ON CONFLICT ({columns}) DO UPDATE SET {total} = {table}.{total} + excluded.{total}`)
+}
 
 // SaveCosts adds what is new in a report. The same report twice counts once.
 func (s *Store) SaveCosts(ctx context.Context, r CostReport) error {
@@ -68,8 +88,10 @@ func (s *Store) SaveCosts(ctx context.Context, r CostReport) error {
 		if err != nil || r.Sequence <= sequence {
 			return err
 		}
-		if _, err := tx.Exec(ctx, addCosts, r.Items, known, r.Cluster); err != nil {
-			return err
+		for _, table := range costTables {
+			if _, err := tx.Exec(ctx, table.addCosts(), r.Items, known, r.Cluster); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(ctx, "UPDATE cost_reports SET sequence = $3, items = $4, reported_at = now() WHERE gateway = $1 AND run = $2",
 			r.Gateway, r.Run, r.Sequence, r.Items)
@@ -84,10 +106,19 @@ func (s *Store) ForgetCostReports(ctx context.Context) error {
 	return err
 }
 
+// costOfAMillion multiplies exact numbers: the prices of the tokens are for a million.
+const costOfAMillion = "price * tokens * 0.000001"
+
 // Costs lists the costs of a month, in one workspace or in all of them.
 func (s *Store) Costs(ctx context.Context, month, workspace string) ([]Cost, error) {
-	rows, err := s.pool.Query(ctx, `SELECT workspace, service, route, consumer, trim_scale(price)::text, currency, calls, trim_scale(price * calls)::text
-		FROM costs WHERE month = $1 AND ($2 = '' OR workspace = $2) ORDER BY workspace, service, route, consumer, currency, price`,
+	rows, err := s.pool.Query(ctx, `SELECT workspace, service, route, consumer, trim_scale(price)::text, currency, calls, trim_scale(cost)::text,
+			provider, model, token_type, tokens
+		FROM (SELECT month, workspace, service, route, consumer, price, currency, calls, price * calls AS cost,
+				'' AS provider, '' AS model, '' AS token_type, 0 AS tokens FROM costs
+			UNION ALL SELECT month, workspace, service, route, consumer, price, currency, 0, `+costOfAMillion+`,
+				provider, model, token_type, tokens FROM token_costs) AS lines
+		WHERE month = $1 AND ($2 = '' OR workspace = $2)
+		ORDER BY workspace, service, route, consumer, currency, provider, model, token_type, price`,
 		month, workspace)
 	if err != nil {
 		return nil, err
@@ -120,26 +151,48 @@ type CostBudget struct {
 	AlertAt  float64     `json:"alert_at"`
 	// OverBudget is "alert" or "block".
 	OverBudget string `json:"over_budget"`
+	// EachConsumer is true when every consumer has this budget for itself. There is one
+	// CostBudget for each one that spent something, and Consumer is empty for the calls
+	// without consumer.
+	EachConsumer bool `json:"each_consumer,omitempty"`
 }
+
+// costBudgets finds what is spent of each budget. A consumer that has a budget of its own,
+// in the same service and route, does not have the one of the others.
+const costBudgets = `WITH plugins AS (
+		SELECT id::text, workspace, name, COALESCE(spec->>'service', '') AS service, COALESCE(spec->>'route', '') AS route,
+			COALESCE(spec->>'consumer', '') AS consumer, spec->'config'->>'currency' AS currency,
+			(spec->'config'->>'budget')::numeric AS budget, (spec->'config'->>'consumer_budget')::numeric AS consumer_budget,
+			(spec->'config'->>'alert_at')::float8 AS alert_at, spec->'config'->>'over_budget' AS over_budget
+		FROM entities
+		WHERE kind = $2 AND spec->>'plugin' = $3 AND (spec->>'enabled')::boolean IS NOT FALSE
+			AND spec->'config' ?| '{budget,consumer_budget}'
+			AND ($4 = '' OR workspace IN (SELECT workspace FROM cluster_workspaces WHERE cluster = $4))),
+	spent AS (
+		SELECT workspace, service, route, consumer, currency, sum(cost) AS cost
+		FROM (SELECT month, workspace, service, route, consumer, currency, price * calls AS cost FROM costs
+			UNION ALL SELECT month, workspace, service, route, consumer, currency, ` + costOfAMillion + ` FROM token_costs) AS lines
+		WHERE month = $1 GROUP BY workspace, service, route, consumer, currency),
+	covered AS (
+		SELECT p.id, s.consumer, s.cost FROM plugins p JOIN spent s
+			ON s.workspace = p.workspace AND s.currency = p.currency
+				AND p.service IN ('', s.service) AND p.route IN ('', s.route) AND p.consumer IN ('', s.consumer))
+	SELECT id, workspace, name, service, route, consumer, currency, trim_scale(budget)::text AS amount,
+		trim_scale(COALESCE((SELECT sum(cost) FROM covered c WHERE c.id = p.id), 0))::text AS spent, alert_at, over_budget, false AS each_consumer
+	FROM plugins p WHERE budget IS NOT NULL
+	UNION ALL
+	SELECT p.id, p.workspace, p.name, p.service, p.route, c.consumer, p.currency, trim_scale(consumer_budget)::text,
+		trim_scale(sum(c.cost))::text, alert_at, over_budget, true
+	FROM plugins p JOIN covered c ON c.id = p.id
+	WHERE consumer_budget IS NOT NULL AND NOT EXISTS (SELECT FROM plugins own
+		WHERE own.id <> p.id AND own.workspace = p.workspace AND own.service = p.service AND own.route = p.route AND own.consumer = c.consumer)
+	GROUP BY p.id, p.workspace, p.name, p.service, p.route, c.consumer, p.currency, consumer_budget, alert_at, over_budget
+	ORDER BY workspace, name, each_consumer, consumer`
 
 // CostBudgets lists the budgets and what was spent of them in a month. A cluster only
 // knows those of the workspaces that it serves. An empty name accepts everything.
 func (s *Store) CostBudgets(ctx context.Context, month, cluster string) ([]CostBudget, error) {
-	rows, err := s.pool.Query(ctx, `WITH budgets AS (
-			SELECT id::text, workspace, name, COALESCE(spec->>'service', '') AS service, COALESCE(spec->>'route', '') AS route,
-				COALESCE(spec->>'consumer', '') AS consumer, spec->'config'->>'currency' AS currency,
-				(spec->'config'->>'budget')::numeric AS budget, (spec->'config'->>'alert_at')::float8 AS alert_at,
-				spec->'config'->>'over_budget' AS over_budget
-			FROM entities
-			WHERE kind = $2 AND spec->>'plugin' = $3 AND (spec->>'enabled')::boolean IS NOT FALSE AND spec->'config' ? 'budget'
-				AND ($4 = '' OR workspace IN (SELECT workspace FROM cluster_workspaces WHERE cluster = $4)))
-		SELECT id, workspace, name, service, route, consumer, currency, trim_scale(budget)::text, trim_scale(spent)::text, alert_at, over_budget
-		FROM budgets b CROSS JOIN LATERAL (
-			SELECT COALESCE(sum(price * calls), 0) AS spent FROM costs c
-			WHERE c.month = $1 AND c.workspace = b.workspace AND c.currency = b.currency
-				AND b.service IN ('', c.service) AND b.route IN ('', c.route) AND b.consumer IN ('', c.consumer)) AS costs
-		ORDER BY workspace, name`,
-		month, config.KindPlugin, config.PluginPricing, cluster)
+	rows, err := s.pool.Query(ctx, costBudgets, month, config.KindPlugin, config.PluginPricing, cluster)
 	if err != nil {
 		return nil, err
 	}

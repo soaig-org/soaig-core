@@ -57,6 +57,32 @@ func TestCostsAddWhatIsNew(t *testing.T) {
 	}
 }
 
+func consumed(consumer, model, kind, price string, tokens int) string {
+	return fmt.Sprintf(`{"month":%q,"workspace":"default","service":"ai","route":"ai","consumer":%q,"provider":"openai","model":%q,
+		"token_type":%q,"price":%s,"currency":"USD","tokens":%d}`, thisMonth, consumer, model, kind, price, tokens)
+}
+
+func TestCostsOfTokens(t *testing.T) {
+	s := open(t, testdb.New(t))
+	call := counted(thisMonth, "default", "ann", "0", 3)
+	saveCosts(t, s, "a", "r1", 1, call, consumed("ann", "gpt-5", "input", "1.25", 1000))
+	saveCosts(t, s, "a", "r1", 2, call, consumed("ann", "gpt-5", "input", "1.25", 1500), consumed("ann", "gpt-5", "output", "1.25", 7))
+	saveCosts(t, s, "b", "r1", 1, consumed("ann", "gpt-5", "input", "1.25", 500), consumed("ann", "", "input", "1.25", 1))
+	found, err := s.Costs(t.Context(), thisMonth, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make([]string, 0, len(found))
+	for _, c := range found {
+		lines = append(lines, fmt.Sprintf("%s/%s/%s %d+%d x %s = %s", c.Provider, c.Model, c.TokenType, c.Calls, c.Tokens, c.Price, c.Cost))
+	}
+	const want = "openai//input 0+1 x 1.25 = 0.00000125, openai/gpt-5/input 0+2000 x 1.25 = 0.0025, " +
+		"openai/gpt-5/output 0+7 x 1.25 = 0.00000875, // 3+0 x 0 = 0"
+	if got := strings.Join(lines, ", "); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 func TestCostsAreFiltered(t *testing.T) {
 	s := open(t, testdb.New(t))
 	if _, err := s.CreateWorkspace(t.Context(), "shop", store.Settings{}); err != nil {
@@ -194,6 +220,44 @@ plugins:
 		if got := strings.Join(lines, ", "); got != want {
 			t.Errorf("%q: got  %s\nwant %s", cluster, got, want)
 		}
+	}
+}
+
+// A budget of each consumer has a line for each one that spent something, unless it has
+// another budget in the same scope.
+func TestCostBudgetsOfEachConsumer(t *testing.T) {
+	s := open(t, testdb.New(t))
+	declaration, err := catalog(t).ParseFile([]byte(`
+format: soaig/v1
+services: [{name: ai, host: a.b}, {name: orders, host: a.b}]
+consumers: [{name: ann}, {name: bob}, {name: cid}]
+plugins:
+  - {name: a-each, plugin: pricing, config: {price: 0, currency: USD, consumer_budget: 1, budget: 9, over_budget: block}}
+  - {name: b-bob, plugin: pricing, consumer: bob, config: {price: 0, currency: USD, budget: 5}}
+  - {name: c-ai, plugin: pricing, service: ai, config: {price: 0, currency: USD, consumer_budget: 2}}
+  - {name: d-cid, plugin: pricing, service: ai, consumer: cid, config: {price: 0, currency: USD, consumer_budget: 3}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apply(t.Context(), declaration, false); err != nil {
+		t.Fatal(err)
+	}
+	saveCosts(t, s, "a", "r1", 1, consumed("ann", "m", "input", "1", 1500000), consumed("ann", "m", "output", "1", 500000),
+		consumed("bob", "m", "input", "1", 1000000), consumed("cid", "m", "input", "1", 4000000), consumed("", "m", "input", "1", 1000000),
+		counted(thisMonth, "default", "ann", "7", 1))
+	budgets, err := s.CostBudgets(t.Context(), thisMonth, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make([]string, 0, len(budgets))
+	for _, b := range budgets {
+		lines = append(lines, fmt.Sprintf("%s:%s:%v %s/%s", b.Name, b.Consumer, b.EachConsumer, b.Spent, b.Budget))
+	}
+	const want = "a-each::false 8/9, a-each::true 1/1, a-each:ann:true 2/1, a-each:cid:true 4/1, b-bob:bob:false 1/5, " +
+		"c-ai::true 1/2, c-ai:ann:true 2/2, c-ai:bob:true 1/2, d-cid:cid:true 4/3"
+	if got := strings.Join(lines, ", "); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

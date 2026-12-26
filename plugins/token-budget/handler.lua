@@ -5,13 +5,8 @@ local soaig = require "soaig"
 
 local ceil = math.ceil
 
-local _M = { name = "token-budget", version = "0.2.1", priority = 760 }
+local _M = { name = "token-budget", version = "0.2.2", priority = 760 }
 
-local BYTES_PER_TOKEN = 4
--- Long texts without any space are images or files in base64. Providers count
--- them by size of the image, which is not known here.
-local MEDIA_BYTES = 2000
-local MEDIA_TOKENS = 1500
 -- A counter outlives its window, for the calls that end after it.
 local MARGIN_SECONDS = 3600
 
@@ -28,42 +23,13 @@ function WINDOWS.month(now)
   return os.date("!%Y-%m", now), (days - date.day + 1) * 86400 - now % 86400
 end
 
---- Tokens in a value of the request: a rough estimate, made without the tokenizer
--- of the model.
-local function estimate(value)
-  if type(value) == "table" then
-    local total = 0
-    for _, item in pairs(value) do
-      total = total + estimate(item)
-    end
-    return total
+--- Tokens under the weights of the configuration.
+local function weigh(conf, usage)
+  local total = 0
+  for kind, weight in pairs(conf.weights) do
+    total = total + usage[kind] * weight
   end
-  if type(value) ~= "string" then
-    return 0
-  end
-  if #value > MEDIA_BYTES and not value:find("[ \n]") then
-    return MEDIA_TOKENS
-  end
-  return #value / BYTES_PER_TOKEN
-end
-
-local LIMITS = { "max_completion_tokens", "max_output_tokens", "max_tokens" }
-
---- Output to hold. A provider may read only one of the limits: the largest counts.
-local function expected_output(conf, call)
-  if call.operation == "embeddings" then
-    return 0
-  end
-  local largest
-  for _, name in ipairs(LIMITS) do
-    local limit = call.request[name]
-    -- JSON can hold a negative number, and the parser accepts NaN: neither may give
-    -- tokens back.
-    if type(limit) == "number" and limit >= 0 then
-      largest = math.max(largest or 0, limit)
-    end
-  end
-  return math.min(conf.expected_output, largest or math.huge)
+  return ceil(total)
 end
 
 local function identity()
@@ -146,9 +112,9 @@ function _M.access(conf)
   if not call.operation then
     return
   end
-  local state, weights = soaig.state("token-budget"), conf.weights
-  state.input, state.output = ceil(estimate(call.request)), expected_output(conf, call)
-  state.amount = ceil(state.input * weights.input + state.output * weights.output)
+  local state = soaig.state("token-budget")
+  state.estimate = soaig.llm.estimate(conf.expected_output)
+  state.amount = weigh(conf, state.estimate)
   state.held = hold(conf, state.amount)
 end
 
@@ -168,28 +134,6 @@ function _M.header_filter()
   end
 end
 
--- The client left, or the gateway stopped waiting: the provider went on.
-local ABANDONED = { [499] = true, [504] = true }
-
---- What the call really cost.
-local function cost(conf, call, state)
-  local status = soaig.response.status()
-  if status >= 400 and not ABANDONED[status] then
-    return 0
-  end
-  local usage, weights = call.usage, conf.weights
-  if not usage then
-    usage = { input = state.input, cached_input = 0, cache_write = 0, output = state.output }
-  end
-  local output = usage.output
-  if not (call.usage and call.complete) then
-    -- The stream was cut, or did not tell. Each event held one token or more.
-    output = math.max(output, state.output, call.events or 0)
-  end
-  return ceil(math.max(0, usage.input - usage.cached_input - usage.cache_write) * weights.input
-    + usage.cached_input * weights.cached_input + usage.cache_write * weights.cache_write + output * weights.output)
-end
-
 local function warn(conf, held, before, after)
   local threshold = conf.alert_at and conf.alert_at * held.budget.tokens
   if threshold and before < threshold and after >= threshold then
@@ -204,7 +148,8 @@ function _M.log(conf)
   if not state.held then
     return
   end
-  local spent = cost(conf, soaig.llm.call(), state)
+  local usage = soaig.llm.consumed(state.estimate)
+  local spent = usage and weigh(conf, usage) or 0
   for _, held in ipairs(state.held) do
     local after = held.value and change(conf, held, spent - state.amount)
     if after then

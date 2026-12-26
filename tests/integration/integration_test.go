@@ -1524,15 +1524,6 @@ plugins:
 			send(t, host, "GET", "/echo", "", nil)
 		}
 	}
-	const want = "echo,echo,mobile,0.1,EUR,3,0.3\n" + "echo,echo,partner,0.00001,USD,2,0.00002\n"
-	var got string
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		_, file := call(t, "GET", admin+"/v1/costs?format=csv&workspace="+name, "", map[string]string{"Authorization": "Bearer " + token})
-		_, lines, _ := strings.Cut(file, "\n")
-		got = regexp.MustCompile(`(?m)^[0-9-]+,`+name+`,`).ReplaceAllString(lines, "")
-		if got == want {
-			return
-		}
-	}
-	t.Errorf("got  %s\nwant %s", got, want)
+	const want = "echo,echo,mobile,0.1,EUR,3,0.3,,,,0\n" + "echo,echo,partner,0.00001,USD,2,0.00002,,,,0\n"
+	waitForCosts(t, name, want)
 }

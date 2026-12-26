@@ -16,7 +16,7 @@ type compiler struct {
 	seen     map[string]Entity  // owners of the values that must be unique
 	bindings map[string]*scopes // by workspace
 	called   []reference        // services that a plugin calls
-	budgets  []SnapshotCostBudget
+	budgets  costBudgets
 }
 
 // Compile resolves entities into a snapshot. Entities must come from Normalize.
@@ -52,7 +52,7 @@ func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error)
 	for i, route := range s.Routes {
 		s.Routes[i].Plugins = resolve(c.bindings[route.Workspace], route.Service, route.ID)
 	}
-	s.CostBudgets = c.budgets
+	s.CostBudgets, s.ConsumerCostBudgets = c.budgets.shared, c.budgets.ofConsumers()
 	c.checkCalls(s)
 	c.checkCalled(s)
 	s.GlobalPlugins = append(s.GlobalPlugins, resolve(c.bindings[DefaultWorkspace], "", "")...)
@@ -187,7 +187,7 @@ func (c *compiler) addBinding(e Entity) {
 	}
 	c.seen[scope] = e
 	c.addReferences(e, spec)
-	c.addCostBudget(e, spec)
+	c.budgets.add(e, spec)
 
 	in := c.bindings[e.Workspace]
 	if in == nil {

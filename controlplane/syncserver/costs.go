@@ -14,7 +14,7 @@ import (
 
 const monthLayout = "2006-01"
 
-// ReportCosts saves the calls that have a price. The answer tells the gateway that it
+// ReportCosts saves the calls that have a price, and their tokens. The answer tells the gateway that it
 // may forget them.
 func (s *Server) ReportCosts(ctx context.Context, costs *syncpb.Costs) (*syncpb.CostsSaved, error) {
 	identity, err := s.identify(ctx)
@@ -56,7 +56,11 @@ func (s *Server) spent(ctx context.Context, cluster string) ([]byte, error) {
 	}
 	amounts := map[string]json.Number{}
 	for _, budget := range budgets {
-		amounts[budget.ID] = budget.Spent
+		name := budget.ID
+		if budget.EachConsumer {
+			name += "/" + budget.Consumer
+		}
+		amounts[name] = budget.Spent
 	}
 	return json.Marshal(map[string]any{"month": month, "spent": amounts})
 }

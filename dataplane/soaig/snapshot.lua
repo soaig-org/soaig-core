@@ -149,7 +149,7 @@ local function compile_route(route, services, prepared)
   }
 end
 
-local function compile_routes(document, services, prepared)
+local function compile_routes(document, services, prepared, budgets)
   local routes = {}
   for i, route in ipairs(document.routes or {}) do
     local err
@@ -157,7 +157,7 @@ local function compile_routes(document, services, prepared)
     if err then
       return nil, err
     end
-    routes[i].cost_budgets = cost_budgets.of_route(document.cost_budgets, routes[i])
+    routes[i].cost_budgets = cost_budgets.of_route(budgets, routes[i])
   end
   return routes
 end
@@ -227,8 +227,9 @@ function _M.build(document)
   end
   -- Plugin configurations by binding: one binding may serve many routes.
   local prepared = {}
+  local budgets = cost_budgets.read(document)
   local routes
-  routes, err = compile_routes(document, services, prepared)
+  routes, err = compile_routes(document, services, prepared, budgets)
   if not routes then
     return nil, err
   end
@@ -253,7 +254,7 @@ function _M.build(document)
     lifted_bans = index_lifted_bans(document.lifted_bans),
     plugins = prepared,
     secrets = index_secrets(document, prepared),
-    cost_budgets = document.cost_budgets,
+    cost_budgets = budgets,
   }
 end
 

@@ -69,7 +69,7 @@ An agent sends its whole history with each call, and most of it comes from the c
 weights: { input: 1, cached_input: 0.1, cache_write: 1.25, output: 5 }
 ```
 
-These are examples: look at the prices of your model. Every weight is 1 by default.
+These are examples: look at the prices of your model. Every weight is 1 by default. To limit an amount of money, with a price for each model, see [`pricing`](../pricing#give-each-consumer-its-own). It only warns unless its option `over_budget` is `block`, when this plugin always refuses. [Which one to choose](../pricing#this-plugin-or-token-budget).
 
 ## Limits
 
