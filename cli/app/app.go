@@ -31,6 +31,9 @@ Usage:
                                             without --days
   soaigctl kubernetes-certs --name NAME --host NAME... [--days N]
                                             the same in a cluster, run by the Helm chart
+  soaigctl ingress [--class NAME] [--workspace NAME] [--publish-service NAMESPACE/NAME] [--cluster-domain DOMAIN] [--token-file FILE] [--ca-file FILE]
+                                            serve the Ingress objects of a cluster, run by
+                                            the Helm chart
   soaigctl plugin install [--key FILE] [--from SOURCE] [--dir DIR] NAME[@VERSION]
                                             install a plugin of a marketplace for a
                                             standalone gateway. SOURCE is the address of
@@ -43,7 +46,7 @@ FILE is a YAML or JSON file, or - for the standard input.
 
 Environment:
   SOAIG_ADMIN_URL    address of the Admin API (default http://localhost:8001)
-  SOAIG_ADMIN_TOKEN  administrator token
+  SOAIG_ADMIN_TOKEN  token of the Admin API
   SOAIG_PLUGINS_DIR  folder of additional plugins
 `
 
@@ -80,6 +83,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		"join-token":       joinToken,
 		"remove-gateway":   removeGateway,
 		"kubernetes-certs": kubernetesCerts,
+		"ingress":          ingressController,
 	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(env.Stderr, usage)

@@ -22,6 +22,7 @@ An `editor` chooses the addresses that the gateways call, those of the private n
 ## Consequences
 
 - The people of these domains must be trusted with the network of the gateways, as every `editor`. Opening the sign-up to the public would first need a gateway that refuses private addresses, and limits on what a workspace holds.
+- The name may be the one of a workspace that was deleted. Only those who read all the workspaces see the changes and the problems of the earlier one.
 - An address receives one email in five minutes, and 500 links wait at most. A stranger who asks for many can close the sign-up for an hour, not fill a mailbox.
 - The code of a link is in the database in clear while its email waits for the server, then only its hash.
 - A new setting only applies to the next workspaces. An administrator changes or deletes the others one by one.

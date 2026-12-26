@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,16 +48,16 @@ func callAdmin(ctx context.Context, env Env, c call) ([]byte, error) {
 	return content, nil
 }
 
+func adminURL(env Env) string {
+	return cmp.Or(env.Getenv("SOAIG_ADMIN_URL"), "http://localhost:8001")
+}
+
 func newAdminRequest(ctx context.Context, env Env, c call) (*http.Request, error) {
-	base := env.Getenv("SOAIG_ADMIN_URL")
-	if base == "" {
-		base = "http://localhost:8001"
+	token, err := tokenSource("", env)()
+	if err != nil {
+		return nil, err
 	}
-	token := env.Getenv("SOAIG_ADMIN_TOKEN")
-	if token == "" {
-		return nil, errors.New("SOAIG_ADMIN_TOKEN is not set")
-	}
-	request, err := http.NewRequestWithContext(ctx, c.method, strings.TrimSuffix(base, "/")+c.path, bytes.NewReader(c.body))
+	request, err := http.NewRequestWithContext(ctx, c.method, strings.TrimSuffix(adminURL(env), "/")+c.path, bytes.NewReader(c.body))
 	if err != nil {
 		return nil, err
 	}

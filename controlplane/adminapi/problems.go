@@ -30,7 +30,7 @@ func (s *server) maySee(ctx context.Context) (func(store.Problem) bool, error) {
 		case monitoring.OfPlatform(p.Kind):
 			return false
 		case p.Workspace != "":
-			return c.In(p.Workspace) != ""
+			return c.In(p.Workspace) != "" && (!p.OfEarlierWorkspace || c.ReadsAll())
 		default:
 			return p.Cluster == "" || slices.ContainsFunc(clusters, func(known store.Cluster) bool { return known.Name == p.Cluster })
 		}

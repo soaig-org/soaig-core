@@ -85,6 +85,14 @@ func (c *ControlPlane) TLS() (*tls.Config, error) {
 	}, nil
 }
 
+// ServerTLS shows the same certificate, to clients that identify themselves in another way.
+func (c *ControlPlane) ServerTLS() *tls.Config {
+	return &tls.Config{
+		MinVersion:     tls.VersionTLS12,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.current() },
+	}
+}
+
 // Certificate is the one that the next handshake shows.
 func (c *ControlPlane) Certificate() (*x509.Certificate, error) {
 	current, err := c.current()
