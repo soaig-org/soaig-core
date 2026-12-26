@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"time"
 
@@ -9,7 +10,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/internal"
-	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -34,9 +34,10 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 		return false, err
 	}
 	c := &connection{stream: stream}
+	active, _ := json.Marshal(a.Settings) // only strings and booleans
 	status, version := a.gateway.status(ctx)
 	hello := &syncpb.Hello{
-		AgentVersion: internal.Version, SnapshotVersion: version, Cluster: a.Cluster, InstanceId: a.instance.id,
+		AgentVersion: internal.Version, SnapshotVersion: version, Cluster: a.Cluster, InstanceId: a.instance.id, Settings: active,
 	}
 	if a.instance.moved {
 		hello.SnapshotVersion = 0
@@ -50,6 +51,7 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 	a.logger.Info("connected to the control plane", "address", a.ControlPlane, "snapshot", version)
 
 	go a.report(ctx, c, status, version)
+	go a.renew(ctx)
 	return true, a.receive(ctx, c, version)
 }
 
@@ -80,7 +82,7 @@ func (a *agent) certificateLifetime() (start, end *timestamppb.Timestamp) {
 	if a.TokenFile != "" {
 		return nil, nil
 	}
-	certificate, err := pki.Certificate(a.TLSDir)
+	certificate, err := a.identity.Certificate()
 	if err != nil {
 		a.logger.Warn("cannot read the certificate of this gateway", "error", err)
 		return nil, nil

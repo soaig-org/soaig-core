@@ -59,5 +59,7 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0053](0053-automatic-certificates.md) | Let the control plane obtain the certificates of the workspaces |
 | [0054](0054-geoip-outside-the-core.md) | Keep what only one plugin needs in that plugin |
 | [0055](0055-conditions-of-waf-rules.md) | Write the rules of the plugin waf as conditions, not in a language |
+| [0057](0057-active-settings.md) | Show the active settings to the administrators, never the secrets |
 | [0058](0058-self-service-sign-up.md) | Let people create their own account and workspace |
 | [0059](0059-semantic-cache.md) | Keep the final answer of an agent, and have a model check each close question |
+| [0062](0062-certificate-renewal.md) | Let the control plane renew the certificates of the gateways |

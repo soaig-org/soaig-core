@@ -52,7 +52,7 @@ func Revoke(dir string, names []string) error {
 			return err
 		}
 		for _, certificate := range certificates {
-			if !lists(list, certificate) {
+			if !lists(list, certificate.SerialNumber) {
 				list.RevokedCertificateEntries = append(list.RevokedCertificateEntries,
 					x509.RevocationListEntry{SerialNumber: certificate.SerialNumber, RevocationTime: now})
 			}
@@ -132,9 +132,9 @@ func parseRevoked(content []byte, authorities []*x509.Certificate) (*x509.Revoca
 	return list, nil
 }
 
-func lists(list *x509.RevocationList, certificate *x509.Certificate) bool {
+func lists(list *x509.RevocationList, serial *big.Int) bool {
 	return slices.ContainsFunc(list.RevokedCertificateEntries, func(entry x509.RevocationListEntry) bool {
-		return entry.SerialNumber.Cmp(certificate.SerialNumber) == 0
+		return entry.SerialNumber.Cmp(serial) == 0
 	})
 }
 
@@ -180,9 +180,10 @@ func (r *Revocations) Reload() error {
 	return nil
 }
 
-// Revoked tells whether a certificate is in the list.
+// Revoked tells whether the list holds a certificate, or the one that it renews.
 func (r *Revocations) Revoked(certificate *x509.Certificate) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.list != nil && bytes.Equal(r.list.RawIssuer, certificate.RawIssuer) && lists(r.list, certificate)
+	return r.list != nil && bytes.Equal(r.list.RawIssuer, certificate.RawIssuer) &&
+		(lists(r.list, certificate.SerialNumber) || lists(r.list, origin(certificate)))
 }

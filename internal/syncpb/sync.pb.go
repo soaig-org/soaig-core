@@ -212,7 +212,10 @@ type Hello struct {
 	// the identity of the connection must prove it.
 	Cluster string `protobuf:"bytes,3,opt,name=cluster,proto3" json:"cluster,omitempty"`
 	// Drawn at random by the agent, to tell the gateways of a cluster apart.
-	InstanceId    string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	InstanceId string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// JSON list of the active settings of the gateway, written by internal/settings. The
+	// secrets are not there, only whether they are set. Empty from an older agent.
+	Settings      []byte `protobuf:"bytes,5,opt,name=settings,proto3" json:"settings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -273,6 +276,13 @@ func (x *Hello) GetInstanceId() string {
 		return x.InstanceId
 	}
 	return ""
+}
+
+func (x *Hello) GetSettings() []byte {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
 }
 
 // A complete configuration.
@@ -774,6 +784,106 @@ func (x *Package) GetSignature() []byte {
 	return nil
 }
 
+type CertificateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// PKCS #10, in DER. Only its key counts: the name is the one of the current certificate.
+	Request       []byte `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertificateRequest) Reset() {
+	*x = CertificateRequest{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertificateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertificateRequest) ProtoMessage() {}
+
+func (x *CertificateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertificateRequest.ProtoReflect.Descriptor instead.
+func (*CertificateRequest) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *CertificateRequest) GetRequest() []byte {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+type RenewedCertificate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In PEM.
+	Certificate []byte `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// Certificate of the authority, in PEM. It has the same key as the one that the gateway
+	// knows, and may last longer.
+	Authority     []byte `protobuf:"bytes,2,opt,name=authority,proto3" json:"authority,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenewedCertificate) Reset() {
+	*x = RenewedCertificate{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewedCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewedCertificate) ProtoMessage() {}
+
+func (x *RenewedCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewedCertificate.ProtoReflect.Descriptor instead.
+func (*RenewedCertificate) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RenewedCertificate) GetCertificate() []byte {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
+func (x *RenewedCertificate) GetAuthority() []byte {
+	if x != nil {
+		return x.Authority
+	}
+	return nil
+}
+
 var File_soaig_sync_v1_sync_proto protoreflect.FileDescriptor
 
 const file_soaig_sync_v1_sync_proto_rawDesc = "" +
@@ -787,13 +897,14 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\x0eControlMessage\x125\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x17.soaig.sync.v1.SnapshotH\x00R\bsnapshot\x12A\n" +
 	"\fcertificates\x18\x02 \x01(\v2\x1b.soaig.sync.v1.CertificatesH\x00R\fcertificatesB\t\n" +
-	"\amessage\"\x92\x01\n" +
+	"\amessage\"\xae\x01\n" +
 	"\x05Hello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12)\n" +
 	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x18\n" +
 	"\acluster\x18\x03 \x01(\tR\acluster\x12\x1f\n" +
 	"\vinstance_id\x18\x04 \x01(\tR\n" +
-	"instanceId\"V\n" +
+	"instanceId\x12\x1a\n" +
+	"\bsettings\x18\x05 \x01(\fR\bsettings\"V\n" +
 	"\bSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body\x12\x1c\n" +
@@ -826,13 +937,19 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"A\n" +
 	"\aPackage\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\fR\acontent\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature2\xdc\x01\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\".\n" +
+	"\x12CertificateRequest\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\fR\arequest\"T\n" +
+	"\x12RenewedCertificate\x12 \n" +
+	"\vcertificate\x18\x01 \x01(\fR\vcertificate\x12\x1c\n" +
+	"\tauthority\x18\x02 \x01(\fR\tauthority2\xb6\x02\n" +
 	"\n" +
 	"ConfigSync\x12I\n" +
 	"\aConnect\x12\x1b.soaig.sync.v1.AgentMessage\x1a\x1d.soaig.sync.v1.ControlMessage(\x010\x01\x12>\n" +
 	"\vReportCosts\x12\x14.soaig.sync.v1.Costs\x1a\x19.soaig.sync.v1.CostsSaved\x12C\n" +
 	"\n" +
-	"GetPackage\x12\x1d.soaig.sync.v1.PackageRequest\x1a\x16.soaig.sync.v1.PackageB8Z6github.com/soaig-org/soaig-core/internal/syncpb;syncpbb\x06proto3"
+	"GetPackage\x12\x1d.soaig.sync.v1.PackageRequest\x1a\x16.soaig.sync.v1.Package\x12X\n" +
+	"\x10RenewCertificate\x12!.soaig.sync.v1.CertificateRequest\x1a!.soaig.sync.v1.RenewedCertificateB8Z6github.com/soaig-org/soaig-core/internal/syncpb;syncpbb\x06proto3"
 
 var (
 	file_soaig_sync_v1_sync_proto_rawDescOnce sync.Once
@@ -846,7 +963,7 @@ func file_soaig_sync_v1_sync_proto_rawDescGZIP() []byte {
 	return file_soaig_sync_v1_sync_proto_rawDescData
 }
 
-var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*AgentMessage)(nil),          // 0: soaig.sync.v1.AgentMessage
 	(*ControlMessage)(nil),        // 1: soaig.sync.v1.ControlMessage
@@ -859,7 +976,9 @@ var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*CostsSaved)(nil),            // 8: soaig.sync.v1.CostsSaved
 	(*PackageRequest)(nil),        // 9: soaig.sync.v1.PackageRequest
 	(*Package)(nil),               // 10: soaig.sync.v1.Package
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*CertificateRequest)(nil),    // 11: soaig.sync.v1.CertificateRequest
+	(*RenewedCertificate)(nil),    // 12: soaig.sync.v1.RenewedCertificate
+	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
 }
 var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	2,  // 0: soaig.sync.v1.AgentMessage.hello:type_name -> soaig.sync.v1.Hello
@@ -867,17 +986,19 @@ var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	6,  // 2: soaig.sync.v1.AgentMessage.report:type_name -> soaig.sync.v1.Report
 	3,  // 3: soaig.sync.v1.ControlMessage.snapshot:type_name -> soaig.sync.v1.Snapshot
 	4,  // 4: soaig.sync.v1.ControlMessage.certificates:type_name -> soaig.sync.v1.Certificates
-	11, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
-	11, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
-	11, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
+	13, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
+	13, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
+	13, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
 	0,  // 8: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
 	7,  // 9: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
 	9,  // 10: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
-	1,  // 11: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	8,  // 12: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
-	10, // 13: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
-	11, // [11:14] is the sub-list for method output_type
-	8,  // [8:11] is the sub-list for method input_type
+	11, // 11: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
+	1,  // 12: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	8,  // 13: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	10, // 14: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
+	12, // 15: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
+	12, // [12:16] is the sub-list for method output_type
+	8,  // [8:12] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name
 	8,  // [8:8] is the sub-list for extension extendee
 	0,  // [0:8] is the sub-list for field type_name
@@ -903,7 +1024,7 @@ func file_soaig_sync_v1_sync_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_soaig_sync_v1_sync_proto_rawDesc), len(file_soaig_sync_v1_sync_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

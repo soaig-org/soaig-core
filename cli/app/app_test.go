@@ -205,7 +205,7 @@ func TestCertificateDays(t *testing.T) {
 	dir := t.TempDir()
 	run(t, nil, "", "certs", "--dir", dir, "--data-plane", "node", "--cluster", "payments", "--days", "30").want(t, 0, "")
 	for _, name := range []string{"node", "payments"} {
-		certificate, err := pki.Certificate(filepath.Join(dir, name))
+		certificate, err := pki.Gateway{Dir: filepath.Join(dir, name)}.Certificate()
 		if err != nil {
 			t.Fatal(err)
 		}
