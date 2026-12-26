@@ -129,7 +129,7 @@ func TestProblemsThatTheCallerMayKnow(t *testing.T) {
 }
 
 func TestProblemsOfAnEarlierWorkspace(t *testing.T) {
-	old := store.Problem{ProblemKey: store.ProblemKey{Kind: "service_failing", Workspace: "shop", Object: "old"}, OfEarlierWorkspace: true}
+	old := store.Problem{ProblemKey: store.ProblemKey{Kind: "service_failing", Workspace: "shop", Object: "old"}, Severity: "warning", OfEarlierWorkspace: true}
 	c := watch(t, watched{problems: []store.Problem{old}})
 	if got := c.do("GET", "/v1/problems?state=all", "", http.StatusOK); len(objects(got)) != 1 {
 		t.Errorf("%v", got)
