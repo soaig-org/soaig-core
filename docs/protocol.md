@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md) and [0063](adr/0063-gateways-join-with-a-token.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md) and [0069](adr/0069-gateways-join-with-a-token.md).
 
 ## Who talks to whom
 

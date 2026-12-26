@@ -1,4 +1,4 @@
-# 0063. Let a gateway join with a token
+# 0069. Let a gateway join with a token
 
 ## Context
 
