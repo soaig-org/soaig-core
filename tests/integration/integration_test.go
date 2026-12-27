@@ -437,6 +437,42 @@ func TestForwardedPort(t *testing.T) {
 	}
 }
 
+// The same host and path: the calls in clear go to HTTPS, which serves them.
+func TestRedirectToHTTPS(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes:
+  - {name: clear, service: echo, hosts: [HOST], schemes: [http]}
+  - {name: secure, service: echo, hosts: [HOST], schemes: [https]}
+plugins:
+  - {name: clear, plugin: redirect, route: clear, config: {scheme: https, status: 308}}
+`)
+	insecure := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // #nosec G402 -- certificate of the test stack
+	t.Cleanup(insecure.CloseIdleConnections)
+	direct := &http.Client{
+		Timeout: 20 * time.Second, Transport: insecure,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for address, want := range map[string]string{
+		gateway: "308 https://" + host + "/a%2Fb?c=1",
+		"https://" + os.Getenv("SOAIG_HTTPS_ADDRESS"): "200 ",
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address+"/a%2Fb?c=1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		response, err := direct.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if got := fmt.Sprint(response.StatusCode, " ", response.Header.Get("Location")); got != want {
+			t.Errorf("%s: got %s, want %s", address, got, want)
+		}
+	}
+}
+
 func TestStream(t *testing.T) {
 	host := workspace(t, plain)
 	request, _ := http.NewRequestWithContext(t.Context(), "GET", gateway+"/stream/5", nil)

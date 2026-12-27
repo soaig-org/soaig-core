@@ -1,0 +1,9 @@
+name: redirect
+version: 0.1.0
+author: Soaig
+summary: Sends the clients to another scheme, host or port.
+category: traffic
+priority: 1850
+phases: [access]
+scopes: [global, service, route]
+soaig: ">=0.10.0 <1.0.0"
