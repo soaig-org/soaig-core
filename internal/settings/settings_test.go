@@ -58,16 +58,15 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
-// Every setting that the README describes can be seen, and each one says what it does.
+// Every setting that docs/settings.md describes can be seen, and each one says what it does.
 func TestDocumentedSettings(t *testing.T) {
-	readme, err := os.ReadFile("../../README.md")
+	page, err := os.ReadFile("../../docs/settings.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, _ := strings.Cut(string(readme), "\n## Settings\n")
-	gateway, controlPlane, found := strings.Cut(section, "\nControl plane:\n")
+	gateway, controlPlane, found := strings.Cut(string(page), "\n## Control plane\n")
 	if !found {
-		t.Fatal("the README has no settings")
+		t.Fatal("docs/settings.md has no settings of the control plane")
 	}
 	// A gateway with this one has no control plane to tell it to.
 	gateway = strings.ReplaceAll(gateway, "| `SOAIG_CONFIG` |", "")
