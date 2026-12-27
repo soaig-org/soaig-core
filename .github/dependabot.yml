@@ -22,6 +22,9 @@ updates:
     directory: /docker
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    # The reason is in docker/gateway.Dockerfile.
+    ignore:
+      - { dependency-name: rust, versions: [">=1.99"] }
     groups:
       images: { patterns: ["*"] }
   - package-ecosystem: docker-compose
