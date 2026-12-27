@@ -10,8 +10,9 @@ import (
 const fieldManager = "soaigctl"
 
 type metadata struct {
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
+	Name            string            `json:"name"`
+	ResourceVersion string            `json:"resourceVersion,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
 }
 
 type secret struct {

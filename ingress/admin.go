@@ -86,11 +86,10 @@ func refused(status int, content []byte) error {
 	return &refusal{status, body.Error.Message, body.Error.Problems}
 }
 
-// apply gives its services and its routes to the workspace.
-func (a *Admin) apply(ctx context.Context, services, routes []any) error {
-	return a.call(ctx, http.MethodPut, "config", map[string]any{
-		"format": config.FileFormat, "workspace": a.Workspace, "services": services, "routes": routes,
-	}, nil)
+// apply gives a document to the workspace, by kind of entity.
+func (a *Admin) apply(ctx context.Context, document map[string]any) error {
+	document["format"], document["workspace"] = config.FileFormat, a.Workspace
+	return a.call(ctx, http.MethodPut, "config", document, nil)
 }
 
 // list reads every entity of a collection, by name.

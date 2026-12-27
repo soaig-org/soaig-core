@@ -66,7 +66,7 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_SIEM_TOKEN` | | Token of the receiver |
 | `SOAIG_SIEM_HEADER_NAME`, `SOAIG_SIEM_SCHEME` | | Header of the token and word before it, when the ones of the format do not fit. The scheme `none` is for the token alone |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
-| `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
+| `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects and of the Gateway API manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
 
 ## Both
 

@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/soaig-org/soaig-core/internal/certificates"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 )
@@ -33,20 +31,22 @@ type Controller struct {
 	Admin      *Admin
 	// Class is the ingressClassName of the objects to serve.
 	Class string
+	// GatewayController is the controllerName of the GatewayClass objects to serve. Empty when
+	// nobody wants the Gateway API, whose objects are then not read.
+	GatewayController string
 	// Domain is the one of the cluster, such as cluster.local.
 	Domain string
 	// Published is the service of the gateways, as "namespace/name". Its address becomes the
-	// one of each Ingress. Empty when nobody needs it.
+	// one of each Ingress and of each Gateway. Empty when nobody needs it.
 	Published string
 	Logger    *slog.Logger
 
 	mu sync.Mutex
-	// ingresses and services are nil until the cluster gave them.
-	ingresses []kubernetes.Ingress
-	services  []kubernetes.Service
+	cluster
 
-	applied *plan
-	warned  map[string]warning
+	// applied is the last plan, and outcome the same one after the answers of the control plane.
+	applied, outcome *plan
+	warned           map[string]warning
 }
 
 type warning struct {
@@ -61,7 +61,14 @@ func (c *Controller) Run(ctx context.Context) {
 	defer followers.Wait()
 	followers.Go(func() { follow(ctx, c, kubernetes.IngressesPath, &c.ingresses, wake) })
 	followers.Go(func() { follow(ctx, c, kubernetes.ServicesPath, &c.services, wake) })
-	c.Logger.Info("ingress controller started", "class", c.Class, "workspace", c.Admin.Workspace)
+	if c.GatewayController != "" {
+		followers.Go(func() { follow(ctx, c, kubernetes.GatewayClassesPath, &c.classes, wake) })
+		followers.Go(func() { follow(ctx, c, kubernetes.GatewaysPath, &c.gateways, wake) })
+		followers.Go(func() { follow(ctx, c, kubernetes.HTTPRoutesPath, &c.httpRoutes, wake) })
+		followers.Go(func() { follow(ctx, c, kubernetes.ReferenceGrantsPath, &c.grants, wake) })
+		followers.Go(func() { follow(ctx, c, kubernetes.NamespacesPath, &c.namespaces, wake) })
+	}
+	c.Logger.Info("ingress controller started", "class", c.Class, "gateway_controller", c.GatewayController, "workspace", c.Admin.Workspace)
 	next := time.NewTimer(resync)
 	for {
 		everything := false
@@ -91,47 +98,69 @@ func sleep(ctx context.Context, d time.Duration) {
 
 // follow keeps a collection of the cluster in target, and survives a lost connection.
 func follow[T kubernetes.Object](ctx context.Context, c *Controller, path string, target *[]T, wake chan<- struct{}) {
+	keep := func(objects []T) {
+		c.mu.Lock()
+		*target = append([]T{}, objects...) // never nil: the cluster answered
+		c.mu.Unlock()
+		select {
+		case wake <- struct{}{}:
+		default: // already due
+		}
+	}
 	for ctx.Err() == nil {
-		err := kubernetes.Follow(ctx, c.Kubernetes, path, func(objects []T) {
-			c.mu.Lock()
-			*target = append([]T{}, objects...) // never nil: the cluster answered
-			c.mu.Unlock()
-			select {
-			case wake <- struct{}{}:
-			default: // already due
-			}
-		})
-		if err != nil && ctx.Err() == nil {
+		err := kubernetes.Follow(ctx, c.Kubernetes, path, keep)
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case kubernetes.IsMissing(err): // without its definition, no object can exist
+			c.Logger.Warn("the cluster does not know these objects: install the Gateway API", "path", path)
+			keep(nil)
+			sleep(ctx, resync)
+		default:
 			c.Logger.Warn("lost the changes of the cluster", "path", path, "error", err)
 			sleep(ctx, retry)
 		}
 	}
 }
 
-// reconcile brings the workspace to the state of the cluster. Without everything, it stops
-// when nothing changed since the last time.
+// isComplete tells whether the cluster gave every list. An incomplete view would remove APIs
+// that work.
+func (c *cluster) isComplete(gatewayAPI bool) bool {
+	if c.ingresses == nil || c.services == nil {
+		return false
+	}
+	return !gatewayAPI || c.classes != nil && c.gateways != nil && c.httpRoutes != nil && c.grants != nil && c.namespaces != nil
+}
+
+// reconcile brings the workspace to the state of the cluster, then tells people what it did.
+// Without everything, it leaves a workspace that nothing changes.
 func (c *Controller) reconcile(ctx context.Context, everything bool) error {
 	c.mu.Lock()
-	ingresses, services := c.ingresses, c.services
+	found := c.cluster
 	c.mu.Unlock()
-	if ingresses == nil || services == nil {
-		return nil // an incomplete view would remove APIs that work
-	}
-	mine := slices.DeleteFunc(slices.Clone(ingresses), func(i kubernetes.Ingress) bool { return i.Spec.IngressClassName != c.Class })
-	c.publish(ctx, mine, services)
-	wanted := translate(mine, services, c.Domain)
-	if !everything && reflect.DeepEqual(wanted, c.applied) {
+	if !found.isComplete(c.GatewayController != "") {
 		return nil
 	}
-	c.applied = translate(mine, services, c.Domain) // what follows changes wanted
-	if err := c.apply(ctx, wanted); err != nil {
-		return err
+	published := found.published(c.Published)
+	o := options{class: c.Class, gatewayController: c.GatewayController, domain: c.Domain, ports: portsOf(published)}
+	mine := found.served(c.Class)
+	c.publish(ctx, mine, published)
+	wanted, seen := translate(found, o)
+	var err error
+	if everything || !reflect.DeepEqual(wanted, c.applied) {
+		held, failure := c.readSecrets(ctx, wanted)
+		wanted.nameHosts(held)
+		if err := c.apply(ctx, wanted); err != nil {
+			return err
+		}
+		c.applied, _ = translate(found, o) // apply changed wanted
+		c.outcome = wanted
+		if !everything {
+			c.Logger.Info("the workspace follows the cluster", "ingresses", len(mine), "routes", len(wanted.routes))
+		}
+		err = errors.Join(failure, c.giveCertificates(ctx, wanted, held))
+		c.warn(ctx, mine, wanted.warnings)
 	}
-	if !everything {
-		c.Logger.Info("the workspace follows the cluster", "ingresses", len(mine), "routes", len(wanted.routes))
-	}
-	err := c.giveCertificates(ctx, wanted)
-	c.warn(ctx, mine, wanted.warnings)
+	c.tell(ctx, seen, published)
 	return err
 }
 
@@ -142,9 +171,9 @@ func (c *Controller) apply(ctx context.Context, wanted *plan) error {
 	if err != nil {
 		return err
 	}
+	current.dropConflicts(wanted)
 	for {
-		services, routes := current.merge(wanted)
-		err := c.Admin.apply(ctx, services, routes)
+		err := c.Admin.apply(ctx, current.merge(wanted))
 		problems := problemsOf(err)
 		if len(problems) == 0 {
 			return err
@@ -165,6 +194,10 @@ func removeRefused(wanted *plan, problems []config.Problem) bool {
 			wanted.drop(name, reason)
 			removed = true
 		}
+		if own, planned := wanted.plugins[name]; planned && kind == string(config.KindPlugin) {
+			wanted.drop(own.Route, reason)
+			removed = true
+		}
 		if _, planned := wanted.services[name]; planned && kind == string(config.KindService) {
 			wanted.dropService(name, reason)
 			removed = true
@@ -173,65 +206,44 @@ func removeRefused(wanted *plan, problems []config.Problem) bool {
 	return removed
 }
 
-// giveCertificates sends the certificates that changed, and removes the ones that no
-// Ingress names any more.
-func (c *Controller) giveCertificates(ctx context.Context, wanted *plan) error {
-	given, err := c.Admin.certificates(ctx)
-	if err != nil {
-		return err
+// published returns the service of the gateways, or nil.
+func (c cluster) published(key string) *kubernetes.Service {
+	at := slices.IndexFunc(c.services, func(s kubernetes.Service) bool { return s.Key() == key })
+	if at < 0 {
+		return nil
 	}
-	var failures []error
-	for source, users := range wanted.secrets {
-		name := source.certificate()
-		problem, err := c.giveCertificate(ctx, source, given[name])
-		failures = append(failures, err)
-		for _, ingress := range users {
-			if problem != "" {
-				wanted.warn(ingress, "The certificate of the secret %s is not used: %s.", source.name, problem)
-			}
-		}
-		delete(given, name)
-	}
-	for name := range given {
-		failures = append(failures, c.Admin.deleteCertificate(ctx, name))
-	}
-	return errors.Join(failures...)
+	return &c.services[at]
 }
 
-// giveCertificate returns the problem that people must solve, or the error of a failure.
-func (c *Controller) giveCertificate(ctx context.Context, source secret, fingerprint string) (string, error) {
-	files, err := c.Kubernetes.SecretIn(ctx, source.namespace, source.name)
-	if err != nil {
-		return "", err
+// addressesOf returns where the clients call the gateways.
+func addressesOf(published *kubernetes.Service) []kubernetes.Address {
+	addresses := published.Status.LoadBalancer.Ingress
+	if len(addresses) == 0 && published.Spec.Type != "LoadBalancer" {
+		return []kubernetes.Address{{IP: published.Spec.ClusterIP}}
 	}
-	chain, key := files["tls.crt"], files["tls.key"]
-	if len(chain) == 0 || len(key) == 0 {
-		return "the secret does not exist, or has no tls.crt and tls.key", nil
+	return addresses
+}
+
+// portsOf returns the ports of the gateways, by scheme: their names in the service.
+func portsOf(published *kubernetes.Service) map[string]int {
+	if published == nil {
+		return map[string]int{"http": 80, "https": 443}
 	}
-	parsed, err := certificates.Parse(string(chain))
-	if err != nil {
-		return err.Error(), nil
+	ports := map[string]int{}
+	for _, port := range published.Spec.Ports {
+		if port.Name == "http" || port.Name == "https" {
+			ports[port.Name] = port.Port
+		}
 	}
-	if parsed.Describe().Fingerprint == fingerprint {
-		return "", nil
-	}
-	err = c.Admin.putCertificate(ctx, source.certificate(), chain, key)
-	if problems := problemsOf(err); len(problems) > 0 {
-		return problems[0].Message, nil
-	}
-	return "", err
+	return ports
 }
 
 // publish writes the address of the gateways in each Ingress.
-func (c *Controller) publish(ctx context.Context, ingresses []kubernetes.Ingress, services []kubernetes.Service) {
-	at := slices.IndexFunc(services, func(s kubernetes.Service) bool { return s.Key() == c.Published })
-	if at < 0 {
+func (c *Controller) publish(ctx context.Context, ingresses []kubernetes.Ingress, published *kubernetes.Service) {
+	if published == nil {
 		return
 	}
-	addresses := services[at].Status.LoadBalancer.Ingress
-	if len(addresses) == 0 && services[at].Spec.Type != "LoadBalancer" {
-		addresses = []kubernetes.Address{{IP: services[at].Spec.ClusterIP}}
-	}
+	addresses := addressesOf(published)
 	for _, ingress := range ingresses {
 		if slices.Equal(addresses, ingress.Status.LoadBalancer.Ingress) {
 			continue
@@ -265,78 +277,4 @@ func (c *Controller) warn(ctx context.Context, ingresses []kubernetes.Ingress, w
 		told[key] = warning{messages, time.Now()}
 	}
 	c.warned = told
-}
-
-// state is what the workspace holds now.
-type state struct {
-	services, routes map[string]map[string]any
-	// kept are the services and the routes to disable instead of removing them.
-	kept struct{ services, routes map[string]bool }
-	all  bool
-}
-
-func (c *Controller) read(ctx context.Context) (*state, error) {
-	services, err := c.Admin.list(ctx, "services")
-	if err != nil {
-		return nil, err
-	}
-	routes, err := c.Admin.list(ctx, "routes")
-	if err != nil {
-		return nil, err
-	}
-	plugins, err := c.Admin.list(ctx, "plugins")
-	if err != nil {
-		return nil, err
-	}
-	s := &state{services: services, routes: routes}
-	s.kept.services, s.kept.routes = map[string]bool{}, map[string]bool{}
-	for _, plugin := range plugins {
-		if name, _ := plugin["service"].(string); name != "" {
-			s.kept.services[name] = true
-		}
-		if name, _ := plugin["route"].(string); name != "" {
-			s.kept.routes[name] = true
-		}
-	}
-	return s, nil
-}
-
-// keepAll disables everything instead of removing it, for what this controller does not
-// understand. It tells whether that is new.
-func (s *state) keepAll() bool {
-	before := s.all
-	s.all = true
-	return !before
-}
-
-// merge returns the plan, with what has plugins and is not in the cluster any more. That is
-// disabled, not removed: when it comes back, it is protected as before.
-func (s *state) merge(wanted *plan) (services, routes []any) {
-	needed := maps.Clone(s.kept.services)
-	for _, name := range slices.Sorted(maps.Keys(wanted.routes)) {
-		routes = append(routes, wanted.routes[name])
-	}
-	for name, former := range s.routes {
-		if _, planned := wanted.routes[name]; planned || !s.all && !s.kept.routes[name] {
-			continue
-		}
-		routes = append(routes, disabled(former))
-		service, _ := former["service"].(string)
-		needed[service] = true
-	}
-	for _, name := range slices.Sorted(maps.Keys(wanted.services)) {
-		services = append(services, wanted.services[name])
-	}
-	for name, former := range s.services {
-		if _, planned := wanted.services[name]; !planned && (s.all || needed[name]) {
-			services = append(services, disabled(former))
-		}
-	}
-	return services, routes
-}
-
-func disabled(document map[string]any) map[string]any {
-	copied := maps.Clone(document)
-	copied["enabled"] = false
-	return copied
 }

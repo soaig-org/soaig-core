@@ -16,10 +16,11 @@ import (
 )
 
 // ingressController is run by a pod of the Helm chart. It serves the Ingress objects of the
-// cluster until it is stopped.
+// cluster, and the ones of the Gateway API, until it is stopped.
 func ingressController(ctx context.Context, args []string, env Env) error {
 	flags := newFlags("ingress")
 	class := flags.String("class", "soaig", "ingressClassName of the objects to serve")
+	gatewayController := flags.String("gateway-controller", "", "controllerName of the GatewayClass objects to serve, instead of leaving the Gateway API alone")
 	workspace := flags.String("workspace", "kubernetes", "workspace that receives them")
 	published := flags.String("publish-service", "", "service of the gateways, as NAMESPACE/NAME")
 	domain := flags.String("cluster-domain", "cluster.local", "domain of the cluster")
@@ -40,7 +41,7 @@ func ingressController(ctx context.Context, args []string, env Env) error {
 	controller := ingress.Controller{
 		Kubernetes: cluster,
 		Admin:      &ingress.Admin{URL: adminURL(env), Workspace: *workspace, Token: tokenSource(*tokenFile, env), HTTP: client},
-		Class:      *class, Domain: *domain, Published: *published,
+		Class:      *class, GatewayController: *gatewayController, Domain: *domain, Published: *published,
 		Logger: slog.New(slog.NewJSONHandler(env.Stdout, nil)),
 	}
 	if _, err := controller.Admin.Token(); err != nil {
