@@ -7,12 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/soaig-org/soaig-core/ingress"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
+)
+
+const (
+	// connectTimeout is short: after an update, the DNS still gives the address of a control
+	// plane that is gone. The controller soon tries again, with a new address.
+	connectTimeout = 5 * time.Second
+	// idleTimeout closes the connections between two passes of the controller. One that stayed
+	// open could lead to a control plane that vanished without a word.
+	idleTimeout = 10 * time.Second
 )
 
 // ingressController is run by a pod of the Helm chart. It serves the Ingress objects of the
@@ -34,7 +45,7 @@ func ingressController(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	client, err := adminClient(*authority)
+	client, err := adminClient(*authority, connectTimeout)
 	if err != nil {
 		return err
 	}
@@ -64,10 +75,15 @@ func tokenSource(file string, env Env) func() (string, error) {
 	}
 }
 
-// adminClient trusts the authority of a file, or without one the usual ones.
-func adminClient(authority string) (*http.Client, error) {
+// adminClient trusts the authority of a file, or without one the usual ones. An address gets
+// the time of connect to accept a connection, then as long again to secure it.
+func adminClient(authority string, connect time.Duration) (*http.Client, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: connect}).DialContext
+	transport.TLSHandshakeTimeout, transport.IdleConnTimeout = connect, idleTimeout
+	client := &http.Client{Timeout: requestTimeout, Transport: transport}
 	if authority == "" {
-		return &http.Client{Timeout: requestTimeout}, nil
+		return client, nil
 	}
 	content, err := os.ReadFile(authority)
 	if err != nil {
@@ -77,8 +93,7 @@ func adminClient(authority string) (*http.Client, error) {
 	if !pool.AppendCertsFromPEM(content) {
 		return nil, fmt.Errorf("no certificate in %s", authority)
 	}
-	return &http.Client{
-		Timeout:   requestTimeout,
-		Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}},
-	}, nil
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+	transport.Proxy = nil // this authority is the one of a control plane nearby
+	return client, nil
 }
