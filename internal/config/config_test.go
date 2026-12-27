@@ -459,6 +459,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"ban","config":{"abuseipdb":{"score":90}}}`, "config.abuseipdb"},
 		{"plugin", `{"name":"p","plugin":"ban","config":{"refusals":1}}`, "config.refusals"},
 		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
+		{"route", `{"name":"r","service":"s","paths":["/"],"schemes":["ftp"]}`, "schemes.0"},
 		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},

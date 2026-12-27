@@ -5,10 +5,10 @@ local function route(name, options)
   return options
 end
 
-local function find(routes, host, path, method, headers)
+local function find(routes, host, path, method, headers, scheme)
   local found, length = router.new(routes):match(host, path, method or "GET", function(name)
     return (headers or {})[name]
-  end)
+  end, function() return scheme end)
   return found and found.name, length
 end
 
@@ -68,6 +68,18 @@ describe("router", function()
     }
     assert.equal("write", find(routes, "h", "/a/b", "POST"))
     assert.equal("read", find(routes, "h", "/a/b", "GET"))
+  end)
+
+  it("tells HTTP from HTTPS", function()
+    local routes = {
+      route("both", { paths = { "/a" }, schemes = { "http", "https" } }),
+      route("clear", { paths = { "/a", "/b" }, schemes = { "http" } }),
+    }
+    for _, scheme in ipairs({ "http", "https" }) do
+      assert.equal(scheme == "http" and "clear" or "both", find(routes, "h", "/a", "GET", nil, scheme))
+    end
+    assert.equal("clear", find(routes, "h", "/b", "GET", nil, "http"))
+    assert.is_nil(find(routes, "h", "/b", "GET", nil, "https"))
   end)
 
   it("prefers exact hosts, then the longest wildcard, then no host", function()

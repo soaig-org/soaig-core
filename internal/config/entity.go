@@ -108,6 +108,7 @@ type RouteSpec struct {
 	Paths        []string            `json:"paths,omitempty"`
 	PathType     string              `json:"path_type,omitempty"`
 	Methods      []string            `json:"methods,omitempty"`
+	Schemes      []string            `json:"schemes,omitempty"`
 	Headers      map[string][]string `json:"headers,omitempty"`
 	Priority     int                 `json:"priority"`
 	StripPath    bool                `json:"strip_path"`

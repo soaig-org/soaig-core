@@ -76,6 +76,13 @@ describe("soaig SDK", function()
     assert.is_nil(soaig.request.query("flag"))
   end)
 
+  it("tells which address the client called", function()
+    helpers.context({ uri = "/a%2Fb?c=1", var = { soaig_client_scheme = "https", soaig_forwarded_port = "8443" } })
+    ngx.ctx.soaig.host = "shop.test"
+    assert.same({ "https", "shop.test", 8443, "/a%2Fb?c=1" },
+      { soaig.request.scheme(), soaig.request.host(), soaig.request.port(), soaig.request.uri() })
+  end)
+
   it("summarizes the request with a path that is always text", function()
     helpers.context({ path = "/caf\255/%2F" })
     assert.equal("/caf%FF/%2F", soaig.request.summary().path)

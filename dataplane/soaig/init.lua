@@ -124,6 +124,11 @@ function soaig.request.line()
   return ngx.var.request
 end
 
+--- Path and query, as the client sent them.
+function soaig.request.uri()
+  return ngx.var.request_uri
+end
+
 --- Normalized path, as used for routing.
 function soaig.request.path()
   return context().path
@@ -166,6 +171,21 @@ end
 -- without a value holds true.
 function soaig.request.queries()
   return ngx.req.get_uri_args(UNLIMITED)
+end
+
+--- Scheme that the client used, "http" or "https", even behind a load balancer that ends TLS.
+function soaig.request.scheme()
+  return ngx.var.soaig_client_scheme
+end
+
+--- Host that the client called, in lowercase and without its port.
+function soaig.request.host()
+  return context().host
+end
+
+--- Port that the client called.
+function soaig.request.port()
+  return tonumber(ngx.var.soaig_forwarded_port)
 end
 
 --- Address of the client connected to the gateway.
@@ -558,7 +578,8 @@ function soaig.route.serves(method, path)
   if uri.normalize(target) ~= target then
     return false
   end
-  local route, prefix_length = ctx.snapshot.router:match(ctx.host, target, method, soaig.request.header)
+  local route, prefix_length = ctx.snapshot.router:match(ctx.host, target, method, soaig.request.header,
+    soaig.request.scheme)
   return route == ctx.route and (not route.strip_path or prefix_length == ctx.prefix_length)
 end
 

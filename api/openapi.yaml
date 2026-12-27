@@ -4266,6 +4266,8 @@ components:
           $ref: schemas/route.json#/properties/path_type
         methods:
           $ref: schemas/route.json#/properties/methods
+        schemes:
+          $ref: schemas/route.json#/properties/schemes
         headers:
           $ref: schemas/route.json#/properties/headers
         priority:
