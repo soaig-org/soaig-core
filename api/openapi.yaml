@@ -490,6 +490,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -509,6 +511,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/services:
@@ -1182,6 +1186,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -1201,6 +1207,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Managed'
         '422':
           $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/provided:
@@ -3608,7 +3616,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Managed:
-      description: The services and the routes of this workspace come from the Ingress objects of Kubernetes. The code is
+      description: The caller cannot change this, which comes from the objects of Kubernetes. The code is
         `managed_by_kubernetes`.
       content:
         application/json:
@@ -4621,6 +4629,11 @@ components:
           type: string
           default: default
           description: Must match the URL.
+        plugins_prefix:
+          type: string
+          description: |-
+            Limits the document to the plugins whose name starts with this text. The others stay
+            as they are, even when `plugins` does not list them.
         upstreams:
           type:
           - array

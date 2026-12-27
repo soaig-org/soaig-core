@@ -517,6 +517,36 @@ func TestParseFile(t *testing.T) {
 	}
 }
 
+// Two files share the plugins of a workspace, each one with the names that start with its prefix.
+func TestPluginsPrefix(t *testing.T) {
+	const services = "services: [{name: s, host: s}]\n"
+	const mine, others = "{name: my.new, plugin: mock}", "{name: my.old, plugin: mock}, {name: other, plugin: mock}"
+	current := entities(parse(t, services+"plugins: ["+others+"]"))
+	d := parse(t, "plugins_prefix: my.\nplugins: ["+mine+"]")
+	changes := func() string {
+		var got []string
+		for _, c := range d.Diff(current) {
+			got = append(got, string(c.Action)+" "+c.Name)
+		}
+		return strings.Join(got, ", ")
+	}
+	if got := changes(); got != "create my.new, delete my.old" {
+		t.Errorf("got %s", got)
+	}
+	d.Keep = func(e config.Entity) bool { return e.Name == "my.old" }
+	if got := changes(); got != "create my.new" {
+		t.Errorf("got %s", got)
+	}
+	for file, want := range map[string]string{
+		"plugins_prefix: my.\nplugins: [{name: other, plugin: mock}]": "plugin/other: name: does not start with plugins_prefix",
+		"plugins_prefix: /": "plugins_prefix: is not the start of a valid name",
+	} {
+		if _, err := catalog(t).ParseFile([]byte("format: soaig/v1\n" + file)); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+	}
+}
+
 func TestDiff(t *testing.T) {
 	before := parse(t, "services: [{name: a, host: a}, {name: b, host: b}, {name: d, host: d}, {name: c, host: c}]\nconsumers: [{name: kept}]")
 	current := entities(before)

@@ -97,6 +97,19 @@ func TestControllers(t *testing.T) {
 		}
 	}
 	c.do("PUT", workspace+"/config", config(`"plugins":[{"name":"key","plugin":"key-auth","service":"orders","config":{}}]`), http.StatusOK)
+
+	// The plugins of the controller and the ones of people live side by side.
+	const redirect = `"plugins":[{"name":"gateway-api.redirect","plugin":"redirect","route":"orders","config":{"scheme":"https"}}]`
+	controller.do("PUT", workspace+"/config", config(`"plugins_prefix":"gateway-api."`, redirect), http.StatusOK)
+	c.do("PUT", workspace+"/config", config(`"plugins":[{"name":"key","plugin":"key-auth","service":"orders","config":{}}]`), http.StatusOK)
+	controller.do("GET", workspace+"/plugins/gateway-api.redirect", "", http.StatusOK)
+	controller.do("GET", workspace+"/plugins/key", "", http.StatusOK)
+	const mine = `{"name":"gateway-api.mine","plugin":"key-auth","config":{}}`
+	c.do("PUT", workspace+"/config", config(redirect), http.StatusConflict)
+	c.do("POST", workspace+"/plugins", mine, http.StatusConflict)
+	c.do("PUT", workspace+"/plugins/gateway-api.mine", mine, http.StatusConflict)
+	c.do("DELETE", workspace+"/plugins/gateway-api.redirect", "", http.StatusConflict)
+	c.do("POST", "/v1/workspaces/default/plugins", mine, http.StatusCreated)
 	c.do("POST", "/v1/workspaces/default/services", `{"name":"mine","host":"a.test"}`, http.StatusCreated)
 	c.do("PUT", workspace+"/none/x", `{}`, http.StatusNotFound)
 

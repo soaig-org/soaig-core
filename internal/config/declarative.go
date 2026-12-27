@@ -21,6 +21,11 @@ const maxNameLength = 128
 type Declaration struct {
 	Workspace string
 	Entities  map[Kind][]Entity
+	// PluginsPrefix limits the file to the plugins whose name starts like this. The others
+	// are left alone.
+	PluginsPrefix string
+	// Keep tells the entities that somebody else writes, and that the file cannot remove.
+	Keep func(Entity) bool
 }
 
 // ParseFile reads a YAML or JSON declarative file.
@@ -32,11 +37,12 @@ func (c *Catalog) ParseFile(content []byte) (*Declaration, error) {
 	d := &Declaration{Workspace: DefaultWorkspace, Entities: map[Kind][]Entity{}}
 	problems := d.parseHeader(document)
 	for _, section := range slices.Sorted(maps.Keys(document)) {
-		if section == "format" || section == "workspace" {
+		if section == "format" || section == "workspace" || section == "plugins_prefix" {
 			continue
 		}
 		problems = append(problems, c.parseSection(d, section, document[section])...)
 	}
+	problems = append(problems, d.checkPrefix()...)
 	if len(problems) > 0 {
 		return nil, &ValidationError{Problems: problems}
 	}
@@ -55,7 +61,32 @@ func (d *Declaration) parseHeader(document map[string]any) []Problem {
 		}
 		d.Workspace = name
 	}
+	if prefix, ok := document["plugins_prefix"]; ok {
+		d.PluginsPrefix, _ = prefix.(string)
+		if !ValidName(d.PluginsPrefix) {
+			problems = append(problems, Problem{Path: "plugins_prefix", Message: "is not the start of a valid name"})
+		}
+	}
 	return problems
+}
+
+// checkPrefix refuses the plugins that the file says it does not hold.
+func (d *Declaration) checkPrefix() []Problem {
+	var problems []Problem
+	for _, e := range d.Entities[KindPlugin] {
+		if !strings.HasPrefix(e.Name, d.PluginsPrefix) {
+			problems = append(problems, Problem{Entity: e.ref(), Path: "name", Message: "does not start with plugins_prefix"})
+		}
+	}
+	return problems
+}
+
+// keeps tells whether the declaration leaves an entity alone.
+func (d *Declaration) keeps(e Entity) bool {
+	if e.Kind == KindPlugin && !strings.HasPrefix(e.Name, d.PluginsPrefix) {
+		return true
+	}
+	return d.Keep != nil && d.Keep(e)
 }
 
 // parseSection adds the entities of one kind to the declaration. An empty section
