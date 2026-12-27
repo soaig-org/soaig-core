@@ -401,7 +401,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":0.00001}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0.00001},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"token_prices":[{"input":1,"output":2}]}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0,"token_prices":[{"input":1,"output":2}]},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"geoip"}`, `{"config":{},"enabled":true,"name":"p","plugin":"geoip"}`},
-		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
+		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"add":{},"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},
 	} {
 		name, got, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
@@ -459,6 +459,9 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"ban","config":{"abuseipdb":{"score":90}}}`, "config.abuseipdb"},
 		{"plugin", `{"name":"p","plugin":"ban","config":{"refusals":1}}`, "config.refusals"},
 		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
+		{"plugin", `{"name":"p","plugin":"redirect","config":{"status":301}}`, "config"},
+		{"plugin", `{"name":"p","plugin":"redirect","config":{"host":"a.test/b"}}`, "config.host"},
+		{"route", `{"name":"r","service":"s","paths":["/"],"schemes":["ftp"]}`, "schemes.0"},
 		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
@@ -720,7 +723,7 @@ var besideRequests = []string{"prepare", "secrets", "init", "every_second", "rep
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 32 || infos[0].Name != "acl" {
+	if len(infos) != 33 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

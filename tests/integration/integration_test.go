@@ -437,6 +437,42 @@ func TestForwardedPort(t *testing.T) {
 	}
 }
 
+// The same host and path: the calls in clear go to HTTPS, which serves them.
+func TestRedirectToHTTPS(t *testing.T) {
+	host := workspace(t, `
+services: [{name: echo, host: echo, port: 8080}]
+routes:
+  - {name: clear, service: echo, hosts: [HOST], schemes: [http]}
+  - {name: secure, service: echo, hosts: [HOST], schemes: [https]}
+plugins:
+  - {name: clear, plugin: redirect, route: clear, config: {scheme: https, status: 308}}
+`)
+	insecure := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // #nosec G402 -- certificate of the test stack
+	t.Cleanup(insecure.CloseIdleConnections)
+	direct := &http.Client{
+		Timeout: 20 * time.Second, Transport: insecure,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for address, want := range map[string]string{
+		gateway: "308 https://" + host + "/a%2Fb?c=1",
+		"https://" + os.Getenv("SOAIG_HTTPS_ADDRESS"): "200 ",
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address+"/a%2Fb?c=1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		response, err := direct.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if got := fmt.Sprint(response.StatusCode, " ", response.Header.Get("Location")); got != want {
+			t.Errorf("%s: got %s, want %s", address, got, want)
+		}
+	}
+}
+
 func TestStream(t *testing.T) {
 	host := workspace(t, plain)
 	request, _ := http.NewRequestWithContext(t.Context(), "GET", gateway+"/stream/5", nil)
@@ -828,7 +864,7 @@ plugins:
     plugin: request-transformer
     route: changed
     config:
-      headers: {remove: [X-Old], set: {X-New: "2"}}
+      headers: {remove: [X-Old], set: {X-New: "2"}, add: {X-More: b}}
       query: {remove: [old], set: {new: "a b"}}
   - {name: response, plugin: response-transformer, route: changed, config: {headers: {remove: [Content-Type], set: {X-Frame-Options: DENY}}}}
 `)
@@ -856,9 +892,9 @@ plugins:
 		}
 	}
 
-	response, body := send(t, host, "GET", "/changed?old=1&keep=1", "", map[string]string{"X-Old": "1", "X-New": "1"})
+	response, body := send(t, host, "GET", "/changed?old=1&keep=1", "", map[string]string{"X-Old": "1", "X-New": "1", "X-More": "a"})
 	got := decode(t, body)
-	if got.Headers["x-old"] != "" || got.Headers["x-new"] != "2" || strings.Contains(got.URI, "old") || !strings.Contains(got.URI, "keep=1") || !strings.Contains(got.URI, "new=a%20b") {
+	if got.Headers["x-old"] != "" || got.Headers["x-new"] != "2" || got.Headers["x-more"] != "a,b" || strings.Contains(got.URI, "old") || !strings.Contains(got.URI, "keep=1") || !strings.Contains(got.URI, "new=a%20b") {
 		t.Errorf("%+v", got)
 	}
 	if response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Content-Type") != "" {

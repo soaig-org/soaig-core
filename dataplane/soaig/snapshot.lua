@@ -136,6 +136,7 @@ local function compile_route(route, services, prepared)
     paths = route.paths,
     path_type = route.path_type,
     methods = route.methods,
+    schemes = route.schemes,
     headers = route.headers,
     priority = route.priority,
     strip_path = route.strip_path,

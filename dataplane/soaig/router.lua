@@ -6,7 +6,7 @@
 --
 -- Precedence, from strongest to weakest: exact host, longest wildcard host, no
 -- host; then exact path; then longest prefix; then priority, number of header conditions, method
--- condition, and name.
+-- condition, scheme condition, and name.
 local find = string.find
 local lower = string.lower
 local sub = string.sub
@@ -52,6 +52,9 @@ local function stronger(a, b)
   if (a.methods ~= nil) ~= (b.methods ~= nil) then
     return a.methods ~= nil
   end
+  if (a.scheme ~= nil) ~= (b.scheme ~= nil) then
+    return a.scheme ~= nil
+  end
   return a.name < b.name
 end
 
@@ -88,6 +91,11 @@ local function compile_headers(headers)
   return count > 0 and compiled or nil, count
 end
 
+--- The only scheme that a route accepts, or nil.
+local function only_scheme(schemes)
+  return schemes and #schemes == 1 and schemes[1] or nil
+end
+
 --- Trees that hold the routes of these hosts, created when needed.
 local function trees_of(self, hosts)
   if not hosts or #hosts == 0 then
@@ -122,6 +130,7 @@ local function add(self, route)
       name = route.name,
       priority = route.priority or 0,
       methods = methods,
+      scheme = only_scheme(route.schemes),
       headers = headers,
       header_count = header_count,
       prefix_length = #prefix,
@@ -170,17 +179,18 @@ local function headers_match(conditions, get_header)
   return true
 end
 
-local function first_match(list, method, get_header)
+local function first_match(list, method, get_header, get_scheme)
   for i = 1, #list do
     local m = list[i]
     if (not m.methods or m.methods[method])
+      and (not m.scheme or m.scheme == get_scheme())
       and (not m.headers or headers_match(m.headers, get_header)) then
       return m
     end
   end
 end
 
-local function match_prefix(tree, path, method, get_header)
+local function match_prefix(tree, path, method, get_header, get_scheme)
   local paths = tree.paths
   local n, position, depth = 0, 1, tree.depth
   while n < depth do
@@ -194,37 +204,38 @@ local function match_prefix(tree, path, method, get_header)
   end
   for i = n, 1, -1 do
     local list = paths[sub(path, 1, ends[i])]
-    local m = list and first_match(list, method, get_header)
+    local m = list and first_match(list, method, get_header, get_scheme)
     if m then
       return m
     end
   end
   local root = paths[""]
-  return root and first_match(root, method, get_header)
+  return root and first_match(root, method, get_header, get_scheme)
 end
 
-local function match_tree(tree, path, method, get_header)
+local function match_tree(tree, path, method, get_header, get_scheme)
   local same = tree.exact and tree.exact[path]
-  return same and first_match(same, method, get_header) or match_prefix(tree, path, method, get_header)
+  return same and first_match(same, method, get_header, get_scheme)
+    or match_prefix(tree, path, method, get_header, get_scheme)
 end
 
 --- Finds the route of a request.
 -- Returns the route and the length of the matched prefix, or nil.
-function _M:match(host, path, method, get_header)
+function _M:match(host, path, method, get_header, get_scheme)
   local m
   if host then
     local tree = self.exact[host]
-    m = tree and match_tree(tree, path, method, get_header)
+    m = tree and match_tree(tree, path, method, get_header, get_scheme)
     if not m and self.has_wildcard then
       local dot = find(host, ".", 1, true)
       while dot and not m do
         tree = self.wildcard[sub(host, dot + 1)]
-        m = tree and match_tree(tree, path, method, get_header)
+        m = tree and match_tree(tree, path, method, get_header, get_scheme)
         dot = find(host, ".", dot + 1, true)
       end
     end
   end
-  m = m or match_tree(self.any, path, method, get_header)
+  m = m or match_tree(self.any, path, method, get_header, get_scheme)
   if m then
     return m.route, m.prefix_length
   end
