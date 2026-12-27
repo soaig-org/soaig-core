@@ -8,7 +8,7 @@ COPY waf waf
 RUN waf/rules.sh /out/crs && go run ./waf/reference > /out/reference.jsonl
 
 # The same version as in gateway.Dockerfile.
-FROM rust:1.99-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383
+FROM rust:1.98.1-alpine@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f
 RUN apk add --no-cache build-base \
  && rustup component add clippy llvm-tools rustfmt \
  && cargo install --locked --version 0.9.4 cargo-llvm-cov
