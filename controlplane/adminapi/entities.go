@@ -153,6 +153,9 @@ func (s *server) createEntity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := s.refuseManagedPlugin(r, kind, name); err != nil {
+		return err
+	}
 	entity, err := s.Store.Create(r.Context(), config.Entity{Workspace: r.PathValue("workspace"), Kind: kind, Name: name, Spec: spec})
 	if err != nil {
 		return err
@@ -182,6 +185,9 @@ func (s *server) putEntity(w http.ResponseWriter, r *http.Request) error {
 	if name != r.PathValue("name") {
 		return invalidField("name", "does not match the URL")
 	}
+	if err := s.refuseManagedPlugin(r, kind, name); err != nil {
+		return err
+	}
 	entity, err := s.Store.Put(r.Context(), config.Entity{Workspace: r.PathValue("workspace"), Kind: kind, Name: name, Spec: spec})
 	if err != nil {
 		return err
@@ -193,6 +199,9 @@ func (s *server) putEntity(w http.ResponseWriter, r *http.Request) error {
 func (s *server) deleteEntity(w http.ResponseWriter, r *http.Request) error {
 	kind, err := s.writable(r)
 	if err != nil {
+		return err
+	}
+	if err := s.refuseManagedPlugin(r, kind, r.PathValue("name")); err != nil {
 		return err
 	}
 	if err := s.Store.Delete(r.Context(), r.PathValue("workspace"), kind, r.PathValue("name")); err != nil {

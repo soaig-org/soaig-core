@@ -207,8 +207,8 @@ func TestIngress(t *testing.T) {
 	defer stop()
 	getenv := func(name string) string { return environment[name] }
 	env := app.Env{Stdin: strings.NewReader(""), Stdout: &output, Stderr: io.Discard, Getenv: getenv}
-	status := app.Run(ctx, append(account, "--token-file", token, "--ca-file", authority), env)
-	if status != 0 || !strings.Contains(output.String(), "ingress controller started") {
+	status := app.Run(ctx, append(account, "--gateway-controller", "soaig.org/x", "--token-file", token, "--ca-file", authority), env)
+	if status != 0 || !strings.Contains(output.String(), `"gateway_controller":"soaig.org/x"`) {
 		t.Errorf("got %d, %s", status, &output)
 	}
 }

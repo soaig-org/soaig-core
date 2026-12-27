@@ -36,7 +36,7 @@ func (d *Declaration) Diff(current []Entity) []Change {
 		}
 		existing := map[string]Entity{}
 		for _, e := range current {
-			if e.Workspace == d.Workspace && e.Kind == kind {
+			if e.Workspace == d.Workspace && e.Kind == kind && !d.keeps(e) {
 				existing[e.Name] = e
 			}
 		}

@@ -23,7 +23,9 @@ type Meta struct {
 	Name              string            `json:"name"`
 	UID               string            `json:"uid"`
 	ResourceVersion   string            `json:"resourceVersion"`
+	Generation        int64             `json:"generation"`
 	CreationTimestamp time.Time         `json:"creationTimestamp"`
+	Labels            map[string]string `json:"labels"`
 	Annotations       map[string]string `json:"annotations"`
 }
 
@@ -101,6 +103,8 @@ type ServicePort struct {
 	Name        string `json:"name"`
 	Port        int    `json:"port"`
 	AppProtocol string `json:"appProtocol"`
+	// TargetPort is the one of the pods, a number or a name.
+	TargetPort any `json:"targetPort"`
 }
 
 // SecretIn returns the files of a secret of any namespace, nil if there is none.
@@ -144,6 +148,12 @@ func namespaced(api, namespace, kind, name string) string {
 	}
 	return path
 }
+
+// IsMissing tells whether the cluster does not have what it was asked for.
+func IsMissing(err error) bool { return hasCode(err, http.StatusNotFound) }
+
+// IsConflict tells whether an object changed since it was read.
+func IsConflict(err error) bool { return hasCode(err, http.StatusConflict) }
 
 func hasCode(err error, code int) bool {
 	var status *StatusError

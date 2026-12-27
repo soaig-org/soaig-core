@@ -73,3 +73,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0067](0067-uploaded-plugins.md) | Accept unsigned plugins only where the operator of the gateway agrees |
 | [0068](0068-kubernetes-ingress.md) | Serve the Ingress objects of Kubernetes with a controller apart |
 | [0069](0069-gateways-join-with-a-token.md) | Let a gateway join with a token |
+| [0070](0070-kubernetes-gateway-api.md) | Serve the Gateway API of Kubernetes with the controller of the Ingress objects |

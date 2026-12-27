@@ -152,8 +152,8 @@ func (f *fixture) wantRoutes(want map[string]string) {
 	}
 }
 
-func (f *fixture) secret(name string, files map[string]any) {
-	f.kube.Handle("GET", "/api/v1/namespaces/shop/secrets/"+name, func(w http.ResponseWriter, _ *http.Request) {
+func (f *fixture) secret(files map[string]any) {
+	f.kube.Handle("GET", "/api/v1/namespaces/shop/secrets/cert", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": files})
 	})
 }
@@ -274,14 +274,14 @@ func TestCertificates(t *testing.T) {
 		"must be a certificate in PEM": {"tls.crt": []byte("x"), "tls.key": []byte("x")},
 		"names no host":                {"tls.crt": []byte(stranger), "tls.key": []byte(strangerKey)},
 	} {
-		f.secret("cert", files)
+		f.secret(files)
 		f.sync(secure)
 		if got := f.events(); len(given()) != 0 || len(got) != 1 || !strings.Contains(got[0], message) {
 			t.Errorf("%s: got %q", message, got)
 		}
 	}
 
-	f.secret("cert", map[string]any{"tls.crt": []byte(chain), "tls.key": []byte(key)})
+	f.secret(map[string]any{"tls.crt": []byte(chain), "tls.key": []byte(key)})
 	f.sync(secure)
 	first := given()
 	f.sync(secure)
@@ -289,7 +289,7 @@ func TestCertificates(t *testing.T) {
 		t.Errorf("got %v, then %v", first, given())
 	}
 	renewed, renewedKey := testcert.New(t, time.Now().AddDate(0, 2, 0), "a.test")
-	f.secret("cert", map[string]any{"tls.crt": []byte(renewed), "tls.key": []byte(renewedKey)})
+	f.secret(map[string]any{"tls.crt": []byte(renewed), "tls.key": []byte(renewedKey)})
 	f.sync(secure)
 	if got := given(); len(got) != 1 || slices.Equal(got, first) {
 		t.Errorf("not renewed: %v", got)
@@ -366,6 +366,11 @@ func TestRun(t *testing.T) {
 	f.services = nil
 	f.kube.Handle("GET", kubernetes.IngressesPath, serve(`{"items":[]}`, true))
 	f.kube.Handle("GET", kubernetes.ServicesPath, serve(`{"items":[]}`, false))
+	f.GatewayController = controllerName // the cluster does not have the Gateway API
+	for _, path := range []string{kubernetes.GatewayClassesPath, kubernetes.GatewaysPath, kubernetes.HTTPRoutesPath, kubernetes.ReferenceGrantsPath} {
+		f.kube.Handle("GET", path, http.NotFound)
+	}
+	f.kube.Handle("GET", kubernetes.NamespacesPath, serve(`{"items":[]}`, false))
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); f.Run(ctx) }()
@@ -404,7 +409,7 @@ func fakeAdmin(t *testing.T, answers map[string]string) *Admin {
 
 func TestFailures(t *testing.T) {
 	kube := testkube.New(t)
-	cluster, err := kubernetes.InCluster(kube.Server, kube.AccountDir)
+	api, err := kubernetes.InCluster(kube.Server, kube.AccountDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,12 +417,14 @@ func TestFailures(t *testing.T) {
 	secure.Spec.TLS = append(secure.Spec.TLS, struct {
 		SecretName string `json:"secretName"`
 	}{"cert"})
+	seen := cluster{ingresses: []kubernetes.Ingress{secure}, services: []kubernetes.Service{ordersService(t)}}
 	for name, test := range map[string]struct {
 		answers map[string]string
 		want    string
 	}{
 		"services":     {map[string]string{"GET services": "500"}, "answered 500: no explanation"},
 		"routes":       {map[string]string{"GET routes": "500"}, "answered 500"},
+		"upstreams":    {map[string]string{"GET upstreams": "500"}, "answered 500"},
 		"plugins":      {map[string]string{"GET plugins": "500"}, "answered 500"},
 		"certificates": {map[string]string{"GET certificates": "500"}, "answered 500"},
 		"old certificate": {map[string]string{
@@ -430,8 +437,8 @@ func TestFailures(t *testing.T) {
 		"secret": {nil, "403: forbidden"},
 	} {
 		c := &Controller{
-			Kubernetes: cluster, Admin: fakeAdmin(t, test.answers), Class: "soaig", Logger: slog.New(slog.DiscardHandler),
-			ingresses: []kubernetes.Ingress{secure}, services: []kubernetes.Service{ordersService(t)},
+			Kubernetes: api, Admin: fakeAdmin(t, test.answers), Class: "soaig", Logger: slog.New(slog.DiscardHandler),
+			cluster: seen,
 		}
 		if err := c.reconcile(t.Context(), false); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: got %v", name, err)

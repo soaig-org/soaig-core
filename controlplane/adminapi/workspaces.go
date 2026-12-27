@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -214,7 +213,7 @@ func (s *server) applyConfig(w http.ResponseWriter, r *http.Request) error {
 	if err := s.requireWorkspace(r.Context(), workspace); err != nil {
 		return err
 	}
-	if err := s.refuseManaged(r, slices.Collect(maps.Keys(declaration.Entities))...); err != nil {
+	if err := s.protectManaged(r, declaration); err != nil {
 		return err
 	}
 	dryRun := r.URL.Query().Get("dry_run") == "true"

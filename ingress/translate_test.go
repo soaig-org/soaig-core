@@ -50,6 +50,14 @@ func ordersService(t *testing.T) kubernetes.Service {
 		{"name":"web","port":8080},{"name":"rpc","port":9000,"appProtocol":"kubernetes.io/h2c"},{"name":"tls","port":8443,"appProtocol":"HTTPS"}]}`)
 }
 
+func translateIngresses(ingresses []kubernetes.Ingress, services []kubernetes.Service) *plan {
+	for i := range ingresses {
+		ingresses[i].Spec.IngressClassName = "soaig"
+	}
+	p, _ := translate(cluster{ingresses: ingresses, services: services}, options{class: "soaig", domain: "cluster.local"})
+	return p
+}
+
 // served gives "service protocol port enabled" for each address of a plan.
 func served(p *plan) map[string]string {
 	found := map[string]string{}
@@ -61,12 +69,12 @@ func served(p *plan) map[string]string {
 }
 
 func TestTranslate(t *testing.T) {
-	p := translate([]kubernetes.Ingress{ingressOf(t, "shop/main", 0,
+	p := translateIngresses([]kubernetes.Ingress{ingressOf(t, "shop/main", 0,
 		"a.test / Prefix orders web",
 		"a.test /exact/ Exact orders 8080",
 		"*.a.test /rpc/ Prefix orders rpc",
 		" /any ImplementationSpecific orders tls",
-	)}, []kubernetes.Service{ordersService(t)}, "cluster.local")
+	)}, []kubernetes.Service{ordersService(t)})
 	want := map[string]string{
 		"a.test/ prefix":      "shop.orders.web http orders.shop.svc.cluster.local:8080 true",
 		"a.test/exact/ exact": "shop.orders.8080 http orders.shop.svc.cluster.local:8080 true",
@@ -85,7 +93,7 @@ func TestTranslateDefaultBackend(t *testing.T) {
 	ingress := parse[kubernetes.Ingress](t, `{"metadata":{"namespace":"shop","name":"rest"},"spec":{
 		"defaultBackend":{"service":{"name":"orders","port":{"name":"web"}}},
 		"tls":[{"secretName":"cert"},{}]}}`)
-	p := translate([]kubernetes.Ingress{ingress}, []kubernetes.Service{ordersService(t)}, "cluster.local")
+	p := translateIngresses([]kubernetes.Ingress{ingress}, []kubernetes.Service{ordersService(t)})
 	if got := served(p); len(got) != 1 || !strings.HasPrefix(got["/ prefix"], "shop.orders.web ") {
 		t.Errorf("got %v", got)
 	}
@@ -101,7 +109,7 @@ func TestTranslateServicesThatCannotWork(t *testing.T) {
 		"a.test /x Prefix missing 80": "does not exist", "a.test /x Prefix missing web": "does not exist",
 		"a.test /x Prefix outside 80": "ExternalName", "a.test /x Prefix orders 81": "has no port 81",
 	} {
-		p := translate([]kubernetes.Ingress{ingressOf(t, "shop/main", 0, path)}, services, "cluster.local")
+		p := translateIngresses([]kubernetes.Ingress{ingressOf(t, "shop/main", 0, path)}, services)
 		if got := served(p)["a.test/x prefix"]; !strings.HasSuffix(got, " false") {
 			t.Errorf("%s: got %q", path, got)
 		}
@@ -117,7 +125,7 @@ func TestTranslateWarnings(t *testing.T) {
 	newer := ingressOf(t, "shop/a-newer", 2, "a.test /x Prefix orders tls", "a.test /x Exact orders tls")
 	newer.Annotations = map[string]string{"nginx.ingress.kubernetes.io/ssl-redirect": "true", "nginx.ingress.kubernetes.io/auth-url": "x", "other": "y"}
 	bucket := parse[kubernetes.Ingress](t, `{"metadata":{"namespace":"shop","name":"bucket"},"spec":{"defaultBackend":{"resource":{"kind":"Bucket"}}}}`)
-	p := translate([]kubernetes.Ingress{newer, older, bucket}, services, "cluster.local")
+	p := translateIngresses([]kubernetes.Ingress{newer, older, bucket}, services)
 	got := served(p)
 	if len(got) != 2 || !strings.HasPrefix(got["a.test/x prefix"], "shop.orders.web ") || !strings.HasPrefix(got["a.test/x exact"], "shop.orders.tls ") {
 		t.Errorf("got %v", got)
@@ -139,7 +147,7 @@ func TestNamesFollowTheAddress(t *testing.T) {
 	services := []kubernetes.Service{ordersService(t)}
 	names := func(paths ...string) map[string]string {
 		found := map[string]string{}
-		for name, r := range translate([]kubernetes.Ingress{ingressOf(t, "shop/main", 0, paths...)}, services, "cluster.local").routes {
+		for name, r := range translateIngresses([]kubernetes.Ingress{ingressOf(t, "shop/main", 0, paths...)}, services).routes {
 			found[r.Paths[0]] = name
 		}
 		return found
@@ -151,7 +159,7 @@ func TestNamesFollowTheAddress(t *testing.T) {
 	}
 
 	long := strings.Repeat("n", 200)
-	p := translate([]kubernetes.Ingress{ingressOf(t, "shop/"+long, 0, "a.test / Prefix "+long+" 80", "a.test /b Prefix "+long+"b 80")}, nil, "cluster.local")
+	p := translateIngresses([]kubernetes.Ingress{ingressOf(t, "shop/"+long, 0, "a.test / Prefix "+long+" 80", "a.test /b Prefix "+long+"b 80")}, nil)
 	if len(p.routes) != 2 || len(p.services) != 2 {
 		t.Errorf("got %v", p)
 	}

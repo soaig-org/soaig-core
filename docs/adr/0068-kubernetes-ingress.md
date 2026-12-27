@@ -25,4 +25,4 @@ In a Kubernetes cluster, a team publishes its API with an `Ingress`, a standard 
 - The controller may read any secret of the cluster whose name it knows. It only reads the ones that an `Ingress` names, in the namespace of this object.
 - A wildcard serves every level below it, more than Kubernetes asks.
 - An older gateway ignores `path_type` and reads an exact path as a prefix: update the gateways first.
-- The Gateway API can come later, with the same controller, workspace and identity.
+- The Gateway API came later, with the same controller, workspace and identity: see [0070](0070-kubernetes-gateway-api.md).
