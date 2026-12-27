@@ -38,6 +38,21 @@
             "pattern": "^[^\\x00-\\x1f\\x7f]*$"
           },
           "default": {}
+        },
+        "add": {
+          "description": "Values to add to the ones that the request has, separated by commas. Without any, the header is created.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9-]+$",
+            "not": {
+              "pattern": "^(?i:host|connection|content-length|transfer-encoding|upgrade|x-real-ip|x-forwarded-.*|x-consumer-.*)$"
+            }
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+          },
+          "default": {}
         }
       }
     },

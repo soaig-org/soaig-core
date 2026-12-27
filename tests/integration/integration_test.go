@@ -828,7 +828,7 @@ plugins:
     plugin: request-transformer
     route: changed
     config:
-      headers: {remove: [X-Old], set: {X-New: "2"}}
+      headers: {remove: [X-Old], set: {X-New: "2"}, add: {X-More: b}}
       query: {remove: [old], set: {new: "a b"}}
   - {name: response, plugin: response-transformer, route: changed, config: {headers: {remove: [Content-Type], set: {X-Frame-Options: DENY}}}}
 `)
@@ -856,9 +856,9 @@ plugins:
 		}
 	}
 
-	response, body := send(t, host, "GET", "/changed?old=1&keep=1", "", map[string]string{"X-Old": "1", "X-New": "1"})
+	response, body := send(t, host, "GET", "/changed?old=1&keep=1", "", map[string]string{"X-Old": "1", "X-New": "1", "X-More": "a"})
 	got := decode(t, body)
-	if got.Headers["x-old"] != "" || got.Headers["x-new"] != "2" || strings.Contains(got.URI, "old") || !strings.Contains(got.URI, "keep=1") || !strings.Contains(got.URI, "new=a%20b") {
+	if got.Headers["x-old"] != "" || got.Headers["x-new"] != "2" || got.Headers["x-more"] != "a,b" || strings.Contains(got.URI, "old") || !strings.Contains(got.URI, "keep=1") || !strings.Contains(got.URI, "new=a%20b") {
 		t.Errorf("%+v", got)
 	}
 	if response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Content-Type") != "" {

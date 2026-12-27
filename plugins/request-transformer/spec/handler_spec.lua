@@ -13,6 +13,12 @@ describe("request-transformer", function()
     assert.same({ a = "2", b = "1" }, ngx.req.get_uri_args())
   end)
 
+  it("adds to the values that are already there", function()
+    local request = helpers.context({ headers = { ["X-One"] = "1", ["X-Many"] = { "1", "2" } } })
+    plugin.access({ headers = { remove = {}, set = {}, add = { ["x-one"] = "a", ["X-Many"] = "b", ["X-New"] = "c" } } })
+    assert.same({ ["X-One"] = "1,a", ["X-Many"] = "1,2,b", ["X-New"] = "c" }, request.request_headers)
+  end)
+
   it("leaves alone what is not configured", function()
     local request = helpers.context({ headers = { A = "1" }, args = { a = "1" } })
     plugin.access({})

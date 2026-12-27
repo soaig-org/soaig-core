@@ -401,7 +401,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":0.00001}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0.00001},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"token_prices":[{"input":1,"output":2}]}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0,"token_prices":[{"input":1,"output":2}]},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"geoip"}`, `{"config":{},"enabled":true,"name":"p","plugin":"geoip"}`},
-		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
+		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"add":{},"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},
 	} {
 		name, got, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
