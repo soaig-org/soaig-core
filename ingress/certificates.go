@@ -90,6 +90,8 @@ func (c *Controller) giveCertificates(ctx context.Context, wanted *plan, held ma
 			failures = append(failures, err)
 			if found.problem != "" {
 				wanted.unusable[source] = found.problem
+			} else if problem != "" {
+				wanted.refused[source] = problem
 			}
 			wanted.warnUsers(users, source, problem)
 		}
@@ -102,9 +104,15 @@ func (c *Controller) giveCertificates(ctx context.Context, wanted *plan, held ma
 }
 
 // giveCertificate returns the problem that people must solve, or the error of a failure.
-func (c *Controller) giveCertificate(ctx context.Context, name string, found certificate, fingerprint string) (string, error) {
-	if found.problem != "" || found.parsed.Describe().Fingerprint == fingerprint {
+func (c *Controller) giveCertificate(ctx context.Context, name string, found certificate, given givenCertificate) (string, error) {
+	if found.problem != "" {
 		return found.problem, nil
+	}
+	if found.parsed.Describe().Fingerprint == given.fingerprint {
+		if !given.used { // the hosts of the workspace changed since
+			return "names no host of the workspace", nil
+		}
+		return "", nil
 	}
 	err := c.Admin.putCertificate(ctx, name, found.chain, found.key)
 	if problems := problemsOf(err); len(problems) > 0 {

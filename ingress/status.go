@@ -84,8 +84,11 @@ func gatewayAddresses(published *kubernetes.Service) []kubernetes.GatewayAddress
 }
 
 func (c *Controller) listenerStatus(g *gateway, l *listener) kubernetes.ListenerStatus {
-	unresolved := l.unresolved
+	unresolved, unused := l.unresolved, problem{}
 	for _, source := range l.secrets {
+		if reason := c.outcome.refused[source]; reason != "" {
+			unused = because("Invalid", "The certificate of the secret %s is not used: %s.", source.name, reason)
+		}
 		if reason := c.outcome.unusable[source]; reason != "" {
 			unresolved = because("InvalidCertificateRef", "The secret %s cannot be used: %s.", source.name, reason)
 		}
@@ -93,6 +96,8 @@ func (c *Controller) listenerStatus(g *gateway, l *listener) kubernetes.Listener
 	isProgrammed := l.refused
 	if !isProgrammed.exists() && unresolved.exists() {
 		isProgrammed = because("Invalid", "%s", unresolved.message)
+	} else if !isProgrammed.exists() {
+		isProgrammed = unused
 	}
 	var before []kubernetes.Condition
 	if at := slices.IndexFunc(g.Status.Listeners, func(s kubernetes.ListenerStatus) bool { return s.Name == l.Name }); at >= 0 {
