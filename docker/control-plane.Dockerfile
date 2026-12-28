@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#82342e8d5748adc0172bcf6ff8f124f33db41893 .
+ADD https://github.com/soaig-org/soaig-portal.git#f2af2c39446e96206c1e2d928965d54b0b6f5b6b .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 # Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
