@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/tool-acl.json",
+  "title": "tool-acl",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "path": {
+      "description": "Where agents connect, after the path of the route: the same `path` as in the plugin `mcp`. Every other path is refused, because a direct call to the API would go around the rules.",
+      "type": "string",
+      "pattern": "^/[A-Za-z0-9._~/-]*$",
+      "default": "/mcp"
+    },
+    "everyone": {
+      "description": "Tools for every client of the route, even without consumer. A `*` at the end stands for the rest of the name: `get_*`.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9_-]{0,64}\\*?$" },
+      "uniqueItems": true,
+      "default": []
+    },
+    "rules": {
+      "description": "Tools for some consumers. A consumer has the tools of all its rules, and the ones of `everyone`. The other tools are hidden and refused.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tools"],
+        "minProperties": 2,
+        "properties": {
+          "groups": {
+            "description": "The consumers in one of these groups.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "consumers": {
+            "description": "The consumers with one of these names.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "tools": {
+            "description": "Names of the tools. `get_*` stands for those that start with `get_`, and `*` for all of them.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9_-]{0,64}\\*?$" },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "default": []
+    }
+  }
+}
