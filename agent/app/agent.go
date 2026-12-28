@@ -6,7 +6,6 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/tls"
 	"fmt"
 	"log/slog"
@@ -33,7 +32,6 @@ type agent struct {
 	Config
 	logger   *slog.Logger
 	client   syncpb.ConfigSyncClient
-	key      ed25519.PublicKey
 	gateway  *gateway
 	instance instance
 	identity pki.Gateway
@@ -84,9 +82,8 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	if c.Cluster == "" {
 		c.Cluster = identityOf(c).Cluster()
 	}
-	key, err := identityOf(c).VerifyingKey()
-	if err != nil {
-		return fmt.Errorf("loading the snapshot key: %w", err)
+	if _, err := identityOf(c).VerifyingKeys(); err != nil {
+		return fmt.Errorf("loading the snapshot keys: %w", err)
 	}
 	conn, err := dial(c)
 	if err != nil {
@@ -100,7 +97,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 	}
 
 	client := syncpb.NewConfigSyncClient(conn)
-	a := &agent{Config: c, logger: logger, client: client, key: key, gateway: newGateway(c.ControlSocket), instance: self, identity: identityOf(c), applied: make(chan struct{}, 1)}
+	a := &agent{Config: c, logger: logger, client: client, gateway: newGateway(c.ControlSocket), instance: self, identity: identityOf(c), applied: make(chan struct{}, 1)}
 	go (&costs{agent: a}).follow(ctx)
 	backoff := c.MinBackoff
 	for {

@@ -2,20 +2,18 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"os"
 	"path/filepath"
 
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
-
-var errSignature = errors.New("the signature is not valid")
 
 // isFinal tells that the same snapshot would fail again.
 func isFinal(err error) bool {
 	var refused *refusedError
-	return errors.Is(err, errSignature) || errors.As(err, &refused)
+	return errors.Is(err, pki.ErrSignature) || errors.As(err, &refused)
 }
 
 // candidateSuffix follows the name of the snapshot. dataplane/soaig/config.lua knows it too.
@@ -25,8 +23,12 @@ const candidateSuffix = ".next"
 // gateway and asks for a reload. The gateway replaces its file itself, once it knows
 // that the new one is good: whenever it restarts, it finds a configuration that works.
 func (a *agent) apply(ctx context.Context, s *syncpb.Snapshot) error {
-	if !ed25519.Verify(a.key, s.GetBody(), s.GetSignature()) {
-		return errSignature
+	keys, err := a.identity.VerifyingKeys()
+	if err != nil {
+		return err
+	}
+	if !keys.Verify(s.GetBody(), s.GetSignature()) {
+		return pki.ErrSignature
 	}
 	needed := packagesOf(s.GetBody())
 	if err := a.fetch(ctx, needed); err != nil {

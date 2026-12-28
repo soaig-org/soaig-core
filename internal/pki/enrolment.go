@@ -3,7 +3,6 @@ package pki
 import (
 	"bytes"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -154,8 +153,8 @@ func (c *ControlPlane) Join(name string, cluster bool, request Request) (cert, a
 // Membership is what a gateway receives when it joins, in PEM.
 type Membership struct {
 	Certificate, Authority []byte
-	// VerifyingKey checks the snapshots.
-	VerifyingKey []byte
+	// VerifyingKeys check the snapshots.
+	VerifyingKeys []byte
 }
 
 // Member tells whether the gateway has a certificate to show: the files that it was given,
@@ -177,15 +176,47 @@ func (g Gateway) Cluster() string {
 	return current.certificate.Leaf.Subject.CommonName
 }
 
-// VerifyingKey reads the key that checks the snapshots.
-func (g Gateway) VerifyingKey() (ed25519.PublicKey, error) {
-	key, err := LoadVerifyingKey(filepath.Join(g.Dir, VerifyingFile))
-	if errors.Is(err, os.ErrNotExist) {
-		if joined, missing := LoadVerifyingKey(filepath.Join(g.State, VerifyingFile)); missing == nil {
-			return joined, nil
+// VerifyingKeys reads the keys that check the snapshots: the ones that the control plane
+// announced, unless the administrator gave another file since.
+func (g Gateway) VerifyingKeys() (VerifyingKeys, error) {
+	given, err := os.ReadFile(filepath.Join(g.Dir, VerifyingFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	replaced, missing := os.ReadFile(filepath.Join(g.State, replacedFile))
+	if err != nil || missing == nil && bytes.Equal(given, replaced) {
+		if announced, missing := LoadVerifyingKeys(filepath.Join(g.State, VerifyingFile)); missing == nil {
+			return announced, nil
 		}
 	}
-	return key, err
+	return LoadVerifyingKeys(filepath.Join(g.Dir, VerifyingFile))
+}
+
+// Trust keeps the keys that the control plane announces, if one that the gateway trusts
+// signed them. It returns whether they are new.
+func (g Gateway) Trust(announced []byte, signatures [][]byte) (bool, error) {
+	known, err := g.VerifyingKeys()
+	if err != nil {
+		return false, err
+	}
+	keys, err := ParseVerifyingKeys(announced)
+	if err != nil || !known.verifyAnnounced(announced, signatures) {
+		return false, ErrSignature
+	}
+	if keys.equal(known) {
+		return false, nil
+	}
+	if err := g.Write(filepath.Join(g.State, VerifyingFile), announced); err != nil {
+		return false, err
+	}
+	given, err := os.ReadFile(filepath.Join(g.Dir, VerifyingFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, g.Write(filepath.Join(g.State, replacedFile), given)
 }
 
 // Joining is a gateway that has a token, and no certificate yet.
@@ -226,10 +257,10 @@ func (j Joining) Accept(token string, m Membership) error {
 	if _, err := verify(m.Certificate, m.Authority, authority, j.key); err != nil {
 		return fmt.Errorf("the certificate is refused: %w", err)
 	}
-	if _, err := ParseVerifyingKey(m.VerifyingKey); err != nil {
-		return fmt.Errorf("the key of the snapshots is refused: %w", err)
+	if _, err := ParseVerifyingKeys(m.VerifyingKeys); err != nil {
+		return fmt.Errorf("the keys of the snapshots are refused: %w", err)
 	}
-	if err := j.gateway.Write(filepath.Join(j.gateway.State, VerifyingFile), m.VerifyingKey); err != nil {
+	if err := j.gateway.Write(filepath.Join(j.gateway.State, VerifyingFile), m.VerifyingKeys); err != nil {
 		return err
 	}
 	return j.gateway.keep(m.Certificate, m.Authority, j.key)

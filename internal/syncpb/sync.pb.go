@@ -126,6 +126,7 @@ type ControlMessage struct {
 	//
 	//	*ControlMessage_Snapshot
 	//	*ControlMessage_Certificates
+	//	*ControlMessage_SigningKeys
 	Message       isControlMessage_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -186,6 +187,15 @@ func (x *ControlMessage) GetCertificates() *Certificates {
 	return nil
 }
 
+func (x *ControlMessage) GetSigningKeys() *SigningKeys {
+	if x != nil {
+		if x, ok := x.Message.(*ControlMessage_SigningKeys); ok {
+			return x.SigningKeys
+		}
+	}
+	return nil
+}
+
 type isControlMessage_Message interface {
 	isControlMessage_Message()
 }
@@ -198,9 +208,15 @@ type ControlMessage_Certificates struct {
 	Certificates *Certificates `protobuf:"bytes,2,opt,name=certificates,proto3,oneof"`
 }
 
+type ControlMessage_SigningKeys struct {
+	SigningKeys *SigningKeys `protobuf:"bytes,3,opt,name=signing_keys,json=signingKeys,proto3,oneof"`
+}
+
 func (*ControlMessage_Snapshot) isControlMessage_Message() {}
 
 func (*ControlMessage_Certificates) isControlMessage_Message() {}
+
+func (*ControlMessage_SigningKeys) isControlMessage_Message() {}
 
 // First message of the agent.
 type Hello struct {
@@ -404,12 +420,69 @@ func (x *Certificates) GetSignature() []byte {
 	return nil
 }
 
+// Keys that sign the snapshots and the certificates. The first message of each connection, so
+// that a gateway knows a new key before anything that it signed.
+type SigningKeys struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ed25519 public keys, in PEM. They replace the ones that the gateway trusts.
+	Keys []byte `protobuf:"bytes,1,opt,name=keys,proto3" json:"keys,omitempty"`
+	// Ed25519 signatures of "soaig signing keys\n" followed by keys, one by each of them. One
+	// that the gateway trusts already is enough.
+	Signatures    [][]byte `protobuf:"bytes,2,rep,name=signatures,proto3" json:"signatures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SigningKeys) Reset() {
+	*x = SigningKeys{}
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SigningKeys) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SigningKeys) ProtoMessage() {}
+
+func (x *SigningKeys) ProtoReflect() protoreflect.Message {
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SigningKeys.ProtoReflect.Descriptor instead.
+func (*SigningKeys) Descriptor() ([]byte, []int) {
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SigningKeys) GetKeys() []byte {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+func (x *SigningKeys) GetSignatures() [][]byte {
+	if x != nil {
+		return x.Signatures
+	}
+	return nil
+}
+
 // Result of the last snapshot received.
 type Ack struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Version uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	// Empty when the snapshot is active on every worker. Also tells why certificates are
-	// not saved.
+	// Empty when the snapshot is active on every worker. Also tells why certificates or
+	// signing keys are not saved.
 	Error         string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -417,7 +490,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[5]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -429,7 +502,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[5]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -442,7 +515,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{5}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Ack) GetVersion() uint64 {
@@ -480,7 +553,7 @@ type Report struct {
 
 func (x *Report) Reset() {
 	*x = Report{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[6]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -492,7 +565,7 @@ func (x *Report) String() string {
 func (*Report) ProtoMessage() {}
 
 func (x *Report) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[6]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -505,7 +578,7 @@ func (x *Report) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Report.ProtoReflect.Descriptor instead.
 func (*Report) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{6}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Report) GetSentAt() *timestamppb.Timestamp {
@@ -571,7 +644,7 @@ type Costs struct {
 
 func (x *Costs) Reset() {
 	*x = Costs{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[7]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -583,7 +656,7 @@ func (x *Costs) String() string {
 func (*Costs) ProtoMessage() {}
 
 func (x *Costs) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[7]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -596,7 +669,7 @@ func (x *Costs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Costs.ProtoReflect.Descriptor instead.
 func (*Costs) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{7}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Costs) GetCluster() string {
@@ -652,7 +725,7 @@ type CostsSaved struct {
 
 func (x *CostsSaved) Reset() {
 	*x = CostsSaved{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[8]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +737,7 @@ func (x *CostsSaved) String() string {
 func (*CostsSaved) ProtoMessage() {}
 
 func (x *CostsSaved) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[8]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +750,7 @@ func (x *CostsSaved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CostsSaved.ProtoReflect.Descriptor instead.
 func (*CostsSaved) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{8}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CostsSaved) GetBudgets() []byte {
@@ -698,7 +771,7 @@ type PackageRequest struct {
 
 func (x *PackageRequest) Reset() {
 	*x = PackageRequest{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[9]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -710,7 +783,7 @@ func (x *PackageRequest) String() string {
 func (*PackageRequest) ProtoMessage() {}
 
 func (x *PackageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[9]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -723,7 +796,7 @@ func (x *PackageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackageRequest.ProtoReflect.Descriptor instead.
 func (*PackageRequest) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{9}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PackageRequest) GetPlugin() string {
@@ -752,7 +825,7 @@ type Package struct {
 
 func (x *Package) Reset() {
 	*x = Package{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[10]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -764,7 +837,7 @@ func (x *Package) String() string {
 func (*Package) ProtoMessage() {}
 
 func (x *Package) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[10]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -777,7 +850,7 @@ func (x *Package) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Package.ProtoReflect.Descriptor instead.
 func (*Package) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{10}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Package) GetContent() []byte {
@@ -804,7 +877,7 @@ type CertificateRequest struct {
 
 func (x *CertificateRequest) Reset() {
 	*x = CertificateRequest{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[11]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -816,7 +889,7 @@ func (x *CertificateRequest) String() string {
 func (*CertificateRequest) ProtoMessage() {}
 
 func (x *CertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[11]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -829,7 +902,7 @@ func (x *CertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateRequest.ProtoReflect.Descriptor instead.
 func (*CertificateRequest) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{11}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CertificateRequest) GetRequest() []byte {
@@ -852,7 +925,7 @@ type RenewedCertificate struct {
 
 func (x *RenewedCertificate) Reset() {
 	*x = RenewedCertificate{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[12]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +937,7 @@ func (x *RenewedCertificate) String() string {
 func (*RenewedCertificate) ProtoMessage() {}
 
 func (x *RenewedCertificate) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[12]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +950,7 @@ func (x *RenewedCertificate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewedCertificate.ProtoReflect.Descriptor instead.
 func (*RenewedCertificate) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{12}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RenewedCertificate) GetCertificate() []byte {
@@ -906,7 +979,7 @@ type JoinRequest struct {
 
 func (x *JoinRequest) Reset() {
 	*x = JoinRequest{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[13]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -918,7 +991,7 @@ func (x *JoinRequest) String() string {
 func (*JoinRequest) ProtoMessage() {}
 
 func (x *JoinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[13]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -931,7 +1004,7 @@ func (x *JoinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
 func (*JoinRequest) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{13}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *JoinRequest) GetToken() string {
@@ -954,7 +1027,7 @@ type Membership struct {
 	Certificate []byte `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	// Certificate of the authority that the token designates.
 	Authority []byte `protobuf:"bytes,2,opt,name=authority,proto3" json:"authority,omitempty"`
-	// Ed25519 public key that checks the snapshots.
+	// Ed25519 public keys that check the snapshots. The first one is in use.
 	VerifyingKey  []byte `protobuf:"bytes,3,opt,name=verifying_key,json=verifyingKey,proto3" json:"verifying_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -962,7 +1035,7 @@ type Membership struct {
 
 func (x *Membership) Reset() {
 	*x = Membership{}
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[14]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -974,7 +1047,7 @@ func (x *Membership) String() string {
 func (*Membership) ProtoMessage() {}
 
 func (x *Membership) ProtoReflect() protoreflect.Message {
-	mi := &file_soaig_sync_v1_sync_proto_msgTypes[14]
+	mi := &file_soaig_sync_v1_sync_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -987,7 +1060,7 @@ func (x *Membership) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Membership.ProtoReflect.Descriptor instead.
 func (*Membership) Descriptor() ([]byte, []int) {
-	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{14}
+	return file_soaig_sync_v1_sync_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Membership) GetCertificate() []byte {
@@ -1020,10 +1093,11 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\x05hello\x18\x01 \x01(\v2\x14.soaig.sync.v1.HelloH\x00R\x05hello\x12&\n" +
 	"\x03ack\x18\x02 \x01(\v2\x12.soaig.sync.v1.AckH\x00R\x03ack\x12/\n" +
 	"\x06report\x18\x03 \x01(\v2\x15.soaig.sync.v1.ReportH\x00R\x06reportB\t\n" +
-	"\amessage\"\x95\x01\n" +
+	"\amessage\"\xd6\x01\n" +
 	"\x0eControlMessage\x125\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x17.soaig.sync.v1.SnapshotH\x00R\bsnapshot\x12A\n" +
-	"\fcertificates\x18\x02 \x01(\v2\x1b.soaig.sync.v1.CertificatesH\x00R\fcertificatesB\t\n" +
+	"\fcertificates\x18\x02 \x01(\v2\x1b.soaig.sync.v1.CertificatesH\x00R\fcertificates\x12?\n" +
+	"\fsigning_keys\x18\x03 \x01(\v2\x1a.soaig.sync.v1.SigningKeysH\x00R\vsigningKeysB\t\n" +
 	"\amessage\"\xae\x01\n" +
 	"\x05Hello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12)\n" +
@@ -1038,7 +1112,12 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\tsignature\x18\x03 \x01(\fR\tsignature\"@\n" +
 	"\fCertificates\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\fR\x04body\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"5\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"A\n" +
+	"\vSigningKeys\x12\x12\n" +
+	"\x04keys\x18\x01 \x01(\fR\x04keys\x12\x1e\n" +
+	"\n" +
+	"signatures\x18\x02 \x03(\fR\n" +
+	"signatures\"5\n" +
 	"\x03Ack\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\x85\x03\n" +
@@ -1100,50 +1179,52 @@ func file_soaig_sync_v1_sync_proto_rawDescGZIP() []byte {
 	return file_soaig_sync_v1_sync_proto_rawDescData
 }
 
-var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_soaig_sync_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*AgentMessage)(nil),          // 0: soaig.sync.v1.AgentMessage
 	(*ControlMessage)(nil),        // 1: soaig.sync.v1.ControlMessage
 	(*Hello)(nil),                 // 2: soaig.sync.v1.Hello
 	(*Snapshot)(nil),              // 3: soaig.sync.v1.Snapshot
 	(*Certificates)(nil),          // 4: soaig.sync.v1.Certificates
-	(*Ack)(nil),                   // 5: soaig.sync.v1.Ack
-	(*Report)(nil),                // 6: soaig.sync.v1.Report
-	(*Costs)(nil),                 // 7: soaig.sync.v1.Costs
-	(*CostsSaved)(nil),            // 8: soaig.sync.v1.CostsSaved
-	(*PackageRequest)(nil),        // 9: soaig.sync.v1.PackageRequest
-	(*Package)(nil),               // 10: soaig.sync.v1.Package
-	(*CertificateRequest)(nil),    // 11: soaig.sync.v1.CertificateRequest
-	(*RenewedCertificate)(nil),    // 12: soaig.sync.v1.RenewedCertificate
-	(*JoinRequest)(nil),           // 13: soaig.sync.v1.JoinRequest
-	(*Membership)(nil),            // 14: soaig.sync.v1.Membership
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
+	(*SigningKeys)(nil),           // 5: soaig.sync.v1.SigningKeys
+	(*Ack)(nil),                   // 6: soaig.sync.v1.Ack
+	(*Report)(nil),                // 7: soaig.sync.v1.Report
+	(*Costs)(nil),                 // 8: soaig.sync.v1.Costs
+	(*CostsSaved)(nil),            // 9: soaig.sync.v1.CostsSaved
+	(*PackageRequest)(nil),        // 10: soaig.sync.v1.PackageRequest
+	(*Package)(nil),               // 11: soaig.sync.v1.Package
+	(*CertificateRequest)(nil),    // 12: soaig.sync.v1.CertificateRequest
+	(*RenewedCertificate)(nil),    // 13: soaig.sync.v1.RenewedCertificate
+	(*JoinRequest)(nil),           // 14: soaig.sync.v1.JoinRequest
+	(*Membership)(nil),            // 15: soaig.sync.v1.Membership
+	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
 }
 var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	2,  // 0: soaig.sync.v1.AgentMessage.hello:type_name -> soaig.sync.v1.Hello
-	5,  // 1: soaig.sync.v1.AgentMessage.ack:type_name -> soaig.sync.v1.Ack
-	6,  // 2: soaig.sync.v1.AgentMessage.report:type_name -> soaig.sync.v1.Report
+	6,  // 1: soaig.sync.v1.AgentMessage.ack:type_name -> soaig.sync.v1.Ack
+	7,  // 2: soaig.sync.v1.AgentMessage.report:type_name -> soaig.sync.v1.Report
 	3,  // 3: soaig.sync.v1.ControlMessage.snapshot:type_name -> soaig.sync.v1.Snapshot
 	4,  // 4: soaig.sync.v1.ControlMessage.certificates:type_name -> soaig.sync.v1.Certificates
-	15, // 5: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
-	15, // 6: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
-	15, // 7: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
-	15, // 8: soaig.sync.v1.Report.replaced_certificate_expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 9: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
-	7,  // 10: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
-	9,  // 11: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
-	11, // 12: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
-	13, // 13: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
-	1,  // 14: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	8,  // 15: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
-	10, // 16: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
-	12, // 17: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
-	14, // 18: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
-	14, // [14:19] is the sub-list for method output_type
-	9,  // [9:14] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	5,  // 5: soaig.sync.v1.ControlMessage.signing_keys:type_name -> soaig.sync.v1.SigningKeys
+	16, // 6: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
+	16, // 7: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
+	16, // 8: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
+	16, // 9: soaig.sync.v1.Report.replaced_certificate_expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 10: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
+	8,  // 11: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
+	10, // 12: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
+	12, // 13: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
+	14, // 14: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
+	1,  // 15: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	9,  // 16: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	11, // 17: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
+	13, // 18: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
+	15, // 19: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
+	15, // [15:20] is the sub-list for method output_type
+	10, // [10:15] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_soaig_sync_v1_sync_proto_init() }
@@ -1159,6 +1240,7 @@ func file_soaig_sync_v1_sync_proto_init() {
 	file_soaig_sync_v1_sync_proto_msgTypes[1].OneofWrappers = []any{
 		(*ControlMessage_Snapshot)(nil),
 		(*ControlMessage_Certificates)(nil),
+		(*ControlMessage_SigningKeys)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1166,7 +1248,7 @@ func file_soaig_sync_v1_sync_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_soaig_sync_v1_sync_proto_rawDesc), len(file_soaig_sync_v1_sync_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

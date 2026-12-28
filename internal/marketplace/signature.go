@@ -40,19 +40,18 @@ var official []byte
 
 // TrustedKeys returns the key of the marketplace of Soaig, and the ones of these files.
 func TrustedKeys(files ...string) (Keys, error) {
-	key, err := pki.ParseVerifyingKey(official)
+	keys, err := pki.ParseVerifyingKeys(official)
 	if err != nil {
 		return nil, err
 	}
-	keys := Keys{key}
 	for _, file := range files {
-		key, err := pki.LoadVerifyingKey(file)
+		added, err := pki.LoadVerifyingKeys(file)
 		if err != nil {
 			return nil, err
 		}
-		keys = append(keys, key)
+		keys = append(keys, added...)
 	}
-	return keys, nil
+	return Keys(keys), nil
 }
 
 // KeysFromEnv returns the trusted keys, with the ones of the files that

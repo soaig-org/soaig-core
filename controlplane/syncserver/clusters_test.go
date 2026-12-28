@@ -1,7 +1,6 @@
 package syncserver_test
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -33,8 +32,7 @@ func workspaces(t *testing.T, s stream) []string {
 		t.Fatal(err)
 	}
 	received := message.GetSnapshot()
-	public, _ := signer.Public().(ed25519.PublicKey)
-	if !ed25519.Verify(public, received.GetBody(), received.GetSignature()) {
+	if !signer.Verifying().Verify(received.GetBody(), received.GetSignature()) {
 		t.Error("the signature is wrong")
 	}
 	var content config.Snapshot
@@ -129,7 +127,7 @@ func TestForgedSnapshotsAreNotServed(t *testing.T) {
 		forged.notify()
 	}
 	set(store.Snapshot{Version: 2, Body: []byte(`{"version":2}`), Signature: []byte("wrong")})
-	set(store.Snapshot{Version: 3, Body: []byte("not JSON"), Signature: ed25519.Sign(signer, []byte("not JSON"))})
+	set(store.Snapshot{Version: 3, Body: []byte("not JSON"), Signature: signer.Sign([]byte("not JSON"))})
 	time.Sleep(30 * time.Millisecond)
 	forged.publish(4)
 	if got := receive(t, s); got != 4 {

@@ -110,7 +110,7 @@ func TestPluginsThatCannotBeInstalled(t *testing.T) {
 	}
 	for want, body := range map[string]string{
 		// The control plane signs its snapshots, which is not enough to run code.
-		"signature of the package": f.offer(t, "1.0.0", f.key),
+		"signature of the package": f.offer(t, "1.0.0", f.key[0]),
 		"not installed any more":   needs("hello", "1.0.0", "any", "none"),
 		"no package for this":      needs("hello", "1.0.0", "plan9/mips", "none"),
 		"is not valid":             needs("../hello", "1.0.0", "any", "none"),

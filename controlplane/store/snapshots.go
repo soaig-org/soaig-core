@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -49,10 +48,20 @@ func (s *Store) publish(ctx context.Context, tx pgx.Tx, snapshot *config.Snapsho
 	}
 	batch := &pgx.Batch{}
 	batch.Queue("INSERT INTO snapshots (version, body, signature) VALUES ($1, $2, $3)",
-		snapshot.Version, body, ed25519.Sign(s.signer, body))
+		snapshot.Version, body, s.signer.Sign(body))
 	batch.Queue("DELETE FROM snapshots WHERE version NOT IN (SELECT version FROM snapshots ORDER BY version DESC LIMIT $1)", keptSnapshots)
 	batch.Queue("SELECT pg_notify($1, $2)", Channel, fmt.Sprint(snapshot.Version))
 	return tx.SendBatch(ctx, batch).Close()
+}
+
+// signAgain replaces the signature that a previous key made, so that this key can go. A
+// snapshot that no key signed stays as it is: nobody accepts it.
+func (s *Store) signAgain(ctx context.Context, latest Snapshot) error {
+	if s.signer.Current(latest.Body, latest.Signature) || !s.signer.Verifying().Verify(latest.Body, latest.Signature) {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, "UPDATE snapshots SET signature = $1 WHERE version = $2", s.signer.Sign(latest.Body), latest.Version)
+	return err
 }
 
 // wake tells every instance of the control plane that the certificates of the gateways may

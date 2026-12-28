@@ -106,7 +106,7 @@ func (c *controlPlane) Connect(stream grpc.BidiStreamingServer[syncpb.AgentMessa
 
 type fixture struct {
 	config  app.Config
-	key     ed25519.PrivateKey
+	key     pki.SigningKeys
 	plane   *controlPlane
 	gateway *gateway
 }
@@ -117,7 +117,7 @@ func setup(t *testing.T) fixture {
 	if err := pki.Generate(dir, []string{"127.0.0.1"}, []string{"node"}, pki.DefaultLifetime); err != nil {
 		t.Fatal(err)
 	}
-	key, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
+	key, err := pki.LoadSigningKeys(filepath.Join(dir, "control-plane", pki.SigningFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,15 +207,15 @@ func (c connection) hello(t *testing.T) *syncpb.Hello {
 }
 
 // push sends a snapshot and returns the acknowledgement.
-func (c connection) push(t *testing.T, body string, key ed25519.PrivateKey) *syncpb.Ack {
+func (c connection) push(t *testing.T, body string, key pki.SigningKeys) *syncpb.Ack {
 	t.Helper()
 	c.sendSnapshot(t, body, key)
 	return c.ack(t)
 }
 
-func (c connection) sendSnapshot(t *testing.T, body string, key ed25519.PrivateKey) {
+func (c connection) sendSnapshot(t *testing.T, body string, key pki.SigningKeys) {
 	t.Helper()
-	snapshot := &syncpb.Snapshot{Version: 9, Body: []byte(body), Signature: ed25519.Sign(key, []byte(body))}
+	snapshot := &syncpb.Snapshot{Version: 9, Body: []byte(body), Signature: key.Sign([]byte(body))}
 	if err := c.stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Snapshot{Snapshot: snapshot}}); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestSnapshots(t *testing.T) {
 		t.Errorf("%v, file %q", ack, f.file(t))
 	}
 	_, forged, _ := ed25519.GenerateKey(nil)
-	if ack := c.push(t, `{"version":10}`, forged); !strings.Contains(ack.GetError(), "signature") || f.file(t) != valid {
+	if ack := c.push(t, `{"version":10}`, pki.SigningKeys{forged}); !strings.Contains(ack.GetError(), "signature") || f.file(t) != valid {
 		t.Errorf("%v, file %q", ack, f.file(t))
 	}
 	// Messages of a newer control plane are ignored.

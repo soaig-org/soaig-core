@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md) and [0069](adr/0069-gateways-join-with-a-token.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md) and [0071](adr/0071-signing-key-rotation.md).
 
 ## Who talks to whom
 
@@ -15,6 +15,7 @@ sequenceDiagram
     A->>G: GET /status
     A->>C: Hello (version on disk, cluster, identifier)
     C->>A: Headers: accepted
+    C->>A: SigningKeys
     C->>A: Snapshot, if the version differs
     C->>A: Certificates
     A->>A: Check the signature
@@ -55,7 +56,7 @@ From the agent:
 | --- | --- | --- |
 | `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance, active settings |
 | `Report` | At the start, then every 10 seconds | Version that every worker runs, the status of the gateway, when the certificate of the agent starts and expires, and when the one that it replaced expires |
-| `Ack` | After each attempt to apply a snapshot, and when the certificates fail or work again | The version, and an error if it does not run or if the certificates are not saved |
+| `Ack` | After each attempt to apply a snapshot, and when the certificates or the signing keys fail or work again | The version, and an error if it does not run or if they are not saved |
 
 `Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline after 30 seconds.
 
@@ -67,6 +68,7 @@ From the control plane:
 
 | Message | When | Content |
 | --- | --- | --- |
+| `SigningKeys` | First, once for each connection | Public keys in PEM, and an Ed25519 signature of this list by each of them |
 | `Snapshot` | When its version is not the one that the agent has | Version, JSON document, Ed25519 signature of the document |
 | `Certificates` | Once for each connection, then when they change | JSON list, Ed25519 signature |
 
@@ -75,6 +77,16 @@ Versions increase, but they are compared for equality only: after the restoratio
 A gateway that is slow does not receive the versions in between, only the latest.
 
 The agent writes a new snapshot in `snapshot.json.next`, beside the active one, then asks for the reload. The gateway checks it, and only then renames it to `snapshot.json`. A gateway that stops at any time, even during a refusal, starts again with the last configuration that it accepted.
+
+## Signing keys
+
+The first key of `signing.key` signs the snapshots and the certificates. `SigningKeys` holds the public part of every key of this file.
+
+- Each signature covers `soaig signing keys`, a line feed, then the list. The agent accepts the list if a key that it trusts made one of them. The list then replaces the keys that it trusts.
+- The control plane always sends it, before everything else: a gateway that was away when the key changed learns the new one before it receives what this key signed.
+- The agent writes the list in `signing.pub`, beside the snapshot. If `SOAIG_TLS_DIR` also holds a `signing.pub`, the agent copies it to `signing-replaced.pub`. When these two differ, the administrator gave another file since, and this file wins.
+- A list that is refused changes nothing. The agent sends an `Ack` with an error.
+- As for a snapshot, nothing tells that a list is an old one. A key that the gateway still trusts must have signed it.
 
 ## Certificates
 
@@ -144,7 +156,7 @@ A snapshot lists the plugins that an administrator installed, with their version
 | Failure | What happens |
 | --- | --- |
 | The control plane or its database stops | The gateway serves its last configuration, and can restart with it. The agent reconnects after a random delay that grows to 10 seconds |
-| The signature is wrong | `Ack` with an error. The file is not touched |
+| The signature is wrong, or the gateway does not trust its key | `Ack` with an error. The file is not touched |
 | A plugin cannot be downloaded, or its signature is wrong | `Ack` with an error. The file is not touched, and the agent tries again every 10 seconds |
 | The gateway refuses the snapshot | `Ack` with an error, and `snapshot.json` is not touched. The next publication or connection brings another snapshot |
 | The disk is full, nginx does not answer, or some workers are late | `Ack` with an error. The agent tries the same snapshot every 10 seconds, until it works or a newer one arrives |
@@ -199,12 +211,22 @@ A new control plane creates its own, and a gateway that joins receives its own. 
 | --- | --- | --- |
 | `ca.crt` | Authority that it trusts | The same |
 | `tls.crt`, `tls.key` | Its certificate | Its certificate, not needed with a token |
-| `signing.key` | Signs the snapshots and the certificates | |
-| `signing.pub` | | Checks them |
+| `signing.key` | One key or more. The first one signs the snapshots and the certificates | |
+| `signing.pub` | | Checks them, until the control plane announces other keys |
 | `encryption.key` | Encrypts the private keys of the workspaces and the authenticator applications of the users in the database. Optional: without it, there are none | |
 | `ca.key` | Signs the certificates of the gateways that join, and renews all of them. Optional: without it, someone issues them, and again before their end | |
 | `crl.pem` | Revoked certificates, optional, signed by an authority of `ca.crt` | |
 
-A new `tls.crt` is used at the next connection, without restart, and so is a new `ca.crt` on a gateway. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run. A gateway knows one signing key: to replace it, replace `signing.pub` on every gateway at the same time as `signing.key`.
+A new `tls.crt` is used at the next connection, without restart, and so is a new `ca.crt` on a gateway. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run.
+
+To replace the signing key without an interruption, first update every gateway to a version later than 0.9.0. Then:
+
+1. Run `soaigctl rotate-signing-key signing.key` on the file of the control plane, as the user who owns it. It adds a new key at the top, and writes `signing.pub` beside it. Copy the file to the other instances, and restart them all.
+2. Wait until the portal shows every gateway online, without error: they have the new key. Also replace `signing.pub` in the `SOAIG_TLS_DIR` of the gateways that have this file. They need it if they lose the folder of their snapshot.
+3. Run `soaigctl rotate-signing-key --finish signing.key`, which removes the previous keys. Copy the file and restart the instances again.
+
+Between two restarts, an instance that does not have the new key yet cannot read what another one publishes. It says so in its logs, and its gateways keep the configuration that they have.
+
+With `soaigctl certs`, change `authority/signing.key`, then run `soaigctl certs` again with the same options: it writes the files of the control plane and of the gateways. In Kubernetes, put the new `signing.key` in the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run, with the keys that the pods trust. Then restart the control plane.
 
 `encryption.key` holds one key by line, 32 random bytes in base64, as `openssl rand -base64 32` makes them. The first one encrypts and all of them decrypt. To replace it, add the new key as the last line on every instance of the control plane and restart them. Then move it to the first line and restart them again: the database is encrypted with the new key, and the old line can go. With `soaigctl`, change the file of the `authority` folder and run `soaigctl certs` again.

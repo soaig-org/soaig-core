@@ -1,12 +1,10 @@
 package syncserver_test
 
 import (
-	"crypto/ed25519"
 	"testing"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
-	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
 func (f *fakeStore) certify(served *store.Served) {
@@ -24,7 +22,7 @@ func certificates(t *testing.T, s stream) string {
 			t.Fatal(err)
 		}
 		if list := message.GetCertificates(); list != nil {
-			if !pki.VerifyCertificates(signer.Public().(ed25519.PublicKey), list.GetBody(), list.GetSignature()) {
+			if !signer.Verifying().VerifyCertificates(list.GetBody(), list.GetSignature()) {
 				t.Error("the signature is not valid")
 			}
 			return string(list.GetBody())

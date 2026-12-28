@@ -29,6 +29,10 @@ Usage:
                                             issue the certificates of the sync channel,
                                             or refuse the ones of a name. They last 365 days
                                             without --days
+  soaigctl rotate-signing-key [--finish] FILE
+                                            add a new key to signing.key, which signs the
+                                            configurations from then on. With --finish, remove
+                                            the previous ones, once every gateway knows it
   soaigctl kubernetes-certs --name NAME --host NAME... [--days N]
                                             the same in a cluster, run by the Helm chart
   soaigctl ingress [--class NAME] [--gateway-controller NAME] [--workspace NAME] [--publish-service NAMESPACE/NAME] [--cluster-domain DOMAIN] [--token-file FILE] [--ca-file FILE]
@@ -80,10 +84,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 		"plugin":   plugin,
 		"version":  version,
 
-		"join-token":       joinToken,
-		"remove-gateway":   removeGateway,
-		"kubernetes-certs": kubernetesCerts,
-		"ingress":          ingressController,
+		"join-token":         joinToken,
+		"remove-gateway":     removeGateway,
+		"rotate-signing-key": rotateSigningKey,
+		"kubernetes-certs":   kubernetesCerts,
+		"ingress":            ingressController,
 	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(env.Stderr, usage)

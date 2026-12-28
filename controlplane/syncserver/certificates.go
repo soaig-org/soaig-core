@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -49,7 +48,7 @@ func (p *publication) certificatesOf(cluster string) *syncpb.Certificates {
 		}
 	}
 	body, _ := json.Marshal(list) // strings only
-	part := &syncpb.Certificates{Body: body, Signature: pki.SignCertificates(p.signer, body)}
+	part := &syncpb.Certificates{Body: body, Signature: p.signer.SignCertificates(body)}
 	p.certificateParts[cluster] = part
 	return part
 }

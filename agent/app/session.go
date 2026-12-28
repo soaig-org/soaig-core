@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -96,12 +97,25 @@ func (a *agent) certificateLifetime() (start, end *timestamppb.Timestamp) {
 // inbox holds what the control plane sent and the gateway does not have yet.
 type inbox struct {
 	*connection
+	keys         *syncpb.SigningKeys
 	snapshot     *syncpb.Snapshot
 	certificates *syncpb.Certificates
 	// running is the version of the snapshot that the gateway runs.
 	running uint64
-	// refusal is the last error of the snapshots, and unsaved the one of the certificates.
+	// refusal is the last error of the snapshots, and unsaved the one of the certificates or of the keys.
 	refusal, unsaved string
+}
+
+// put replaces what waited. A message of a newer control plane may hold nothing known.
+func (b *inbox) put(message *syncpb.ControlMessage) {
+	switch m := message.GetMessage().(type) {
+	case *syncpb.ControlMessage_SigningKeys:
+		b.keys = m.SigningKeys
+	case *syncpb.ControlMessage_Snapshot:
+		b.snapshot = m.Snapshot
+	case *syncpb.ControlMessage_Certificates:
+		b.certificates = m.Certificates
+	}
 }
 
 // receive applies what the control plane sends until the stream ends. What failed for a
@@ -118,20 +132,15 @@ func (a *agent) receive(ctx context.Context, c *connection, version uint64) erro
 		select {
 		case err := <-ended:
 			return err
-		case message := <-messages: // one of a newer control plane holds neither
-			if snapshot := message.GetSnapshot(); snapshot != nil {
-				box.snapshot = snapshot
-			}
-			if certificates := message.GetCertificates(); certificates != nil {
-				box.certificates = certificates
-			}
+		case message := <-messages:
+			box.put(message)
 		case <-retry:
 		}
 		if err := a.empty(ctx, box); err != nil {
 			return err
 		}
 		retry = nil
-		if box.snapshot != nil || box.certificates != nil {
+		if box.keys != nil || box.snapshot != nil || box.certificates != nil {
 			retry = time.After(a.RetryPeriod)
 		}
 	}
@@ -152,10 +161,11 @@ func listen(ctx context.Context, c *connection, messages chan<- *syncpb.ControlM
 	}
 }
 
-// empty gives the gateway what waits for it. What must be tried again stays in the box.
+// empty gives the gateway what waits for it, the keys first: they check the rest. What must
+// be tried again stays in the box.
 func (a *agent) empty(ctx context.Context, box *inbox) error {
-	if box.certificates != nil {
-		if err := a.answerCertificates(box); err != nil {
+	if box.keys != nil || box.certificates != nil {
+		if err := a.answerFiles(box); err != nil {
 			return err
 		}
 	}
@@ -187,15 +197,23 @@ func (a *agent) answer(ctx context.Context, box *inbox) error {
 	return box.acknowledge(version, "")
 }
 
-// answerCertificates saves the certificates. The control plane only hears of them when
-// they fail, and when they work again.
-func (a *agent) answerCertificates(box *inbox) error {
-	err := a.keep(box.certificates)
-	if err == nil || isFinal(err) {
-		box.certificates = nil
+// save empties a place of the box, unless it must be tried again.
+func save[T any](pending **T, write func(*T) error) error {
+	if *pending == nil {
+		return nil
 	}
-	if err != nil {
-		a.logger.Error("the gateway keeps its previous certificates", "error", err)
+	err := write(*pending)
+	if err == nil || isFinal(err) {
+		*pending = nil
+	}
+	return err
+}
+
+// answerFiles saves the keys and the certificates. The control plane only hears of them
+// when they fail, and when they work again.
+func (a *agent) answerFiles(box *inbox) error {
+	if err := errors.Join(save(&box.keys, a.trust), save(&box.certificates, a.keep)); err != nil {
+		a.logger.Error("the gateway keeps its previous signing keys or certificates", "error", err)
 		box.unsaved = err.Error()
 		return box.acknowledge(box.running, box.unsaved)
 	}

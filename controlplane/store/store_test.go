@@ -18,6 +18,7 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/settings"
 	"github.com/soaig-org/soaig-core/internal/testdb"
 	"github.com/soaig-org/soaig-core/plugins"
@@ -27,12 +28,34 @@ var public, private, _ = ed25519.GenerateKey(nil)
 
 func open(t *testing.T, url string) *store.Store {
 	t.Helper()
-	s, err := store.Open(t.Context(), url, catalog(t), private)
+	s, err := store.Open(t.Context(), url, catalog(t), pki.SigningKeys{private})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	return s
+}
+
+func TestSigningKeyRotation(t *testing.T) {
+	url := testdb.New(t)
+	open(t, url)
+	_, fresh, _ := ed25519.GenerateKey(nil)
+	next := pki.SigningKeys{fresh}
+	signedBy := func(signer, want pki.SigningKeys) {
+		t.Helper()
+		s, err := store.Open(t.Context(), url, catalog(t), signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if latest, err := s.LatestSnapshot(t.Context()); err != nil || latest.Version != 1 || !want.Current(latest.Body, latest.Signature) {
+			t.Errorf("version %d, %v", latest.Version, err)
+		}
+	}
+	// What a key that is not known signed stays refused.
+	signedBy(next, pki.SigningKeys{private})
+	signedBy(pki.SigningKeys{fresh, private}, next)
+	signedBy(next, next)
 }
 
 func catalog(t *testing.T) *config.Catalog {
@@ -91,10 +114,10 @@ func TestOpen(t *testing.T) {
 		t.Error(err)
 	}
 
-	if _, err := store.Open(t.Context(), "postgres://x:y@127.0.0.1:1/none", catalog(t), private); err == nil {
+	if _, err := store.Open(t.Context(), "postgres://x:y@127.0.0.1:1/none", catalog(t), pki.SigningKeys{private}); err == nil {
 		t.Error("an unreachable database is accepted")
 	}
-	if _, err := store.Open(t.Context(), "::", catalog(t), private); err == nil {
+	if _, err := store.Open(t.Context(), "::", catalog(t), pki.SigningKeys{private}); err == nil {
 		t.Error("an invalid address is accepted")
 	}
 }
@@ -104,7 +127,7 @@ func TestInstancesStartTogether(t *testing.T) {
 	var group sync.WaitGroup
 	for range 4 {
 		group.Go(func() {
-			s, err := store.Open(t.Context(), url, catalog(t), private)
+			s, err := store.Open(t.Context(), url, catalog(t), pki.SigningKeys{private})
 			if err != nil {
 				t.Error(err)
 				return
@@ -528,7 +551,7 @@ func TestFailedMigrations(t *testing.T) {
 	} {
 		url := testdb.New(t)
 		execute(t, url, statement)
-		if _, err := store.Open(t.Context(), url, catalog(t), private); err == nil || !strings.Contains(err.Error(), "migrating the database") {
+		if _, err := store.Open(t.Context(), url, catalog(t), pki.SigningKeys{private}); err == nil || !strings.Contains(err.Error(), "migrating the database") {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}

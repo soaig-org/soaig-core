@@ -20,6 +20,8 @@ const (
 	KeyFile       = "tls.key"
 	SigningFile   = "signing.key"
 	VerifyingFile = "signing.pub"
+	// replacedFile is the copy of a signing.pub that the announced keys replace, see Gateway.Trust.
+	replacedFile = "signing-replaced.pub"
 	// EncryptionFile protects the private keys that the database holds, see internal/keyring.
 	EncryptionFile = "encryption.key"
 )
@@ -52,7 +54,7 @@ func Generate(dir string, hosts, dataPlanes []string, lifetime time.Duration) er
 	if err := ca.extend(time.Now()); err != nil {
 		return fmt.Errorf("extending the authority: %w", err)
 	}
-	if err := writeAll(authorityPath, map[string][]byte{CAFile: ca.pem}); err != nil {
+	if err := writeAll(authorityPath, map[string][]byte{CAFile: ca.pem, VerifyingFile: ca.verifying}); err != nil {
 		return err
 	}
 

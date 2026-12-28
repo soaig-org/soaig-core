@@ -22,6 +22,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/apikey"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/testdb"
 	"github.com/soaig-org/soaig-core/plugins"
 )
@@ -73,7 +74,7 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 
 func newClient(t *testing.T) (client, *store.Store) {
 	t.Helper()
-	s, err := store.Open(t.Context(), testdb.New(t), newCatalog(t), make([]byte, 64))
+	s, err := store.Open(t.Context(), testdb.New(t), newCatalog(t), pki.SigningKeys{make([]byte, 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

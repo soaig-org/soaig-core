@@ -1,7 +1,6 @@
 package syncserver
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
@@ -18,7 +18,7 @@ import (
 type publication struct {
 	whole   *syncpb.Snapshot
 	content config.Snapshot
-	signer  ed25519.PrivateKey
+	signer  pki.SigningKeys
 	// served is nil when the certificates cannot be read.
 	served *store.Served
 
@@ -29,10 +29,9 @@ type publication struct {
 
 // newPublication checks the signature first: signing a part must not turn what
 // someone wrote in the database into a valid snapshot.
-func newPublication(s store.Snapshot, served *store.Served, signer ed25519.PrivateKey) (*publication, error) {
-	verifying, _ := signer.Public().(ed25519.PublicKey)
-	if !ed25519.Verify(verifying, s.Body, s.Signature) {
-		return nil, errors.New("the published snapshot has a wrong signature")
+func newPublication(s store.Snapshot, served *store.Served, signer pki.SigningKeys) (*publication, error) {
+	if !signer.Verifying().Verify(s.Body, s.Signature) {
+		return nil, errors.New("no key of " + pki.SigningFile + " signed the published snapshot")
 	}
 	p := &publication{
 		whole:  &syncpb.Snapshot{Version: s.Version, Body: s.Body, Signature: s.Signature},
@@ -73,7 +72,7 @@ func (p *publication) of(cluster string) *syncpb.Snapshot {
 		return part
 	}
 	body, _ := json.Marshal(p.content.Restrict(cluster)) // it was read from JSON
-	part := &syncpb.Snapshot{Version: p.version(), Body: body, Signature: ed25519.Sign(p.signer, body)}
+	part := &syncpb.Snapshot{Version: p.version(), Body: body, Signature: p.signer.Sign(body)}
 	p.parts[cluster] = part
 	return part
 }
