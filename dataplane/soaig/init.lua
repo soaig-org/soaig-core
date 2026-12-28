@@ -33,7 +33,7 @@ local tokens = require "soaig.tokens"
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.10.0",
+  version = "0.10.1",
   request = {},
   response = {},
   route = {},
