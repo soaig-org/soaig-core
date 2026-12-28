@@ -11,6 +11,7 @@
 [![CI](https://github.com/soaig-org/soaig-core/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soaig-org/soaig-core/actions/workflows/ci.yml?query=branch%3Amain)
 [![Go coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FGo.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
 [![Lua coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsoaig-org%2Fsoaig-core%2Fbadges%2FLua.json)](https://github.com/soaig-org/soaig-core/actions/workflows/badges.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/soaig-org/soaig-core/badge)](https://scorecard.dev/viewer/?uri=github.com/soaig-org/soaig-core)
 
 Soaig is the minimalist API Gateway + APP Gateway + AI Gateway + WAF. First an API gateway that keeps its promises, with a web application firewall inside, then the same rules for your AI agents.
 
