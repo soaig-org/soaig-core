@@ -216,4 +216,6 @@ func inspect(c call, id string, status int, body []byte) string {
 var caller = &http.Client{Transport: &http.Transport{
 	DialContext:         (&net.Dialer{Timeout: patience}).DialContext,
 	MaxIdleConnsPerHost: 100,
+	// Before the 75 seconds of the gateway: a request sent while it hangs up would be lost.
+	IdleConnTimeout: 60 * time.Second,
 }}
