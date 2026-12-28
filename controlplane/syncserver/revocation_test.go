@@ -46,10 +46,11 @@ func open(t *testing.T, client syncpb.ConfigSyncClient) (stream, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
-	s, err := client.Connect(ctx)
+	connected, err := client.Connect(ctx)
 	if err != nil {
 		return nil, err
 	}
+	s := configured{connected}
 	_ = s.Send(hello(0)) // Recv tells why it failed
 	_, err = s.Recv()
 	return s, err

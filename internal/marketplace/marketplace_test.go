@@ -177,11 +177,11 @@ func TestTrustedKeys(t *testing.T) {
 
 	content := []byte("archive")
 	signed := hello()
-	private, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
+	private, err := pki.LoadSigningKeys(filepath.Join(dir, "control-plane", pki.SigningFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed.Sign(content, private)
+	signed.Sign(content, private[0])
 	if err := signed.Verify(content, keys); err != nil {
 		t.Error(err)
 	}

@@ -5,7 +5,6 @@ package syncserver
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"io"
@@ -56,8 +55,9 @@ type Store interface {
 // Options configures the server.
 type Options struct {
 	Store Store
-	// Signer checks the published snapshots, and signs the part of a cluster.
-	Signer ed25519.PrivateKey
+	// Signer checks the published snapshots, and signs the part of a cluster. The gateways
+	// learn its keys.
+	Signer pki.SigningKeys
 	// Pods is nil when every data plane needs a certificate.
 	Pods PodVerifier
 	// ServiceAccounts are the accounts whose pods receive the whole configuration.
@@ -251,6 +251,10 @@ func (s *Server) serve(stream stream) error {
 	if err := stream.SendHeader(nil); err != nil {
 		return err
 	}
+	// Before anything that a new key signed.
+	if err := stream.Send(s.signingKeys()); err != nil {
+		return err
+	}
 
 	received := make(chan error, 1)
 	node.AgentVersion, node.SnapshotVersion = hello.GetAgentVersion(), hello.GetSnapshotVersion()
@@ -259,6 +263,11 @@ func (s *Server) serve(stream stream) error {
 	node.Settings = readSettings(hello, logger)
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
+}
+
+func (s *Server) signingKeys() *syncpb.ControlMessage {
+	keys, signatures := s.Signer.Announce()
+	return &syncpb.ControlMessage{Message: &syncpb.ControlMessage_SigningKeys{SigningKeys: &syncpb.SigningKeys{Keys: keys, Signatures: signatures}}}
 }
 
 // readSettings returns nil for an older agent, which does not tell its settings.

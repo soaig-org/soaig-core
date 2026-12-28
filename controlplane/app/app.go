@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -48,7 +47,7 @@ type dependencies struct {
 	tls *tls.Config
 	// certificates are the ones between the control plane and the gateways.
 	certificates *pki.ControlPlane
-	signer       ed25519.PrivateKey
+	signer       pki.SigningKeys
 	revoked      *pki.Revocations
 	// pods is nil when no Kubernetes account is known.
 	pods  *kubernetes.PodVerifier
@@ -131,9 +130,9 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
-	signer, err := pki.LoadSigningKey(filepath.Join(c.TLSDir, pki.SigningFile))
+	signer, err := pki.LoadSigningKeys(filepath.Join(c.TLSDir, pki.SigningFile))
 	if err != nil {
-		return nil, fmt.Errorf("loading the signing key: %w", err)
+		return nil, fmt.Errorf("loading the signing keys: %w", err)
 	}
 	certificates, err := pki.LoadControlPlane(c.TLSDir)
 	if err != nil {
@@ -280,7 +279,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
 		NewJoinToken:         deps.certificates.JoinToken,
-		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer), NewerRelease: updates.Newer,
+		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer[0]), NewerRelease: updates.Newer,
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}

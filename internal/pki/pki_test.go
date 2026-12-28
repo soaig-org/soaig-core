@@ -114,15 +114,15 @@ func TestMutualTLS(t *testing.T) {
 func TestSigningKeys(t *testing.T) {
 	dir := t.TempDir()
 	generate(t, dir, []string{"cp"}, []string{"node"})
-	private, err := pki.LoadSigningKey(filepath.Join(dir, "control-plane", pki.SigningFile))
+	private, err := pki.LoadSigningKeys(filepath.Join(dir, "control-plane", pki.SigningFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, err := pki.LoadVerifyingKey(filepath.Join(dir, "node", pki.VerifyingFile))
+	public, err := pki.LoadVerifyingKeys(filepath.Join(dir, "node", pki.VerifyingFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ed25519.Verify(public, []byte("x"), ed25519.Sign(private, []byte("x"))) {
+	if !public.Verify([]byte("x"), private.Sign([]byte("x"))) {
 		t.Error("the keys do not match")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "node", pki.SigningFile)); err == nil {
@@ -169,10 +169,10 @@ func TestInvalidFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, file := range []string{filepath.Join(dir, "none"), "/dev/null", garbage, filepath.Join(node, pki.KeyFile), filepath.Join(node, pki.CertFile)} {
-		if _, err := pki.LoadSigningKey(file); err == nil {
+		if _, err := pki.LoadSigningKeys(file); err == nil {
 			t.Errorf("signing key: %s is accepted", file)
 		}
-		if _, err := pki.LoadVerifyingKey(file); err == nil {
+		if _, err := pki.LoadVerifyingKeys(file); err == nil {
 			t.Errorf("verifying key: %s is accepted", file)
 		}
 	}

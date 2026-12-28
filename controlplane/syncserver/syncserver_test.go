@@ -28,7 +28,7 @@ import (
 	"github.com/soaig-org/soaig-core/internal/syncpb"
 )
 
-var signer = ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+var signer = pki.SigningKeys{ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))}
 
 type fakeStore struct {
 	mu       sync.Mutex
@@ -168,7 +168,7 @@ func (f *fakeStore) publish(version uint64) {
 		Version: version, Clusters: f.clusters,
 		Services: []config.SnapshotService{{ID: "1", Workspace: "payments"}, {ID: "2", Workspace: "orders"}},
 	})
-	f.snapshot = store.Snapshot{Version: version, Body: body, Signature: ed25519.Sign(signer, body)}
+	f.snapshot = store.Snapshot{Version: version, Body: body, Signature: signer.Sign(body)}
 	notify := f.notify
 	f.mu.Unlock()
 	if notify != nil {
@@ -255,6 +255,17 @@ func startIn(t *testing.T, dir string, f *fakeStore, pods syncserver.PodVerifier
 
 type stream = grpc.BidiStreamingClient[syncpb.AgentMessage, syncpb.ControlMessage]
 
+// configured leaves out the signing keys, which come first in each connection.
+type configured struct{ stream }
+
+func (c configured) Recv() (*syncpb.ControlMessage, error) {
+	message, err := c.stream.Recv()
+	if message.GetSigningKeys() != nil {
+		return c.stream.Recv()
+	}
+	return message, err
+}
+
 func (f fixture) connect(t *testing.T, creds credentials.TransportCredentials) stream {
 	t.Helper()
 	if creds == nil {
@@ -275,7 +286,7 @@ func (f fixture) connect(t *testing.T, creds credentials.TransportCredentials) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return configured{s}
 }
 
 func send(t *testing.T, s stream, message *syncpb.AgentMessage) {

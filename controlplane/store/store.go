@@ -5,7 +5,6 @@ package store
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/keyring"
+	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
 // Arbitrary keys of the advisory locks that serialize migrations, writes and problems.
@@ -60,7 +60,7 @@ var (
 type Store struct {
 	pool    *pgxpool.Pool
 	bundled *config.Catalog
-	signer  ed25519.PrivateKey
+	signer  pki.SigningKeys
 	// keys is nil when the private keys of certificates and the authenticators cannot be kept, see UseKeys.
 	keys *keyring.Keyring
 	// extended is what readCatalog returned the last time.
@@ -69,7 +69,7 @@ type Store struct {
 
 // Open connects to the database, updates its schema and makes sure that a
 // snapshot exists. catalog holds the plugins that are not installed from a marketplace.
-func Open(ctx context.Context, url string, catalog *config.Catalog, signer ed25519.PrivateKey) (*Store, error) {
+func Open(ctx context.Context, url string, catalog *config.Catalog, signer pki.SigningKeys) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return nil, err
@@ -86,11 +86,15 @@ func (s *Store) prepare(ctx context.Context) error {
 	if err := s.migrate(ctx); err != nil {
 		return fmt.Errorf("migrating the database: %w", err)
 	}
-	_, err := s.LatestSnapshot(ctx)
+	latest, err := s.LatestSnapshot(ctx)
 	if errors.Is(err, ErrNotFound) {
 		_, err = s.write(ctx, false, func([]config.Entity) ([]config.Change, error) { return nil, nil })
+		return err
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return s.signAgain(ctx, latest)
 }
 
 // Close releases the connections.

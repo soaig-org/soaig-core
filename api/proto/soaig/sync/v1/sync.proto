@@ -35,6 +35,7 @@ message ControlMessage {
   oneof message {
     Snapshot snapshot = 1;
     Certificates certificates = 2;
+    SigningKeys signing_keys = 3;
   }
 }
 
@@ -71,11 +72,21 @@ message Certificates {
   bytes signature = 2;
 }
 
+// Keys that sign the snapshots and the certificates. The first message of each connection, so
+// that a gateway knows a new key before anything that it signed.
+message SigningKeys {
+  // Ed25519 public keys, in PEM. They replace the ones that the gateway trusts.
+  bytes keys = 1;
+  // Ed25519 signatures of "soaig signing keys\n" followed by keys, one by each of them. One
+  // that the gateway trusts already is enough.
+  repeated bytes signatures = 2;
+}
+
 // Result of the last snapshot received.
 message Ack {
   uint64 version = 1;
-  // Empty when the snapshot is active on every worker. Also tells why certificates are
-  // not saved.
+  // Empty when the snapshot is active on every worker. Also tells why certificates or
+  // signing keys are not saved.
   string error = 2;
 }
 
@@ -155,6 +166,6 @@ message Membership {
   bytes certificate = 1;
   // Certificate of the authority that the token designates.
   bytes authority = 2;
-  // Ed25519 public key that checks the snapshots.
+  // Ed25519 public keys that check the snapshots. The first one is in use.
   bytes verifying_key = 3;
 }

@@ -86,6 +86,38 @@ func TestKubernetesCertsPublishTheRevokedOnes(t *testing.T) {
 	}
 }
 
+// The administrator changes the signing key of the authority, and only puts this file back.
+func TestKubernetesCertsPublishTheSigningKeys(t *testing.T) {
+	const authority = "secrets/x-authority"
+	api := testkube.New(t)
+	certsInCluster(t, api).want(t, 0, "")
+	file := filepath.Join(t.TempDir(), "signing.key")
+	content, _ := base64.StdEncoding.DecodeString(api.Data(authority)["signing.key"].(string))
+	if err := os.WriteFile(file, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		args []string
+		keys int
+	}{{[]string{"rotate-signing-key", file}, 2}, {[]string{"rotate-signing-key", "--finish", file}, 1}} {
+		run(t, nil, "", step.args...).want(t, 0, "")
+		changed := maps.Clone(api.Data(authority))
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed["signing.key"] = base64.StdEncoding.EncodeToString(content)
+		api.Put(authority, changed)
+		certsInCluster(t, api).want(t, 0, "")
+		trust := api.Data("configmaps/x-gateway-trust")["signing.pub"].(string)
+		if strings.Count(trust, "BEGIN PUBLIC KEY") != step.keys || api.Data("secrets/x-control-plane-tls")["signing.key"] != changed["signing.key"] {
+			t.Errorf("%v: %s", step.args, trust)
+		}
+	}
+	run(t, nil, "", "rotate-signing-key").want(t, 2, "Usage:")
+	run(t, nil, "", "rotate-signing-key", "/nowhere").want(t, 1, "/nowhere")
+}
+
 // The authority of an older chart has no key to encrypt the database.
 func TestKubernetesCertsAddTheEncryptionKey(t *testing.T) {
 	const authority, controlPlane = "secrets/x-authority", "secrets/x-control-plane-tls"

@@ -79,7 +79,7 @@ func member(t *testing.T, c *pki.ControlPlane, dir, name string, cluster bool) p
 		t.Fatal(err)
 	}
 	verifying := must(os.ReadFile(filepath.Join(dir, pki.VerifyingFile)))
-	if err := joining.Accept(token, pki.Membership{Certificate: cert, Authority: authority, VerifyingKey: verifying}); err != nil {
+	if err := joining.Accept(token, pki.Membership{Certificate: cert, Authority: authority, VerifyingKeys: verifying}); err != nil {
 		t.Fatal(err)
 	}
 	if !gateway.Member() {
@@ -109,7 +109,7 @@ func TestJoin(t *testing.T) {
 	if name, err := shake(server, config, config.ServerName); err != nil || name != "edge" || gateway.Cluster() != "" {
 		t.Errorf("got %q, %v", name, err)
 	}
-	if _, err := gateway.VerifyingKey(); err != nil {
+	if _, err := gateway.VerifyingKeys(); err != nil {
 		t.Error(err)
 	}
 	if got := member(t, c, dir, "payments", true); got.Cluster() != "payments" {
@@ -166,7 +166,7 @@ func TestGivenFilesWin(t *testing.T) {
 	if config := must(r.gateway.TLS()); config.ServerName != "" {
 		t.Error("the name of the control plane is not the one of its address")
 	}
-	if _, err := r.gateway.VerifyingKey(); err != nil {
+	if _, err := r.gateway.VerifyingKeys(); err != nil {
 		t.Error(err)
 	}
 	if err := pki.GenerateClusters(r.dir, []string{"payments"}, pki.DefaultLifetime); err != nil {
@@ -214,7 +214,7 @@ func TestRefusedMembership(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := joining.Accept(token, pki.Membership{Certificate: cert, Authority: authority, VerifyingKey: test.verifying}); err == nil || gateway.Member() {
+		if err := joining.Accept(token, pki.Membership{Certificate: cert, Authority: authority, VerifyingKeys: test.verifying}); err == nil || gateway.Member() {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}

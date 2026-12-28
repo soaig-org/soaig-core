@@ -84,7 +84,7 @@ func pluginPack(_ context.Context, args []string, env Env) error {
 	if *keyFile == "" {
 		return errNoKey
 	}
-	key, err := pki.LoadSigningKey(*keyFile)
+	keys, err := pki.LoadSigningKeys(*keyFile)
 	if err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func pluginPack(_ context.Context, args []string, env Env) error {
 	file := fmt.Sprintf("%s-%s-%s.tar.gz", manifest.Name, manifest.Version, strings.ReplaceAll(*platform, "/", "-"))
 	release := marketplace.Release{Name: manifest.Name, Version: manifest.Version}
 	release.Package = marketplace.Package{Platform: *platform, URL: strings.TrimSuffix(*url, "/") + "/" + file}
-	release.Sign(content, key)
+	release.Sign(content, keys[0])
 	if err := os.WriteFile(filepath.Join(*output, file), content, 0o644); err != nil { // #nosec G306 -- it is public
 		return err
 	}

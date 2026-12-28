@@ -89,3 +89,16 @@ func certs(_ context.Context, args []string, env Env) error {
 	}
 	return pki.GenerateClusters(*dir, clusters, time.Duration(*lifetime))
 }
+
+// rotateSigningKey runs once to add a key, and once more to remove the previous ones.
+func rotateSigningKey(_ context.Context, args []string, env Env) error {
+	flags := newFlags("rotate-signing-key")
+	finish := flags.Bool("finish", false, "remove the previous keys")
+	if err := parse(flags, args, env, 1, 1); err != nil {
+		return err
+	}
+	if *finish {
+		return pki.RetireSigningKeys(flags.Arg(0))
+	}
+	return pki.RotateSigningKey(flags.Arg(0))
+}

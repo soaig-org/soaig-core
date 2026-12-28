@@ -1,6 +1,7 @@
 package syncserver_test
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -58,8 +59,8 @@ func TestJoin(t *testing.T) {
 		if certificate.Subject.CommonName != want || pki.IsCluster(certificate) != (token == "cluster") {
 			t.Errorf("%s: got %s", token, certificate.Subject)
 		}
-		if key, err := pki.ParseVerifyingKey(answer.GetVerifyingKey()); err != nil || !key.Equal(signer.Public()) {
-			t.Errorf("%s: %v, %v", token, key, err)
+		if !bytes.Equal(answer.GetVerifyingKey(), signer.Verifying().Encode()) {
+			t.Errorf("%s: %s", token, answer.GetVerifyingKey())
 		}
 	}
 	if _, err := client.Join(t.Context(), &syncpb.JoinRequest{Token: "other", Request: request}); status.Code(err) != codes.Unauthenticated {

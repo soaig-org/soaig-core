@@ -57,7 +57,7 @@ func (f fixture) join(t *testing.T, authorization, node, cluster, instance strin
 		t.Fatal(err)
 	}
 	send(t, s, &syncpb.AgentMessage{Message: &syncpb.AgentMessage_Hello{Hello: &syncpb.Hello{Cluster: cluster, InstanceId: instance}}})
-	return s
+	return configured{s}
 }
 
 func TestPodsAreNamedByKubernetes(t *testing.T) {

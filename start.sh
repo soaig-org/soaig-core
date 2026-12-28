@@ -172,6 +172,8 @@ test_stack() {
   . tests/clusters.sh
   # shellcheck source=tests/enrolment.sh
   . tests/enrolment.sh
+  # shellcheck source=tests/signing.sh
+  . tests/signing.sh
   # shellcheck source=tests/marketplace.sh
   . tests/marketplace.sh
   # shellcheck source=tests/acme.sh

@@ -2,7 +2,6 @@ package syncserver
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 
 	"google.golang.org/grpc/codes"
@@ -46,6 +45,5 @@ func (s *Server) Join(ctx context.Context, request *syncpb.JoinRequest) (*syncpb
 		return nil, status.Error(codes.FailedPrecondition, "the certificate cannot be signed")
 	}
 	s.Logger.Info("data plane joined", "certificate", name)
-	verifying, _ := s.Signer.Public().(ed25519.PublicKey)
-	return &syncpb.Membership{Certificate: certificate, Authority: authority, VerifyingKey: pki.EncodeVerifyingKey(verifying)}, nil
+	return &syncpb.Membership{Certificate: certificate, Authority: authority, VerifyingKey: s.Signer.Verifying().Encode()}, nil
 }

@@ -33,10 +33,11 @@ const DefaultLifetime = 365 * 24 * time.Hour
 
 // authority issues certificates, and holds the keys that sign snapshots.
 type authority struct {
-	dir       string
-	cert      *x509.Certificate
-	key       *ecdsa.PrivateKey
-	pem       []byte
+	dir  string
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+	pem  []byte
+	// signing and verifying are the keys of the snapshots, in PEM.
 	signing   []byte
 	verifying []byte
 	// revoked is the list of the revoked certificates, nil without any.
@@ -74,7 +75,7 @@ func createAuthority(dir string, now time.Time) error {
 		CAFile:           encode(certificateBlock, cert),
 		authorityKeyFile: encodePrivate(key),
 		SigningFile:      encodePrivate(signing),
-		VerifyingFile:    EncodeVerifyingKey(verifying),
+		VerifyingFile:    VerifyingKeys{verifying}.Encode(),
 	}))
 }
 
@@ -97,12 +98,12 @@ func loadAuthority(dir string) (*authority, error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.signing, err = os.ReadFile(filepath.Join(dir, SigningFile)); err != nil {
+	keys, err := LoadSigningKeys(filepath.Join(dir, SigningFile))
+	if err != nil {
 		return nil, err
 	}
-	if a.verifying, err = os.ReadFile(filepath.Join(dir, VerifyingFile)); err != nil {
-		return nil, err
-	}
+	// Not the file, which may be older than the keys.
+	a.signing, a.verifying = keys.encode(), keys.Verifying().Encode()
 	a.revoked, err = os.ReadFile(filepath.Join(dir, RevokedFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err

@@ -17,8 +17,12 @@ const certificatesFile = "certificates.json"
 // keep checks the public certificates and writes them for the gateway. Only its user can
 // read the file, which holds private keys.
 func (a *agent) keep(c *syncpb.Certificates) error {
-	if !pki.VerifyCertificates(a.key, c.GetBody(), c.GetSignature()) {
-		return fmt.Errorf("the certificates are refused: %w", errSignature)
+	keys, err := a.identity.VerifyingKeys()
+	if err != nil {
+		return err
+	}
+	if !keys.VerifyCertificates(c.GetBody(), c.GetSignature()) {
+		return fmt.Errorf("the certificates are refused: %w", pki.ErrSignature)
 	}
 	name := filepath.Join(filepath.Dir(a.Snapshot), certificatesFile)
 	if present, err := os.ReadFile(name); err == nil && bytes.Equal(present, c.GetBody()) {

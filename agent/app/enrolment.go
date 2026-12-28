@@ -69,7 +69,7 @@ func join(ctx context.Context, c Config, joining pki.Joining) error {
 		return err
 	}
 	return joining.Accept(token, pki.Membership{
-		Certificate: answer.GetCertificate(), Authority: answer.GetAuthority(), VerifyingKey: answer.GetVerifyingKey(),
+		Certificate: answer.GetCertificate(), Authority: answer.GetAuthority(), VerifyingKeys: answer.GetVerifyingKey(),
 	})
 }
 

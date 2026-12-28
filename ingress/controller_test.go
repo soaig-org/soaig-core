@@ -24,6 +24,7 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/keyring"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
+	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/testcert"
 	"github.com/soaig-org/soaig-core/internal/testdb"
 	"github.com/soaig-org/soaig-core/internal/testkube"
@@ -57,7 +58,7 @@ func newFixture(t *testing.T, settings store.Settings) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(t.Context(), testdb.New(t), catalog, make([]byte, 64))
+	s, err := store.Open(t.Context(), testdb.New(t), catalog, pki.SigningKeys{make([]byte, 64)})
 	if err != nil {
 		t.Fatal(err)
 	}
