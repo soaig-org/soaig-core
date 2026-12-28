@@ -11,7 +11,7 @@ publish = false
 httparse = "1.10"
 # The allocator of Alpine is slow when several threads use it.
 mimalloc = { version = "0.1", default-features = false }
-quick-xml = "0.41"
+quick-xml = "0.43"
 regex = "1.13"
 rustix = { version = "1.1.7", features = ["event"] }
 serde = { version = "1", features = ["derive"] }
