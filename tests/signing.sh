@@ -46,6 +46,8 @@ publish_route after
 wait_for "they do not need the previous key any more" 'answers /after && serves /after'
 
 # The next run starts from the same state.
+# The file of the gateway still held the first key.
+issue certs --dir /out --data-plane gateway-1
 docker rm --force "$clustered" > /dev/null
 compose exec -T gateway rm -r /var/lib/soaig/away
 soaigctl remove-gateway away > /dev/null
