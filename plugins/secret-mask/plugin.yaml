@@ -1,0 +1,10 @@
+name: secret-mask
+version: 0.1.0
+author: Soaig
+summary: Masks the emails, keys and card numbers of a request before a model receives them.
+category: AI
+priority: 790
+phases: [access, log]
+scopes: [service, route, consumer]
+protocols: [http]
+soaig: ">=0.10.0 <1.0.0"
