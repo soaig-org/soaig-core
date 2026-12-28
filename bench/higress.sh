@@ -1,7 +1,8 @@
 #!/bin/sh
 # bench/higress.sh FOLDER ROUTES PLUGINS
 # Writes the configuration of bench/config.sh for Higress, which reads one file for each
-# Kubernetes object, even outside Kubernetes.
+# Kubernetes object, even outside Kubernetes. It refuses a domain without a dot, hence the
+# second name of the upstream.
 set -eu
 folder=$1 routes=$2 plugins=$3
 rate=1000000000
@@ -12,7 +13,7 @@ apiVersion: networking.higress.io/v1
 kind: McpBridge
 metadata: {name: default, namespace: higress-system, resourceVersion: "1"}
 spec:
-  registries: [{name: api, type: dns, domain: upstream, port: 8080, protocol: http}]
+  registries: [{name: api, type: dns, domain: upstream.bench, port: 8080, protocol: http}]
 END
 
 # The limit of Envoy, on the node. The burst of 5 times the rate would not fit in 32 bits.
