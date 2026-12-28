@@ -4,7 +4,8 @@
 services:
   gateway: &gateway
     ports: !reset []
-    networks: !override [edge]
+    networks: !override
+      edge: { ipv4_address: 10.213.7.11 }
     environment:
       SOAIG_ACCESS_LOG: "off"
     # Nearly twice the most that a healthy gateway takes in these tests.
@@ -18,6 +19,8 @@ services:
   gateway-2:
     extends: { file: docker-compose.dev.yml, service: gateway }
     <<: *gateway
+    networks: !override
+      edge: { ipv4_address: 10.213.7.12 }
     volumes:
       - ../dataplane:/opt/soaig/dataplane:ro
       - ../plugins:/opt/soaig/plugins:ro
@@ -55,7 +58,10 @@ services:
       - state-2:/state/gateway-2
 
 networks:
+  # Fixed addresses: two gateways that crash together could exchange theirs, and the clients
+  # of one would talk to the other.
   edge:
+    ipam: { config: [{ subnet: 10.213.7.0/24 }] }
 
 volumes:
   # Small disks, which can be filled.
