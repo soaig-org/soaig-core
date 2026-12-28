@@ -75,3 +75,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0069](0069-gateways-join-with-a-token.md) | Let a gateway join with a token |
 | [0070](0070-kubernetes-gateway-api.md) | Serve the Gateway API of Kubernetes with the controller of the Ingress objects |
 | [0071](0071-signing-key-rotation.md) | Announce the signing keys to the gateways |
+| [0074](0074-requests-against-openapi.md) | Compare the requests with the OpenAPI document of the API |
