@@ -58,7 +58,7 @@ describe("llm-proxy", function()
   local CHAT = { model = "m", messages = { { role = "user", content = "hello" } } }
 
   it("presents the key of the gateway, and hides the client", function()
-    local headers = { Authorization = "Bearer mine", ["X-API-Key"] = "mine", ["Accept-Encoding"] = "gzip", ["X-A"] = "1" }
+    local headers = { Authorization = "Bearer mine", ["X-API-Key"] = "mine", Cookie = "mine", ["Accept-Encoding"] = "gzip", ["X-A"] = "1" }
     local request = call(prepare(), CHAT, { headers = headers })
     assert.is_nil(request.exited)
     assert.same({ Authorization = "Bearer real-key", ["X-A"] = "1" }, request.request_headers)
