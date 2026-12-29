@@ -128,7 +128,7 @@ Each branch belongs to an issue of the repository, and is named after its type a
 
 **Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A test fails when the two contracts disagree.
 
-**Add an official plugin.** Create `plugins/<name>/` with `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
+**Add an official plugin.** Create `plugins/<name>/` with `README.md`, `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
 **Add an option to a plugin.** Give it a description, which the portal and the documentation show, with the names of values and of other options between backticks: a test fails without one. Give it a safe default when there is one. Name it like the ones of the other plugins:
 
