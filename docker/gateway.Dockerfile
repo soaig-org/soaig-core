@@ -10,11 +10,12 @@ COPY . .
 ARG TARGETOS TARGETARCH VERSION=0.10.1-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
-      -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
+      -o /out/soaig-agent ./cmd/gateway-commands \
+ && ln -s soaig-agent /out/soaigctl
 RUN waf/rules.sh /waf-rules
 RUN mkdir /licenses \
  && cp LICENSE THIRD_PARTY.md /licenses/ \
- && licenses/collect.sh go ./cmd/soaig-agent ./cmd/soaigctl > /licenses/go.txt
+ && licenses/collect.sh go ./cmd/gateway-commands > /licenses/go.txt
 
 # cargo-auditable writes the list of the crates in the programs, which the scans of the
 # image read. Not Rust 1.99 or later: its LLVM 23 compiles is_ascii_alphanumeric() to

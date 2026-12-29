@@ -51,7 +51,7 @@ table() {
   sed 's/.*/| & |/' "$2"
 }
 
-go_modules ./cmd/soaig-control-plane ./cmd/soaig-agent ./cmd/soaigctl > "$work/go"
+go_modules ./cmd/soaig-control-plane ./cmd/gateway-commands > "$work/go"
 go_modules ./waf/reference > "$work/go-reference"
 grep -Fxv -f "$work/go" "$work/go-reference" > "$work/go-tests"
 crates waf > "$work/waf"
