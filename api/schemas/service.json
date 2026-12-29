@@ -95,6 +95,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 65536,
+      "contentMediaType": "application/x-pem-file",
       "description": "Who signs the certificate of the API, when it is not a public authority: their certificates in PEM, up to the root. The public authorities are then not accepted. With https."
     }
   }
