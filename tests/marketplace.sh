@@ -18,6 +18,10 @@ for version in 9.0.0 9.1.0; do
 done
 # This one comes with its program, in the same version as the one of the image.
 docker build --quiet --file docker/gateway.Dockerfile --target package-waf --output "$market/waf" .
+# Another content for the other platform: the control plane finds a package by its hash, and
+# its signature is only valid for one platform.
+cp -r "$market/waf" "$market/waf-arm64"
+echo "arm64" > "$market/waf-arm64/licenses.txt"
 waf=$(sed -n 's/^version: //p' plugins/waf/plugin.yaml)
 # And this one with its database.
 docker build --quiet --file docker/gateway.Dockerfile --target package-geoip --output "$market/geoip" .
@@ -37,7 +41,7 @@ cat > "$market/marketplace.json" <<EOF
   "versions": [{"version": "9.1.0", "soaig": ">=0.6.0", "packages": [$(pack 9.1.0)]},
     {"version": "9.0.0", "soaig": ">=0.6.0", "packages": [$(pack 9.0.0)]}]},
   {"name": "waf", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "$waf", "soaig": ">=0.6.0",
-    "packages": [$(pack waf linux/amd64), $(pack waf linux/arm64)]}]},
+    "packages": [$(pack waf linux/amd64), $(pack waf-arm64 linux/arm64)]}]},
   {"name": "geoip", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
     "packages": [$(pack geoip)]}]}]}
 EOF
