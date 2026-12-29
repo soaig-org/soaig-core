@@ -170,11 +170,11 @@ function reportSize() {
 
 const INITIALIZE = 1;
 const requests = ["ping", "ui/resource-teardown"];
-const notifications = {
-  "ui/notifications/tool-result": show,
-  "ui/notifications/tool-cancelled": () => show({ content: [{ text: "Cancelled" }], isError: true }),
-  "ui/notifications/host-context-changed": applyContext,
-};
+const notifications = new Map([
+  ["ui/notifications/tool-result", show],
+  ["ui/notifications/tool-cancelled", () => show({ content: [{ text: "Cancelled" }], isError: true })],
+  ["ui/notifications/host-context-changed", applyContext],
+]);
 
 window.addEventListener("message", ({ source, data }) => {
   if (source !== window.parent || data?.jsonrpc !== "2.0") return;
@@ -184,8 +184,9 @@ window.addEventListener("message", ({ source, data }) => {
     new ResizeObserver(reportSize).observe(document.body);
   } else if (requests.includes(data.method)) {
     send({ id: data.id, result: {} });
-  } else if (Object.hasOwn(notifications, data.method ?? "")) {
-    notifications[data.method](data.params);
+  } else {
+    const receive = notifications.get(data.method);
+    if (typeof receive === "function") receive(data.params);
   }
 });
 
