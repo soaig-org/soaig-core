@@ -1,7 +1,7 @@
 --- Answers preflight requests and adds CORS headers.
 local soaig = require "soaig"
 
-local _M = { name = "cors", version = "0.2.0", priority = 2000 }
+local _M = { name = "cors", version = "0.2.1", priority = 2000 }
 
 function _M.prepare(config)
   local origins, any = {}, false
@@ -67,6 +67,9 @@ function _M.header_filter(conf)
   if soaig.state("cors").preflight then
     return
   end
+  -- The service does not open what this configuration keeps closed.
+  soaig.response.set_header("Access-Control-Allow-Origin", nil)
+  soaig.response.set_header("Access-Control-Allow-Credentials", nil)
   local origin = allowed_origin(conf)
   add_common_headers(conf, origin)
   if origin and conf.exposed_headers then
