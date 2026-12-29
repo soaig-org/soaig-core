@@ -1,0 +1,10 @@
+name: webhook-signature
+version: 0.1.0
+author: Soaig
+summary: Checks that a webhook comes from GitHub, Stripe or Slack, before the service receives it.
+category: authentication
+priority: 990
+phases: [access]
+scopes: [service, route]
+protocols: [http]
+soaig: ">=0.10.0 <1.0.0"
