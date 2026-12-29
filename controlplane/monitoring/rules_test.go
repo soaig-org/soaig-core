@@ -253,3 +253,12 @@ func TestKinds(t *testing.T) {
 		t.Errorf("got %v", items)
 	}
 }
+
+func TestClientCertificates(t *testing.T) {
+	expires := func(name string, in time.Duration) monitoring.Certificate {
+		return monitoring.Certificate{Workspace: "w", Client: name, NotAfter: now.Add(in)}
+	}
+	check(t, "client certificates", monitoring.Observation{Certificates: []monitoring.Certificate{
+		expires("fine", 15*24*time.Hour), expires("soon", 13*24*time.Hour), expires("over", 0),
+	}}, "certificate_expired:w::client certificate over", "certificate_expiring:w::client certificate soon")
+}

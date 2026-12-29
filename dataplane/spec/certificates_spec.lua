@@ -1,22 +1,7 @@
 local cjson = require "cjson.safe"
-local pkey = require "resty.openssl.pkey"
-local x509 = require "resty.openssl.x509"
-local altname = require "resty.openssl.x509.altname"
+local secrets = require "soaig.secrets"
 
-local function certificate(names)
-  local key = pkey.new({ type = "EC", curve = "prime256v1" })
-  local cert = x509.new()
-  cert:set_pubkey(key)
-  cert:set_not_before(ngx.time())
-  cert:set_not_after(ngx.time() + 3600)
-  local alt = altname.new()
-  for _, name in ipairs(names) do
-    alt:add("DNS", name)
-  end
-  cert:set_subject_alt_name(alt)
-  cert:sign(key)
-  return cert:to_PEM(), key:to_PEM("private")
-end
+local certificate = helpers.certificate
 
 describe("certificates", function()
   local certificates, root, request, name, failure, unusable_key, calls
@@ -173,6 +158,61 @@ describe("certificates", function()
     assert.is_nil(chosen("shop.test"))
   end)
 
+  describe("for a service", function()
+    local path, folder
+
+    local function receive(cert, key)
+      os.execute("mkdir -p " .. root)
+      local handle = assert(io.open(path, "w"))
+      local clients = cert and { { workspace = "shop", name = "partner", chain = cert, key = key } }
+      handle:write(cjson.encode({ certificates = {}, clients = clients }))
+      handle:close()
+      certificates.receive(path)
+      return certificates.of_client("shop", "partner")
+    end
+
+    before_each(function()
+      path, folder = root .. "/certificates.json", root .. "/secrets"
+      os.execute("mkdir -p " .. folder .. "/shop")
+      secrets.init(folder)
+    end)
+    after_each(function()
+      receive()
+      secrets.init(nil)
+    end)
+
+    it("comes from the control plane", function()
+      local cert, key = certificate({ "gateway" })
+      local client = receive(cert, key)
+      assert.equal("data:" .. cert, client.certificate)
+      assert.equal("data:" .. key, client.key)
+      assert.is_nil(certificates.of_client("other", "partner"))
+      -- A broken one leaves the previous one, and its key is not in the log.
+      assert.equal(client, receive(cert, "broken"))
+      assert.matches("client certificate shop/partner refused", request.logs[#request.logs - 1].message)
+      assert.equal(client, receive(cert, key))
+      assert.not_equal(client.id, receive(certificate({ "gateway" })).id)
+      assert.is_nil(receive())
+    end)
+
+    it("comes first from the secrets of the gateway", function()
+      local received = receive(certificate({ "gateway" }))
+      local cert, key = certificate({ "gateway" })
+      local function put_secret(text)
+        local handle = assert(io.open(folder .. "/shop/partner", "w"))
+        handle:write(text)
+        handle:close()
+        secrets.init(folder)
+      end
+      put_secret(cert .. key)
+      local client = certificates.of_client("shop", "partner")
+      assert.not_equal(received.id, client.id)
+      assert.equal(client, certificates.of_client("shop", "partner"))
+      put_secret("broken")
+      assert.equal(client, certificates.of_client("shop", "partner"))
+    end)
+  end)
+
   it("tells when the files expire", function()
     certificates.init(nil)
     assert.same({}, certificates.report())
@@ -199,7 +239,9 @@ describe("certificates", function()
     local handle = assert(io.open(path, "w"))
     handle:write(cjson.encode({ certificates = {}, challenges = { ["shop.test"] = "print" } }))
     handle:close()
-    certificates.receive(path)
+    certificates.init(nil, path, nil, true)
+    assert.is_nil(certificates.proof("shop.test", proof)) -- this gateway has no HTTPS
+    certificates.init(nil, path)
     assert.equal("to_k-en.print", certificates.proof("shop.test", proof))
     assert.is_nil(certificates.proof("other.test", proof))
     for _, other in ipairs({ "/", "/.well-known/acme-challenge/", proof .. "/x", "/x" .. proof }) do

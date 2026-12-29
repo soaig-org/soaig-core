@@ -156,6 +156,11 @@ http {
     grpc_ssl_verify_depth 5;
     grpc_ssl_protocols TLSv1.2 TLSv1.3;
     grpc_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    # Empty for most services: see soaig/mtls.lua. A session of TLS keeps the certificate
+    # that it began with, so none is used again for another service.
+    grpc_ssl_certificate $soaig_client_certificate;
+    grpc_ssl_certificate_key $soaig_client_key;
+    grpc_ssl_session_reuse off;
 
     server {
         listen @SOAIG_HTTP_PORT@ reuseport backlog=16384;
@@ -196,12 +201,19 @@ http {
         proxy_ssl_verify_depth 5;
         proxy_ssl_protocols TLSv1.2 TLSv1.3;
         proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_ssl_certificate $soaig_client_certificate;
+        proxy_ssl_certificate_key $soaig_client_key;
+        proxy_ssl_session_reuse off;
+        # Each location that calls a service also has proxy_ssl_verify_by_lua_block, which
+        # nginx does not take from here: without it, only public authorities are accepted.
 
         location / {
             set $soaig_scheme http;
             set $soaig_uri "";
             set $soaig_upstream_name "";
             set $soaig_upstream_host "";
+            set $soaig_client_certificate "";
+            set $soaig_client_key "";
             set $soaig_consumer_id "";
             set $soaig_consumer_name "";
             set $soaig_consumer_groups "";
@@ -214,6 +226,7 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -230,6 +243,7 @@ http {
             # The service is down or slow, has no room left, or refuses the key of the
             # gateway. 520 to 524 come from Cloudflare, 529 from Anthropic.
             error_page 401 402 403 408 429 500 502 503 504 520 521 522 523 524 529 = @fallback;
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -241,6 +255,7 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -258,6 +273,7 @@ http {
             internal;
             header_filter_by_lua_block { require("soaig.runtime").held_header_filter() }
             body_filter_by_lua_block { require("soaig.runtime").held_body_filter() }
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -319,6 +335,8 @@ http {
             grpc_set_header Host $http_host;
             grpc_set_header X-Soaig-Target "";
             grpc_ssl_name $host;
+            grpc_ssl_certificate "";
+            grpc_ssl_certificate_key "";
             grpc_pass $http_x_soaig_target;
         }
         location / { return 404; }

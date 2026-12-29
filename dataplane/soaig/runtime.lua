@@ -17,6 +17,7 @@ local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local held = require "soaig.held"
 local metrics = require "soaig.metrics"
+local mtls = require "soaig.mtls"
 local plugins = require "soaig.plugins"
 local redis = require "soaig.redis"
 local saturation = require "soaig.saturation"
@@ -82,10 +83,10 @@ function _M.allowed_plugins(value)
   return names, with_installed, with_uploaded
 end
 
---- File where the agent puts the certificates of the control plane, for a gateway that
--- uses them.
+--- File where the agent puts the certificates of the control plane: those of the hosts,
+-- and those that the gateway shows to services.
 function _M.received_certificates()
-  if os.getenv("SOAIG_CONTROL_PLANE") and os.getenv("SOAIG_HTTPS") == "on" then
+  if os.getenv("SOAIG_CONTROL_PLANE") then
     return config.folder() .. "/certificates.json"
   end
 end
@@ -97,7 +98,8 @@ function _M.init()
   costs.init()
   redis.init(os.getenv("SOAIG_REDIS_URL"))
   config.init()
-  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"), _M.received_certificates(), os.getenv("SOAIG_TLS_CERTIFICATE"))
+  certificates.init(os.getenv("SOAIG_CERTIFICATES_DIR"), _M.received_certificates(), os.getenv("SOAIG_TLS_CERTIFICATE"),
+    os.getenv("SOAIG_HTTPS") ~= "on")
   secrets.init(os.getenv("SOAIG_SECRETS_DIR"))
   node_status.init(os.getenv("SOAIG_WORKER_CONNECTIONS"))
 end
@@ -186,6 +188,7 @@ local function forward(ctx)
   var.soaig_scheme = service.scheme
   var.soaig_upstream_name = service.host
   var.soaig_upstream_host = upstream_host(route, service)
+  mtls.present(ctx)
   if service.grpc then
     -- The path that the plugins have seen, not the one that the client wrote.
     ngx.req.set_uri(ctx.path)
@@ -213,6 +216,19 @@ local function same_host(host, header)
   return lower((gsub(name, "%.$", ""))) == host
 end
 
+--- Refuses a client that does not prove who it is, then what is turned off.
+local function check_route(route)
+  if route.client_rule then
+    local status, code, message = mtls.refuse(route.client_rule)
+    if status then
+      return fail(status, code, message)
+    end
+  end
+  if route.disabled then
+    return fail(503, route.disabled .. "_disabled", "This " .. route.disabled .. " is turned off.")
+  end
+end
+
 --- Refuses what the service cannot receive. After the plugins: only an accepted
 -- client can make the gateway store a body.
 local function check_content(ctx)
@@ -232,10 +248,14 @@ local function check_content(ctx)
   end
 end
 
---- Sends the request to its service, or to the next one while no target has an address.
+--- Sends the request to its service, or to the next one while no target has an address, or
+-- while the certificate to show is missing.
 local function dispatch(ctx)
   repeat
-    local ok, err = balancer.prepare(ctx)
+    local ok, err = mtls.identify(ctx)
+    if ok then
+      ok, err = balancer.prepare(ctx)
+    end
     if ok then
       return forward(ctx)
     end
@@ -277,8 +297,9 @@ function _M.access()
   end
   ctx.route, ctx.service, ctx.prefix_length = route, route.service, prefix_length
   ctx.max_body_size = body.limit(ctx.service)
-  if route.disabled then
-    return fail(503, route.disabled .. "_disabled", "This " .. route.disabled .. " is turned off.")
+  check_route(route)
+  if ctx.exited then
+    return
   end
 
   run(route.plan, "access", ctx, true)
@@ -458,6 +479,16 @@ _M.resume_held = held.resume
 -- Without context, a client asks for this location itself, and nginx answers 404.
 _M.held_header_filter = function() return ngx.ctx.soaig and held.header_filter(ngx.ctx.soaig, has_answered()) end
 _M.held_body_filter = function() return ngx.ctx.soaig and held.body_filter(ngx.ctx.soaig) end
-_M.certificate = certificates.choose
+
+--- Runs during the handshake with a client.
+function _M.certificate()
+  certificates.choose()
+  mtls.ask(config.current())
+end
+
+--- Runs during the handshake with a service.
+function _M.verify_service()
+  mtls.verify_service(ngx.ctx.soaig)
+end
 
 return _M

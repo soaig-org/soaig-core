@@ -111,14 +111,14 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err != nil {
 		return nil, err
 	}
-	hosts, plugins, err := limitsOf(ctx, tx)
+	decided, err := limitsOf(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	if err := hosts.Check(withProvided(catalog, entities)); err != nil {
+	if err := decided.hosts.Check(withProvided(catalog, entities)); err != nil {
 		return nil, err
 	}
-	if err := plugins.Check(entities); err != nil {
+	if err := decided.plugins.Check(entities); err != nil {
 		return nil, err
 	}
 	uploads, err := uploadLimitsOf(ctx, tx)
@@ -128,7 +128,8 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err := uploads.Check(entities); err != nil {
 		return nil, err
 	}
-	hosts.Complete(snapshot)
+	decided.hosts.Complete(snapshot)
+	snapshot.Require(decided.clients)
 	clusters, err := listClusters(ctx, tx)
 	if err != nil {
 		return nil, err

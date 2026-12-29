@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md) and [0071](adr/0071-signing-key-rotation.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md), [0071](adr/0071-signing-key-rotation.md) and [0072](adr/0072-mutual-tls.md).
 
 ## Who talks to whom
 
@@ -90,12 +90,13 @@ The first key of `signing.key` signs the snapshots and the certificates. `Signin
 
 ## Certificates
 
-The certificates of the workspaces are not in the snapshot, which the database keeps in clear. `Certificates.body` is a JSON document that replaces the previous one: `{"certificates": [{"hosts": [...], "chain": "PEM", "key": "PEM"}], "challenges": {"host": "thumbprint"}}`, the certificate that lasts the longest first.
+The certificates of the workspaces are not in the snapshot, which the database keeps in clear. `Certificates.body` is a JSON document that replaces the previous one: `{"certificates": [{"hosts": [...], "chain": "PEM", "key": "PEM"}], "challenges": {"host": "thumbprint"}, "clients": [{"workspace": "...", "name": "...", "chain": "PEM", "key": "PEM"}]}`, the certificate that lasts the longest first.
 
 - The control plane always sends it after `Hello`, even empty, because nothing tells what the gateway has. A gateway of a cluster only receives the certificates of its workspaces.
 - The signature covers `soaig certificates`, a line feed, then the body, so that a snapshot can never pass for a list.
-- The agent checks the signature and replaces `certificates.json`, beside the snapshot. The gateway reads this file every 10 seconds, when it serves HTTPS.
+- The agent checks the signature and replaces `certificates.json`, beside the snapshot. The gateway reads this file every 10 seconds.
 - `challenges` names the hosts whose certificates come from an authority, with the thumbprint of the account of the control plane. The gateway answers `<token>.<thumbprint>` to `/.well-known/acme-challenge/<token>` for them, before any plugin. The field is missing when there are none.
+- `clients` holds the certificates that the gateway shows to services, see [0072](adr/0072-mutual-tls.md). The field is missing when there are none.
 - When a private key cannot be decrypted, the control plane sends nothing: the gateways keep the list that they have.
 
 ## Joining
@@ -182,7 +183,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 
 | Field | Content |
 | --- | --- |
-| `format` | Version of this format, `1` |
+| `format` | Version of this format: `2` when the snapshot uses mutual TLS, `1` otherwise |
 | `version` | Version of the configuration, the same as in the message |
 | `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type |
 | `upstreams`, `consumers` | By identifier |
@@ -190,6 +191,7 @@ A JSON document that holds the whole configuration, with every reference resolve
 | `installed_plugins` | By name: the version, and the SHA-256 of the package by platform in `sha256`, or the one of the archive in `uploaded` |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
 | `lifted_bans` | Workspace, address and time of the bans that an editor lifted: the ones that began before do not count any more |
+| `client_authorities` | By workspace: the authorities, in PEM, that must sign the certificates of its clients |
 | `clusters` | Only in the snapshot of the gateways without cluster |
 
 The agent accepts 256 MiB at most. In the other direction, the control plane reads messages of 4 MiB, and the agent does not send a status over 3 MiB.
@@ -199,7 +201,7 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 ## Versions of Soaig
 
 - Update the control plane first, then the gateways. The portal shows the ones that are late.
-- A gateway refuses a `format` that it does not know, or a plugin that it does not have. It keeps its configuration and reports the error.
+- A gateway refuses a `format` that it does not know, or a plugin that it does not have. It keeps its configuration and reports the error. A gateway older than 0.11.0 does so as soon as a workspace uses mutual TLS.
 - Nothing tells the control plane what an older gateway can do. Update every gateway before you use a new feature.
 - Fields and messages are only added to the contract. The agent ignores a message that it does not know.
 

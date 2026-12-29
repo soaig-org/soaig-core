@@ -17,10 +17,18 @@ import (
 
 const kindCertificate config.Kind = "certificate"
 
+// Purposes of a certificate: the gateways prove who they are to the clients of the hosts,
+// or to a service that checks its clients.
+const (
+	PurposeServer = "server"
+	PurposeClient = "client"
+)
+
 // Certificate is a public certificate of a workspace, without its private key.
 type Certificate struct {
 	Workspace string `json:"-"`
 	Name      string `json:"name"`
+	Purpose   string `json:"purpose"`
 	certificates.Description
 	// Hosts are the ones of the workspace that the gateways serve with it.
 	Hosts []string `json:"hosts"`
@@ -34,6 +42,14 @@ type Served struct {
 	// Certificates start with the one that lasts the longest.
 	Certificates []ServedCertificate
 	Challenges   []ServedChallenge
+	// Clients are the ones that the gateways show to services.
+	Clients []ServedClient
+}
+
+// ServedClient is a certificate that the services of a workspace may name.
+type ServedClient struct {
+	Workspace, Name, Chain string
+	Key                    []byte
 }
 
 // ServedCertificate is a certificate for some hosts of a workspace.
@@ -48,7 +64,8 @@ type ServedCertificate struct {
 // ServedChallenge lets a gateway prove to an authority that it serves a host.
 type ServedChallenge struct{ Workspace, Host, Thumbprint string }
 
-// HostCertificate tells until when a host has a certificate.
+// HostCertificate tells until when a host has a certificate, or a workspace has one for
+// its services.
 type HostCertificate struct {
 	Workspace, Host string
 	// NotAfter is zero when an automatic certificate is not there yet.
@@ -56,14 +73,16 @@ type HostCertificate struct {
 	Automatic bool
 	// Failing is true when the last attempt to obtain an automatic one failed.
 	Failing bool
+	// Client is the name of a certificate for services, which has no host.
+	Client string
 }
 
 // savedCertificate is a row, with the hosts that its workspace serves.
 type savedCertificate struct {
-	Workspace, Name, Chain string
-	PrivateKey             []byte
-	UpdatedAt              time.Time
-	WorkspaceHosts         []string
+	Workspace, Name, Purpose, Chain string
+	PrivateKey                      []byte
+	UpdatedAt                       time.Time
+	WorkspaceHosts                  []string
 }
 
 // owner ties a private key to its row, see keyring.Seal. A name holds no slash.
@@ -86,7 +105,7 @@ func (s *Store) ServedHosts(ctx context.Context, workspace string) ([]string, er
 }
 
 func listCertificates(ctx context.Context, q querier, condition string, args ...any) ([]savedCertificate, error) {
-	rows, err := q.Query(ctx, `SELECT c.workspace, c.name, c.chain, c.private_key, c.updated_at, w.hosts
+	rows, err := q.Query(ctx, `SELECT c.workspace, c.name, c.purpose, c.chain, c.private_key, c.updated_at, w.hosts
 		FROM certificates c JOIN (`+selectServedHosts+`) w ON w.name = c.workspace `+condition+" ORDER BY c.workspace, c.name", args...)
 	if err != nil {
 		return nil, err
@@ -196,8 +215,12 @@ func (s *Store) describe(c savedCertificate) (Certificate, error) {
 		return Certificate{}, err
 	}
 	_, unreadable := s.open(c)
+	hosts := []string{}
+	if c.Purpose == PurposeServer {
+		hosts = parsed.Serves(c.WorkspaceHosts)
+	}
 	return Certificate{
-		Workspace: c.Workspace, Name: c.Name, Description: parsed.Describe(), Hosts: parsed.Serves(c.WorkspaceHosts),
+		Workspace: c.Workspace, Name: c.Name, Purpose: c.Purpose, Description: parsed.Describe(), Hosts: hosts,
 		Readable: unreadable == nil, UpdatedAt: c.UpdatedAt,
 	}, nil
 }
@@ -226,12 +249,16 @@ func (s *Store) addGiven(ctx context.Context, served *Served) error {
 		if err != nil {
 			return err
 		}
-		if len(described.Hosts) == 0 {
+		if c.Purpose == PurposeServer && len(described.Hosts) == 0 {
 			continue
 		}
 		key, err := s.open(c)
 		if err != nil {
 			return fmt.Errorf("the private key of the certificate %s of the workspace %s: %w", c.Name, c.Workspace, err)
+		}
+		if c.Purpose == PurposeClient {
+			served.Clients = append(served.Clients, ServedClient{c.Workspace, c.Name, c.Chain, key})
+			continue
 		}
 		served.Certificates = append(served.Certificates, ServedCertificate{
 			Workspace: c.Workspace, Hosts: described.Hosts, Chain: c.Chain, Key: key, NotAfter: described.NotAfter,
@@ -289,6 +316,10 @@ func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error)
 		if err != nil {
 			return nil, err
 		}
+		if c.Purpose == PurposeClient {
+			all = append(all, HostCertificate{Workspace: c.Workspace, Client: c.Name, NotAfter: parsed.Describe().NotAfter})
+			continue
+		}
 		for _, host := range parsed.Serves(c.WorkspaceHosts) {
 			all = append(all, HostCertificate{Workspace: c.Workspace, Host: host, NotAfter: parsed.Describe().NotAfter})
 		}
@@ -306,21 +337,30 @@ func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error)
 	}
 	// The gateways choose the one that lasts the longest.
 	slices.SortStableFunc(all, func(a, b HostCertificate) int {
-		return cmp.Or(cmp.Compare(a.Workspace, b.Workspace), cmp.Compare(a.Host, b.Host), b.NotAfter.Compare(a.NotAfter))
+		return cmp.Or(cmp.Compare(a.Workspace, b.Workspace), cmp.Compare(a.Host, b.Host), cmp.Compare(a.Client, b.Client), b.NotAfter.Compare(a.NotAfter))
 	})
-	return slices.CompactFunc(all, func(a, b HostCertificate) bool { return a.Workspace == b.Workspace && a.Host == b.Host }), nil
+	return slices.CompactFunc(all, func(a, b HostCertificate) bool {
+		return a.Workspace == b.Workspace && a.Host == b.Host && a.Client == b.Client
+	}), nil
+}
+
+// NewCertificate is what a workspace gives: a certificate with its chain, in PEM, and its
+// key in clear.
+type NewCertificate struct {
+	Purpose, Chain string
+	Key            []byte
 }
 
 // PutCertificate creates or replaces a certificate, and wakes up every control plane.
-func (s *Store) PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (Certificate, error) {
+func (s *Store) PutCertificate(ctx context.Context, workspace, name string, given NewCertificate) (Certificate, error) {
 	if s.keys == nil {
 		return Certificate{}, ErrNoEncryptionKey
 	}
 	c := savedCertificate{Workspace: workspace, Name: name}
 	saved, err := s.changeCertificate(ctx, c, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO certificates (workspace, name, chain, private_key) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (workspace, name) DO UPDATE SET chain = $3, private_key = $4, updated_at = now()`,
-			workspace, name, chain, s.keys.Seal(key, c.owner()))
+		_, err := tx.Exec(ctx, `INSERT INTO certificates (workspace, name, purpose, chain, private_key) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (workspace, name) DO UPDATE SET purpose = $3, chain = $4, private_key = $5, updated_at = now()`,
+			workspace, name, given.Purpose, given.Chain, s.keys.Seal(given.Key, c.owner()))
 		return err
 	})
 	if sqlState(err) == foreignKeyViolation {
@@ -357,6 +397,9 @@ func (s *Store) changeCertificate(ctx context.Context, c savedCertificate, chang
 		if after, err = s.findCertificate(ctx, tx, c); err != nil {
 			return err
 		}
+		if err := checkUnused(ctx, tx, before, after); err != nil {
+			return err
+		}
 		if before == nil {
 			entry.Action = config.ActionCreate
 		} else if after == nil {
@@ -372,6 +415,23 @@ func (s *Store) changeCertificate(ctx context.Context, c savedCertificate, chang
 		return Certificate{}, err
 	}
 	return *after, nil
+}
+
+func isClient(c *Certificate) bool { return c != nil && c.Purpose == PurposeClient }
+
+// checkUnused refuses a change that takes away a certificate that a service names: its
+// calls would fail.
+func checkUnused(ctx context.Context, tx pgx.Tx, before, after *Certificate) error {
+	if !isClient(before) || isClient(after) {
+		return nil
+	}
+	var used bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM entities WHERE workspace = $1 AND kind = 'service' AND spec->>'client_certificate' = $2)`,
+		before.Workspace, before.Name).Scan(&used)
+	if err == nil && used {
+		return ErrCertificateInUse
+	}
+	return err
 }
 
 // findCertificate returns nil when the workspace has no certificate with this name.

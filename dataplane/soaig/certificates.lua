@@ -6,8 +6,12 @@
 --   the one that lasts the longest first.
 --
 -- For a host that has both, the folder of the gateway wins.
+--
+-- The certificates that the gateway shows to services come from the same file of the
+-- control plane, or from the folder of the secrets: one file with the key too.
 local cjson = require "cjson.safe"
 local file = require "soaig.file"
+local secrets = require "soaig.secrets"
 local ssl = require "ngx.ssl"
 local pkey = require "resty.openssl.pkey"
 local x509 = require "resty.openssl.x509"
@@ -24,6 +28,12 @@ local by_name = {}
 local received_by_name = {}
 -- Thumbprint of the account that asks for the certificate of a host. Nil when there is none.
 local challenges
+-- False for a gateway without HTTPS, which has no use for a certificate of its hosts.
+local proves = true
+-- What the gateway shows to services, by "workspace/name": { source, certificate, key, id }.
+local received_clients = {}
+-- The same for the folder of the secrets: { secret, client }.
+local secret_clients = {}
 -- Content of the file that they come from.
 local received
 -- The certificate of the hosts that have no other. nginx reads it when it starts.
@@ -139,6 +149,47 @@ local function index(list)
   return names
 end
 
+--- Certificate for a service, in the form that proxy_ssl_certificate reads from a variable.
+-- `known` is the previous one, kept when this one is unchanged or unusable. nginx would
+-- write in its log a key that it cannot read: this one never reaches it.
+local function load_client(key, certificate, private_key, known)
+  local source = certificate .. private_key
+  if known and known.source == source then
+    return known
+  end
+  local ok, err = parse(certificate, private_key)
+  if not ok then
+    ngx.log(ngx.ERR, "client certificate ", key, " refused: ", err)
+    return known
+  end
+  return { source = source, certificate = "data:" .. certificate, key = "data:" .. private_key, id = ngx.md5(source) }
+end
+
+local function index_clients(list)
+  local clients = {}
+  for _, item in ipairs(list or {}) do
+    local key = item.workspace .. "/" .. item.name
+    clients[key] = load_client(key, item.chain, item.key, received_clients[key])
+  end
+  return clients
+end
+
+--- Certificate that a workspace shows to services, or nil when it has none with this
+-- name. A secret of the gateway wins, as for the hosts.
+function _M.of_client(workspace, name)
+  local key = workspace .. "/" .. name
+  local secret = secrets.get(workspace, name)
+  if not secret then
+    return received_clients[key]
+  end
+  local known = secret_clients[key]
+  if not known or known.secret ~= secret then
+    known = { secret = secret, client = load_client(key, secret, secret, known and known.client) }
+    secret_clients[key] = known
+  end
+  return known.client
+end
+
 --- Reads again the certificates of the control plane. A host whose certificate is broken
 -- keeps its previous one.
 function _M.receive(path)
@@ -152,13 +203,14 @@ function _M.receive(path)
     return
   end
   received, received_by_name, challenges = content, index(document.certificates), document.challenges
+  received_clients = index_clients(document.clients)
   ngx.log(ngx.NOTICE, #document.certificates, " certificates received from the control plane")
 end
 
 --- What an authority must read at this path, before it signs a certificate for the host
 -- (HTTP-01, RFC 8555). Nil for any other request.
 function _M.proof(host, path)
-  local thumbprint = challenges and challenges[host]
+  local thumbprint = proves and challenges and challenges[host] or nil
   local token = thumbprint and path:match("^/%.well%-known/acme%-challenge/([%w_-]+)$")
   return token and token .. "." .. thumbprint
 end
@@ -211,7 +263,8 @@ function _M.report()
 end
 
 --- Reads the certificates in the master process. Every source is optional.
-function _M.init(root, path, default_file)
+function _M.init(root, path, default_file, without_https)
+  proves = not without_https
   read(root, path)
   local certificate = default_file and x509.new(file.read(default_file) or "")
   default = certificate and { host = names_of(certificate)[1] or "default", expires_at = certificate:get_not_after() }

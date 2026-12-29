@@ -74,19 +74,16 @@ describe("runtime", function()
     assert.equal("acl", require("soaig.plugins").get("acl").name)
   end)
 
-  it("reads the certificates of the control plane when it serves HTTPS", function()
+  it("reads the certificates of the control plane", function()
     local getenv = os.getenv
-    local settings = { SOAIG_SNAPSHOT = "/data/snapshot.json", SOAIG_HTTPS = "on" }
+    local settings = { SOAIG_SNAPSHOT = "/data/snapshot.json" }
     rawset(os, "getenv", function(name) return settings[name] end)
     local alone = runtime.received_certificates()
     settings.SOAIG_CONTROL_PLANE = "a:1"
     local linked = runtime.received_certificates()
-    settings.SOAIG_HTTPS = "off"
-    local without_https = runtime.received_certificates()
     rawset(os, "getenv", getenv)
     assert.is_nil(alone)
     assert.equal("/data/certificates.json", linked)
-    assert.is_nil(without_https)
   end)
 
   describe("every second", function()
@@ -267,6 +264,53 @@ describe("runtime", function()
       assert.equal(part .. "_disabled", code(request))
     end
     assert.is_nil(seen.plugin)
+  end)
+
+  describe("with mutual TLS", function()
+    local mtls, real
+
+    before_each(function()
+      mtls, real = require "soaig.mtls", {}
+      for name, value in pairs(mtls) do real[name] = value end
+    end)
+    after_each(function()
+      for name, value in pairs(real) do mtls[name] = value end
+    end)
+
+    it("refuses a client before it tells what is turned off", function()
+      snapshot.route.client_rule, snapshot.route.disabled = "rule", "route"
+      mtls.refuse = function(rule) seen.rule = rule return 421, "misdirected_request", "No." end
+      local request = call("/orders")
+      assert.equal(421, request.exited)
+      assert.equal("misdirected_request", code(request))
+      assert.equal("rule", seen.rule)
+      mtls.refuse = function() end
+      assert.equal("route_disabled", code(call("/orders")))
+    end)
+
+    it("does not call a service without the certificate to show", function()
+      snapshot.service.client_certificate = "partner"
+      local request = call("/orders")
+      assert.equal(503, request.exited)
+      assert.equal("upstream_unavailable", code(request))
+      assert.matches("client certificate partner is missing", request.logs[#request.logs].message)
+    end)
+
+    it("takes part in the handshakes", function()
+      local certificates = require "soaig.certificates"
+      local choose = certificates.choose
+      certificates.choose = function() seen.chosen = true end
+      mtls.ask = function(value) seen.asked = value end
+      mtls.verify_service = function(ctx) seen.ctx = ctx end
+      helpers.request()
+      ngx.ctx.soaig = "ctx"
+      runtime.certificate()
+      runtime.verify_service()
+      certificates.choose = choose
+      assert.is_true(seen.chosen)
+      assert.equal(snapshot, seen.asked)
+      assert.equal("ctx", seen.ctx)
+    end)
   end)
 
   it("answers when it cannot proxy", function()

@@ -92,6 +92,8 @@ paths:
                   $ref: '#/components/schemas/WorkspaceManager'
                 automatic_certificates:
                   $ref: '#/components/schemas/AutomaticCertificates'
+                client_authorities:
+                  $ref: '#/components/schemas/ClientAuthorities'
       responses:
         '201':
           description: The new workspace.
@@ -155,6 +157,8 @@ paths:
                 - manager
               - required:
                 - automatic_certificates
+              - required:
+                - client_authorities
               properties:
                 name:
                   type: string
@@ -167,6 +171,8 @@ paths:
                   $ref: '#/components/schemas/WorkspaceManager'
                 automatic_certificates:
                   $ref: '#/components/schemas/AutomaticCertificates'
+                client_authorities:
+                  $ref: '#/components/schemas/ClientAuthorities'
       responses:
         '200':
           description: The workspace.
@@ -1865,7 +1871,8 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The control plane has no `encryption.key`.
+          description: The control plane has no `encryption.key`, or a service names the client certificate that would
+            become one for the hosts.
           content:
             application/json:
               schema:
@@ -1880,7 +1887,7 @@ paths:
       operationId: deleteCertificate
       summary: Delete a certificate of a workspace
       description: Only an administrator may do this. The gateways then use another certificate that names the host, or
-        their default one.
+        their default one. Refused for a client certificate that a service names.
       responses:
         '204':
           description: Deleted.
@@ -1890,6 +1897,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: A service of the workspace names it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/workspaces/{workspace}/bans/{address}:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -4229,6 +4242,10 @@ components:
           $ref: schemas/service.json#/properties/write_timeout
         read_timeout:
           $ref: schemas/service.json#/properties/read_timeout
+        client_certificate:
+          $ref: schemas/service.json#/properties/client_certificate
+        authorities:
+          $ref: schemas/service.json#/properties/authorities
     ServiceDocument:
       $ref: schemas/service.json
     Route:
@@ -4488,6 +4505,21 @@ components:
         wildcard, and renews it. Whoever turns it on accepts the terms of the authority, Let's Encrypt by default. The
         port 80 of each host must lead to a gateway that serves the workspace in HTTPS.
       type: boolean
+    ClientAuthorities:
+      description: Who signs the certificates that the clients of the workspace must show, for mutual TLS, as
+        certificates in PEM, up to the root. The gateways then refuse a call without a valid one with a 403. The
+        workspace needs a list of hosts, and the gateways must end TLS themselves. Null accepts every client.
+      type:
+      - string
+      - 'null'
+    CertificatePurpose:
+      description: What the gateways use the certificate for. `server` is for the hosts of the workspace. `client` is
+        for the services that name it in `client_certificate`, and that check their clients.
+      type: string
+      enum:
+      - server
+      - client
+      default: server
     Workspace:
       type: object
       required:
@@ -4496,6 +4528,7 @@ components:
       - plugins
       - manager
       - automatic_certificates
+      - client_authorities
       - created_at
       properties:
         name:
@@ -4508,6 +4541,8 @@ components:
           $ref: '#/components/schemas/WorkspaceManager'
         automatic_certificates:
           $ref: '#/components/schemas/AutomaticCertificates'
+        client_authorities:
+          $ref: '#/components/schemas/ClientAuthorities'
         manager_profile:
           type: object
           description: How to contact the manager, for everyone who may read the workspace. Absent without a manager.
@@ -4530,12 +4565,14 @@ components:
       properties:
         certificate:
           type: string
-          description: The certificate in PEM, followed by the ones of its authority. It names a host of the workspace, at
-            least.
+          description: The certificate in PEM, followed by the ones of its authority. For the purpose `server`, it names a
+            host of the workspace, at least.
         private_key:
           type: string
           writeOnly: true
           description: Its private key in PEM, without a password.
+        purpose:
+          $ref: '#/components/schemas/CertificatePurpose'
     AutomaticCertificate:
       type: object
       additionalProperties: false
@@ -4580,6 +4617,7 @@ components:
       additionalProperties: false
       required:
       - name
+      - purpose
       - names
       - hosts
       - issuer
@@ -4591,6 +4629,8 @@ components:
       properties:
         name:
           $ref: '#/components/schemas/Name'
+        purpose:
+          $ref: '#/components/schemas/CertificatePurpose'
         names:
           type: array
           description: The hosts that the certificate names.
@@ -4598,7 +4638,8 @@ components:
             type: string
         hosts:
           type: array
-          description: The hosts of the workspace that the gateways serve with it. Empty when the workspace gave them up.
+          description: The hosts of the workspace that the gateways serve with it. Empty when the workspace gave them up, and for
+            the purpose `client`.
           items:
             type: string
         issuer:

@@ -107,7 +107,7 @@ type Store interface {
 	KeepsCertificates() bool
 	ServedHosts(ctx context.Context, workspace string) ([]string, error)
 	Certificates(ctx context.Context, workspace string) ([]store.Certificate, error)
-	PutCertificate(ctx context.Context, workspace, name, chain string, key []byte) (store.Certificate, error)
+	PutCertificate(ctx context.Context, workspace, name string, given store.NewCertificate) (store.Certificate, error)
 	DeleteCertificate(ctx context.Context, workspace, name string) error
 	AutomaticCertificates(ctx context.Context, workspace string) ([]store.AutomaticCertificate, error)
 	HostCertificates(context.Context) ([]store.HostCertificate, error)

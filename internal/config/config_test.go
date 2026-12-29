@@ -89,7 +89,7 @@ const (
 
 func TestCompileResolvesReferences(t *testing.T) {
 	s := compile(t, parse(t, complete))
-	if s.Format != config.SnapshotFormat || s.Version != 7 {
+	if s.Format != 1 || s.Version != 7 {
 		t.Errorf("format %d, version %d", s.Format, s.Version)
 	}
 	byName := map[string]config.SnapshotService{}

@@ -12,6 +12,15 @@ type certificateList struct {
 	Certificates []certificate `json:"certificates"`
 	// Challenges are the thumbprints to answer to an authority, by host.
 	Challenges map[string]string `json:"challenges,omitempty"`
+	// Clients are the certificates that the gateway shows to services.
+	Clients []client `json:"clients,omitempty"`
+}
+
+type client struct {
+	Workspace string `json:"workspace"`
+	Name      string `json:"name"`
+	Chain     string `json:"chain"`
+	Key       string `json:"key"`
 }
 
 // certificate is in the list before the ones that expire sooner.
@@ -45,6 +54,11 @@ func (p *publication) certificatesOf(cluster string) *syncpb.Certificates {
 	for _, c := range p.served.Challenges {
 		if receives(c.Workspace) {
 			list.Challenges[c.Host] = c.Thumbprint
+		}
+	}
+	for _, c := range p.served.Clients {
+		if receives(c.Workspace) {
+			list.Clients = append(list.Clients, client{c.Workspace, c.Name, c.Chain, string(c.Key)})
 		}
 	}
 	body, _ := json.Marshal(list) // strings only

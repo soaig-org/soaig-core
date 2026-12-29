@@ -2,6 +2,9 @@
 local cjson = require "cjson.safe"
 local encode = require("ngx.base64").encode_base64url
 local pkey = require "resty.openssl.pkey"
+local x509 = require "resty.openssl.x509"
+local altname = require "resty.openssl.x509.altname"
+local x509_name = require "resty.openssl.x509.name"
 
 local real = ngx
 
@@ -167,6 +170,26 @@ function _M.sign(key, header, claims)
     signature = key:sign(signed, "sha256")
   end
   return signed .. "." .. encode(signature)
+end
+
+--- A certificate that signs itself, or that `issuer` signs, and its key.
+function _M.certificate(names, issuer)
+  local key = pkey.new({ type = "EC", curve = "prime256v1" })
+  local cert, alt = x509.new(), altname.new()
+  local subject = x509_name.new():add("CN", names[1] or "nobody")
+  cert:set_pubkey(key)
+  cert:set_version(3)
+  cert:set_not_before(real.time() - 60)
+  cert:set_not_after(real.time() + 3600)
+  cert:set_subject_name(subject)
+  cert:set_issuer_name(issuer and issuer.certificate:get_subject_name() or subject)
+  for _, name in ipairs(names) do
+    alt:add("DNS", name)
+  end
+  cert:set_subject_alt_name(alt)
+  cert:set_basic_constraints({ ca = true })
+  cert:sign(issuer and issuer.key or key)
+  return cert:to_PEM(), key:to_PEM("private"), { certificate = cert, key = key }
 end
 
 function _M.write(content)

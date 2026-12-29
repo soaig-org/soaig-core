@@ -85,6 +85,18 @@
       "maximum": 3600000,
       "default": 60000,
       "description": "Milliseconds without any byte of the answer, for each attempt. Raise it for the gRPC streams and the WebSocket connections that stay silent."
+    },
+    "client_certificate": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "description": "Certificate that the gateway shows to the API, for mutual TLS: the name of a client certificate of the workspace, or of a secret of the gateway that holds the certificate and its key in PEM. With https and grpcs."
+    },
+    "authorities": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536,
+      "contentMediaType": "application/x-pem-file",
+      "description": "Who signs the certificate of the API, when it is not a public authority: their certificates in PEM, up to the root. The public authorities are then not accepted. With https."
     }
   }
 }

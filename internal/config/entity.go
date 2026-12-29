@@ -95,6 +95,10 @@ type ServiceSpec struct {
 	WriteTimeout   int    `json:"write_timeout"`
 	ReadTimeout    int    `json:"read_timeout"`
 	MaxBodySize    int64  `json:"max_body_size,omitempty"`
+	// ClientCertificate is the name of the one that the gateways show to the service.
+	ClientCertificate string `json:"client_certificate,omitempty"`
+	// Authorities are the ones of the service, in PEM, in place of the public ones.
+	Authorities string `json:"authorities,omitempty"`
 }
 
 // RouteSpec is the document of a route. What it leaves out of the retries and

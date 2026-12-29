@@ -37,7 +37,6 @@ func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error)
 	}
 
 	s := &Snapshot{
-		Format:        SnapshotFormat,
 		Version:       version,
 		Services:      []SnapshotService{},
 		Upstreams:     map[string]UpstreamSpec{},
@@ -53,6 +52,7 @@ func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error)
 		s.Routes[i].Plugins = resolve(c.bindings[route.Workspace], route.Service, route.ID)
 	}
 	s.CostBudgets, s.ConsumerCostBudgets = c.budgets.shared, c.budgets.ofConsumers()
+	s.chooseFormat()
 	c.checkCalls(s)
 	c.checkCalled(s)
 	s.GlobalPlugins = append(s.GlobalPlugins, resolve(c.bindings[DefaultWorkspace], "", "")...)
@@ -120,6 +120,7 @@ func (c *compiler) service(e Entity) SnapshotService {
 	spec := decode[ServiceSpec](c, e)
 	spec.Upstream = c.lookup(e, KindUpstream, spec.Upstream)
 	c.checkPath(e, "path", spec.Path)
+	c.checkTLS(e, &spec)
 	if spec.Port == 0 {
 		spec.Port = defaultPorts[spec.Protocol]
 	}

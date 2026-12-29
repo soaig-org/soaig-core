@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
+	"github.com/soaig-org/soaig-core/internal/certificates"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
@@ -53,7 +54,7 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if err := s.validateSettings(r.Context(), body.Settings); err != nil {
 		return err
 	}
-	if err := s.checkAutomatic(body.Settings); err != nil {
+	if err := s.checkTLS(&body.Settings); err != nil {
 		return err
 	}
 	workspace, err := s.Store.CreateWorkspace(r.Context(), body.Name, body.Settings)
@@ -72,11 +73,12 @@ type settingsDocument struct {
 	Plugins json.RawMessage `json:"plugins"`
 	Manager json.RawMessage `json:"manager"`
 	// AutomaticCertificates is nil when it is missing.
-	AutomaticCertificates *bool `json:"automatic_certificates"`
+	AutomaticCertificates *bool           `json:"automatic_certificates"`
+	ClientAuthorities     json.RawMessage `json:"client_authorities"`
 }
 
 func (d *settingsDocument) isEmpty() bool {
-	return d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil
+	return d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil && d.ClientAuthorities == nil
 }
 
 // change replaces the settings that the document names, and keeps the others.
@@ -89,6 +91,9 @@ func (d *settingsDocument) change(settings *store.Settings) error {
 	}
 	if d.Manager != nil && json.Unmarshal(d.Manager, &settings.Manager) != nil {
 		return invalidField("manager", "must be the name of a user, or null for nobody")
+	}
+	if d.ClientAuthorities != nil && json.Unmarshal(d.ClientAuthorities, &settings.ClientAuthorities) != nil {
+		return invalidField("client_authorities", "must be certificates in PEM, or null for no check")
 	}
 	if d.AutomaticCertificates != nil {
 		settings.AutomaticCertificates = *d.AutomaticCertificates
@@ -122,8 +127,8 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if err := s.validateSettings(r.Context(), given); err != nil {
 		return err
 	}
-	if given.AutomaticCertificates {
-		if err := s.checkAutomaticOf(r.Context(), name, &body); err != nil {
+	if given.AutomaticCertificates || body.Hosts != nil || given.ClientAuthorities != nil {
+		if err := s.checkTLSOf(r.Context(), name, &body); err != nil {
 			return err
 		}
 	}
@@ -148,14 +153,49 @@ func (s *server) validateSettings(ctx context.Context, settings store.Settings) 
 	return catalog.ValidatePlugins(settings.Plugins)
 }
 
-// checkAutomaticOf checks the settings of a workspace as they will be.
-func (s *server) checkAutomaticOf(ctx context.Context, name string, body *settingsDocument) error {
+// checkTLSOf checks the settings of a workspace as they will be, and cleans the authorities
+// of the document.
+func (s *server) checkTLSOf(ctx context.Context, name string, body *settingsDocument) error {
 	workspace, err := s.Store.Workspace(ctx, name)
 	if err != nil {
 		return err
 	}
 	_ = body.change(&workspace.Settings) // it was read once already
-	return s.checkAutomatic(workspace.Settings)
+	if body.AutomaticCertificates == nil {
+		workspace.AutomaticCertificates = false // it was checked when it was turned on
+	}
+	if err := s.checkTLS(&workspace.Settings); err != nil {
+		return err
+	}
+	if body.ClientAuthorities != nil {
+		body.ClientAuthorities, _ = json.Marshal(workspace.ClientAuthorities) // a string or null
+	}
+	return nil
+}
+
+func (s *server) checkTLS(settings *store.Settings) error {
+	if err := checkClientAuthorities(settings); err != nil {
+		return err
+	}
+	return s.checkAutomatic(*settings)
+}
+
+// checkClientAuthorities refuses a check that would let nobody in. The gateways know which
+// certificate to ask from the host, before they read any request. It leaves out of the
+// authorities what is around their certificates.
+func checkClientAuthorities(settings *store.Settings) error {
+	if settings.ClientAuthorities == nil {
+		return nil
+	}
+	authorities, err := certificates.ParseAuthorities(*settings.ClientAuthorities)
+	if err != nil {
+		return invalidField("client_authorities", err.Error())
+	}
+	settings.ClientAuthorities = &authorities
+	if len(settings.Hosts) == 0 {
+		return invalidField("client_authorities", "needs a workspace with a list of hosts")
+	}
+	return nil
 }
 
 // checkAutomatic refuses automatic certificates that the control plane could never obtain.

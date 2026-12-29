@@ -52,6 +52,8 @@ var (
 	ErrTooManyCodes = errors.New("too many wrong codes")
 	// ErrTooManyEmails is returned when a user leaves too many codes without answer.
 	ErrTooManyEmails = errors.New("too many codes were sent")
+	// ErrCertificateInUse is returned when a service still names the certificate.
+	ErrCertificateInUse = errors.New("a service shows this certificate")
 	// ErrNoEncryptionKey is returned when a private key cannot be encrypted, or read.
 	ErrNoEncryptionKey = errors.New("the control plane has no encryption key")
 )

@@ -63,4 +63,10 @@ func TestCertificates(t *testing.T) {
 	if got := certificates(t, part); got != `{"certificates":[]}` {
 		t.Errorf("the cluster gets %s", got)
 	}
+	f.store.certify(&store.Served{Clients: []store.ServedClient{
+		{Workspace: "orders", Name: "a", Chain: "c3", Key: []byte("k3")}, {Workspace: "payments", Name: "b", Chain: "c4", Key: []byte("k4")},
+	}})
+	if got := certificates(t, part); got != `{"certificates":[],"clients":[{"workspace":"payments","name":"b","chain":"c4","key":"k4"}]}` {
+		t.Errorf("the cluster gets %s", got)
+	}
 }
