@@ -129,4 +129,13 @@ describe("agent-guard", function()
     assert.is_nil(request.exited)
     assert.matches("no memory", request.logs[1].message)
   end)
+
+  it("ignores the items of a history that are not objects", function()
+    local odd = { 1, "text", cjson.null, true }
+    for operation, messages in pairs({
+      chat = { { role = "assistant", tool_calls = odd } }, messages = { { role = "assistant", content = odd } },
+    }) do
+      assert.has_no.errors(function() history.repeats(operation, { messages = messages }, 3) end)
+    end
+  end)
 end)
