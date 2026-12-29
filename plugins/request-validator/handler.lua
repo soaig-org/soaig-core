@@ -117,13 +117,19 @@ local function check_json(conf, check, size, run)
   return found and blame("body", "body" .. found.place, found.message, found.name)
 end
 
-local function check_body(conf, operation, run)
+--- Type of the body, or nil when the client gives several: the service may read another one.
+local function body_type(content_type)
+  local is_repeated = content_type:gsub('"[^"]*"', ""):find(",", 1, true)
+  return not is_repeated and operations.media_type(content_type) or nil
+end
+
+local function check_body(conf, operation, content_type, run)
   local size = soaig.request.body_size()
   if size == 0 then
     return operation.body.is_required and blame("body", "body", "is required") or nil
   end
-  local media_type = operations.media_type(soaig.request.header("Content-Type") or "")
-  local check = operations.body_check(operation, media_type)
+  local media_type = body_type(content_type or "")
+  local check = media_type and operations.body_check(operation, media_type)
   if not check then
     return blame("media_type", "body", "has a type that this operation does not take")
   end
@@ -153,7 +159,7 @@ local function inspect(conf)
   end
   local headers, run = read_headers(), schemas.start()
   local parts = { path = found, query = read_queries(), header = headers, cookie = read_cookies(headers.cookie) }
-  local wrong = check_parameters(conf, operation, parts, run) or check_body(conf, operation, run)
+  local wrong = check_parameters(conf, operation, parts, run) or check_body(conf, operation, headers["content-type"], run)
   return explain(wrong, run), operation
 end
 

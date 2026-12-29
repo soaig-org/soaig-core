@@ -75,7 +75,7 @@ Clients call the paths of the document, after `base_path`. Without this option, 
 - `on_unknown_operation: pass` lets through what is not in the document, without any check.
 - `on_unknown_query: refuse` also refuses the query parameters that the document does not name.
 - A JSON body that has the same field twice is refused: the service could read the other one.
-- A query parameter or a cookie that is sent twice only suits a schema of type `array`, for the same reason.
+- A query parameter or a cookie that is sent twice only suits a schema of type `array`, for the same reason. A body with several `Content-Type` is refused.
 - `HEAD` follows the description of `GET`. Add the plugin `cors`, which answers before this one, or describe `OPTIONS`.
 - With the plugin `mcp` on the same route, the calls of the tools are checked too.
 

@@ -197,7 +197,11 @@ describe("request-validator", function()
   it("checks the types of the bodies", function()
     assert.equal("body is required.", message(send("POST", "/orders")))
     assert.is_nil(send("POST", "/orders", { body = ("x"):rep(600), headers = { ["Content-Type"] = "text/plain" } }).exited)
-    for _, headers in ipairs({ {}, { ["Content-Type"] = "application/xml" } }) do
+    assert.is_nil(send("POST", "/orders", { body = "x", headers = { ["Content-Type"] = 'text/plain; note="a,b"' } }).exited)
+    for _, headers in ipairs({
+      {}, { ["Content-Type"] = "application/xml" }, { ["Content-Type"] = { "text/plain", "application/json" } },
+      { ["Content-Type"] = "text/plain,application/json" }, { ["Content-Type"] = 'text/plain; note="a, application/json' },
+    }) do
       assert.equal(415, send("POST", "/orders", { body = "x", headers = headers }).exited)
     end
     assert.equal(415, json("GET", "/orders", "{}").exited)
