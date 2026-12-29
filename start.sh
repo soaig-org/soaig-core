@@ -152,10 +152,17 @@ test_waf() {
   compose run --rm test-waf
 }
 
+# test_files IMAGE: nothing is missing in an image of the gateway.
+test_files() {
+  # shellcheck source=tests/image.sh
+  . tests/image.sh
+}
+
 test_stack() {
   say "== Complete stack"
   compose build --quiet test-go
   start gateway control-plane postgres valkey echo
+  test_files soaig-gateway:dev
   example
   compose run --rm --use-aliases test-integration
   # shellcheck source=tests/proxies.sh
@@ -199,6 +206,7 @@ test_chaos() {
 # Tests the images named by SOAIG_GATEWAY_IMAGE and SOAIG_CONTROL_PLANE_IMAGE.
 test_images() {
   say "== Production images"
+  test_files "$SOAIG_GATEWAY_IMAGE"
   compose build --quiet test-go gateway echo
   certificates
   override=tests/compose.release.yml

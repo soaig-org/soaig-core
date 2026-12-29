@@ -39,10 +39,9 @@ packages() {
   curl -fsSL --retry 3 "https://raw.githubusercontent.com/soaig-org/soaig-portal/$commit/package-lock.json" > "$1"
 }
 
-# alpine DOCKERFILE IMAGE: the packages of the image that a Dockerfile starts from.
+# alpine IMAGE: its packages.
 alpine() {
-  image=$(sed -n "s|^FROM \($2[^ ]*\).*|\1|p" "$1")
-  docker run --rm --entrypoint cat "$image" /lib/apk/db/installed > "$work/installed"
+  docker run --rm --entrypoint cat "$1" /lib/apk/db/installed > "$work/installed"
   awk -F: '$1 == "P" { name = $2 } $1 == "L" && $2 != "" { print name " | " $2 }' "$work/installed" | sort -u
 }
 
@@ -64,8 +63,9 @@ jq -r '[.packages | to_entries[] | select(.value.dev or .value.devOptional)
   | select(.value.os | not)
   | {name: .key | sub(".*node_modules/"; ""), license: .value.license}] | group_by(.license)[]
   | "\(map(.name) | unique | join(", ")) | \(.[0].license)"' "$work/lock" > "$work/portal-tools"
-alpine docker/gateway.Dockerfile openresty/openresty > "$work/gateway"
-alpine docker/demo.Dockerfile postgres > "$work/demo"
+docker build --quiet --file docker/gateway.Dockerfile --target system --iidfile "$work/system" . > /dev/null
+alpine "$(cat "$work/system")" > "$work/gateway"
+alpine "$(sed -n 's/^FROM \(postgres[^ ]*\).*/\1/p' docker/demo.Dockerfile)" > "$work/demo"
 
 for list in go waf mapper portal; do
   [ -s "$work/$list" ] || { echo "The list $list is empty" >&2; exit 1; }

@@ -4,6 +4,7 @@
 #
 #   licenses/collect.sh go PACKAGE...
 #   licenses/collect.sh rust FOLDER...    the folders of the crates
+#   licenses/collect.sh pod FOLDER        the documentation of OpenResty
 set -eu
 texts=$(cd "$(dirname "$0")" && pwd)/texts
 
@@ -60,10 +61,23 @@ crates() {
   done
 }
 
+# The Lua libraries and the modules of OpenResty only have their license in their
+# documentation. The one of nginx, of LuaJIT and of PCRE2 is in COPYRIGHT.
+pods() {
+  for path in "$1"/*; do
+    name=${path##*/}
+    [ -f "$path/$name.pod" ] || continue
+    printf '\n================ %s\n\n' "$name"
+    awk '/^=head1/ { wanted = /[Cc]opyright|[Ll]icense/ } wanted && !/^=/ && (NF || last) { print; last = NF }' "$path/$name.pod" \
+      | sed -e 's/E<lt>/</g' -e 's/E<gt>/>/g'
+  done
+}
+
 language=$1
 shift
 case $language in
   go) go_modules "$@" ;;
   rust) crates "$@" ;;
-  *) echo "Usage: licenses/collect.sh go|rust ..." >&2; exit 2 ;;
+  pod) pods "$@" ;;
+  *) echo "Usage: licenses/collect.sh go|rust|pod ..." >&2; exit 2 ;;
 esac

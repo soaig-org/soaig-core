@@ -4,10 +4,6 @@
 ARG GATEWAY_IMAGE=ltoinel/soaig-gateway:latest
 ARG CONTROL_PLANE_IMAGE=ltoinel/soaig-control-plane:latest
 FROM ${GATEWAY_IMAGE} AS gateway
-USER 0
-# The documentation of a library shows an example of a private key, which the search
-# for secrets takes for a real one. The rest stays: it holds the license.
-RUN sed -i '/BEGIN RSA PRIVATE KEY/,/END RSA PRIVATE KEY/d' /usr/local/openresty/pod/lua-resty-rsa-*/*.pod
 FROM ${CONTROL_PLANE_IMAGE} AS control-plane
 
 # The same Alpine as the gateway, whose programs run here as they are.
