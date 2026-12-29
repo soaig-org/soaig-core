@@ -204,7 +204,8 @@ http {
         proxy_ssl_certificate $soaig_client_certificate;
         proxy_ssl_certificate_key $soaig_client_key;
         proxy_ssl_session_reuse off;
-        proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
+        # Each location that calls a service also has proxy_ssl_verify_by_lua_block, which
+        # nginx does not take from here: without it, only public authorities are accepted.
 
         location / {
             set $soaig_scheme http;
@@ -225,6 +226,7 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -241,6 +243,7 @@ http {
             # The service is down or slow, has no room left, or refuses the key of the
             # gateway. 520 to 524 come from Cloudflare, 529 from Anthropic.
             error_page 401 402 403 408 429 500 502 503 504 520 521 522 523 524 529 = @fallback;
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -252,6 +255,7 @@ http {
             body_filter_by_lua_block { require("soaig.runtime").body_filter() }
             log_by_lua_block { require("soaig.runtime").log() }
 
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
@@ -269,6 +273,7 @@ http {
             internal;
             header_filter_by_lua_block { require("soaig.runtime").held_header_filter() }
             body_filter_by_lua_block { require("soaig.runtime").held_body_filter() }
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
             proxy_pass $soaig_scheme://soaig_upstream$soaig_uri;
         }
 
