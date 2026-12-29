@@ -233,4 +233,20 @@ describe("token-budget", function()
     assert.is_nil(request.exited)
     assert.matches("no memory", request.logs[1].message)
   end)
+
+  it("counts the whole network of an IPv6 client", function()
+    local conf = prepare({ { window = "day", tokens = 10 } })
+    local function status(ip)
+      request = helpers.context({ var = { remote_addr = ip } })
+      request.time = function() return now end
+      soaig.llm.start({ operation = "chat", request = {} })
+      plugin.access(conf)
+      return request.exited
+    end
+    assert.is_nil(status("2001:db8:1:2::1"))
+    finish(conf, usage(10, 0))
+    assert.equal(429, status("2001:db8:1:2:ffff::9"))
+    assert.is_nil(status("2001:db8:1:3::1"))
+    assert.is_nil(status("unix:"))
+  end)
 end)

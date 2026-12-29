@@ -1,5 +1,5 @@
 name: key-auth
-version: 0.2.0
+version: 0.2.1
 author: Soaig
 summary: Identifies the consumer from an API key.
 category: authentication
@@ -7,4 +7,4 @@ priority: 1000
 phases: [access]
 scopes: [global, service, route]
 protocols: [http, grpc]
-soaig: ">=0.1.0 <1.0.0"
+soaig: ">=0.11.0 <1.0.0"

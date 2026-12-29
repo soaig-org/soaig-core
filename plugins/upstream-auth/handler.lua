@@ -6,7 +6,7 @@ local soaig = require "soaig"
 
 -- After the plugins that may refuse the request or change its headers. Also after
 -- llm-proxy, for the providers of models that want OAuth.
-local _M = { name = "upstream-auth", version = "0.1.1", priority = 740 }
+local _M = { name = "upstream-auth", version = "0.1.2", priority = 740 }
 
 -- Grants by application and secret: they outlive a change of the configuration.
 local grants = assert(lrucache.new(1000))
@@ -70,6 +70,7 @@ local function present(conf, value)
   -- What identifies the client at the gateway is not for the service.
   soaig.request.clear_header("Authorization")
   soaig.request.clear_header("Cookie")
+  soaig.request.mark_secret(conf.query_name or conf.header_name)
   if conf.query_name then
     soaig.request.change_query({}, { [conf.query_name] = value })
   else

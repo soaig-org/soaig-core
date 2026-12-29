@@ -121,4 +121,15 @@ describe("rate-limiting", function()
     assert.is_nil(request.exited)
     assert.matches("no memory", request.logs[1].message)
   end)
+
+  it("counts the whole network of an IPv6 client", function()
+    local conf = prepare({ { window = "minute", limit = 1 } })
+    local function status(ip)
+      return call(conf, { var = { remote_addr = ip } }).exited
+    end
+    assert.is_nil(status("2001:db8:1:2::1"))
+    assert.equal(429, status("2001:db8:1:2:ffff::9"))
+    assert.is_nil(status("2001:db8:1:3::1"))
+    assert.is_nil(status("unix:"))
+  end)
 end)

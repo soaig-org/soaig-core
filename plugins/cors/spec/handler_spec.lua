@@ -42,4 +42,17 @@ describe("cors", function()
     local _, status = call({ origins = { "*" } }, {}, "OPTIONS")
     assert.is_nil(status)
   end)
+
+  it("decides alone, whatever the service answers", function()
+    local conf = cors.prepare({ origins = { "https://app.com" }, methods = { "GET" }, credentials = false })
+    local function answer(origin)
+      local request = helpers.context({ headers = { Origin = origin } })
+      request.header["Access-Control-Allow-Origin"] = "*"
+      request.header["Access-Control-Allow-Credentials"] = "true"
+      cors.header_filter(conf)
+      return request.header
+    end
+    assert.same({ Vary = "Origin" }, answer("https://other.com"))
+    assert.same({ Vary = "Origin", ["Access-Control-Allow-Origin"] = "https://app.com" }, answer("https://app.com"))
+  end)
 end)

@@ -3,15 +3,15 @@
 local cjson = require "cjson.safe"
 local soaig = require "soaig"
 
-local _M = { name = "fluent-bit", version = "0.3.1", priority = 20 }
+local _M = { name = "fluent-bit", version = "0.3.2", priority = 20 }
 
 -- Fluent Bit refuses more than 4 MB at once by default.
 local BATCH_BYTES = 1024 * 1024
 
 local HIDDEN = "[hidden]"
 local ALWAYS_HIDDEN = {
-  "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key",
-  "access_token", "api_key", "apikey", "token",
+  "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key", "x-goog-api-key",
+  "access_token", "refresh_token", "id_token", "api_key", "apikey", "token", "client_secret", "password",
 }
 
 local PARTS = { "request_headers", "query_parameters", "request_body", "response_headers", "response_body" }
@@ -97,7 +97,7 @@ end
 local function hide(values, hidden)
   local result = {}
   for name, value in pairs(values) do
-    result[name] = hidden[name:lower()] and HIDDEN or value
+    result[name] = (hidden[name:lower()] or soaig.request.is_secret(name)) and HIDDEN or value
   end
   return result
 end

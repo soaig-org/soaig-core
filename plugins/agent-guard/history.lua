@@ -12,6 +12,7 @@ local readers = {}
 
 function readers.chat(message, calls)
   for _, call in ipairs(list(message.tool_calls)) do
+    call = list(call)
     local tool = list(call["function"] or call.custom)
     calls[#calls + 1] = { name = tool.name, input = tool.arguments or tool.input }
   end
@@ -28,6 +29,7 @@ end
 function readers.messages(message, calls)
   local results = false
   for _, block in ipairs(list(message.content)) do
+    block = list(block)
     if block.type == "tool_use" then
       calls[#calls + 1] = { name = block.name, input = block.input }
     end

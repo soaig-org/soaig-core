@@ -1,5 +1,5 @@
 name: agent-guard
-version: 0.1.1
+version: 0.1.2
 author: Soaig
 summary: Stops an AI agent that loops, or whose session is too long.
 category: AI
