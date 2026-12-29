@@ -46,7 +46,8 @@ control_plane() {
   SOAIG_ADMIN_TOKEN=$(random)
   SOAIG_DATABASE_URL="postgres://soaig@/postgres?host=$run" SOAIG_ADMIN_TOKEN=$SOAIG_ADMIN_TOKEN \
     SOAIG_ADMIN_LISTEN=127.0.0.1:8001 SOAIG_SYNC_LISTEN=127.0.0.1:8005 \
-    SOAIG_TLS_DIR="$run/tls/control-plane" SOAIG_UPDATE_CHECK=off soaig-control-plane > /dev/null &
+    SOAIG_TLS_DIR="$run/tls/control-plane" SOAIG_UPDATE_CHECK=off \
+    SOAIG_MARKETPLACE="$here/marketplace" soaig-control-plane > /dev/null &
   until_ready wget -qO- http://127.0.0.1:8001/readyz
 }
 

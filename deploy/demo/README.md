@@ -15,6 +15,7 @@ The home page gives visitors a button that opens the portal, and three things to
 | --- | --- |
 | Workspace `default` | A bookshop: keys, groups, quotas, and a firewall with bans. See [`bookshop.yaml`](bookshop.yaml) |
 | Workspace `assistant` | A false model with a token budget for each person, and the catalog as MCP tools. See [`assistant.yaml`](assistant.yaml) |
+| Marketplace | The catalog of the plugins, as it was when the image was built. Nobody can install one |
 | Traffic | Only the one of the visitors: the demonstration sends nothing by itself |
 
 ## What protects it

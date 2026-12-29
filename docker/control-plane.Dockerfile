@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#f2af2c39446e96206c1e2d928965d54b0b6f5b6b .
+ADD https://github.com/soaig-org/soaig-portal.git#55539f54c0dc3050894e756467dfdc60cabf706d .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
 # Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
@@ -36,7 +36,7 @@ VOLUME /var/cache/go-build
 ENTRYPOINT ["soaig-watch", "/src", "sh", "-c", "go build -o /tmp/soaig-control-plane ./cmd/soaig-control-plane && exec /tmp/soaig-control-plane"]
 
 FROM source AS build
-ARG TARGETOS TARGETARCH VERSION=0.10.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.11.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-control-plane

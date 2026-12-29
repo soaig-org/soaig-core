@@ -290,6 +290,9 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 }
 
 func newAdminServer(options adminapi.Options, tlsConfig *tls.Config) *http.Server {
+	// Without this list, a server that starts with its port in HTTP offers HTTP/2 on the one in
+	// HTTPS, then does not understand it.
+	tlsConfig.NextProtos = []string{"h2", "http/1.1"}
 	return &http.Server{
 		TLSConfig:         tlsConfig,
 		Handler:           adminapi.New(options),

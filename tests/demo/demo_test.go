@@ -85,6 +85,8 @@ func TestVisitorsOnlyRead(t *testing.T) {
 		{"POST", "/v1/workspaces/default/routes"},
 		{"DELETE", "/v1/workspaces/default/routes/books"},
 		{"DELETE", "/v1/workspaces/default/bans/192.0.2.14"},
+		{"POST", "/v1/installed-plugins"},
+		{"PUT", "/v1/installed-plugins/oidc"},
 		{"PUT", "/v1/me/password"},
 		{"POST", "/v1/me/tokens"},
 		{"DELETE", "/v1/me/tokens/visitors"},
@@ -99,6 +101,14 @@ func TestVisitorsOnlyRead(t *testing.T) {
 	// The control plane refuses by itself what only an administrator may read, whatever
 	// the token that the visitor sends.
 	ask(t, "GET", "/v1/users", "", map[string]string{"Authorization": "Bearer " + visitorKey}, 403)
+}
+
+func TestMarketplace(t *testing.T) {
+	var offered struct{ Items []struct{ Name string } }
+	read(t, "/v1/marketplace", &offered)
+	if len(offered.Items) == 0 {
+		t.Error("the marketplace is empty")
+	}
 }
 
 func TestSignIn(t *testing.T) {

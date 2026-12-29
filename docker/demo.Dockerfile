@@ -21,6 +21,10 @@ COPY --from=gateway /usr/share/licenses/soaig /usr/share/licenses/soaig-gateway
 COPY --from=control-plane /usr/share/licenses/soaig /usr/share/licenses/soaig-control-plane
 COPY licenses/texts/postgresql.txt /usr/share/licenses/postgresql/COPYRIGHT
 COPY deploy/demo /opt/demo
+# The catalog that visitors look at, without the packages: nothing can be installed from it.
+ADD --chmod=755 --checksum=sha256:1529f1136adbae8d9e7b4548624525140b492a3a9123f397fa4a9a61495f58ff \
+  https://raw.githubusercontent.com/soaig-org/soaig-marketplace/ce83f29f65dbc8bbe1780bf8320502cd6dc9c497/marketplace.json \
+  /opt/demo/marketplace/
 # The corrections of Alpine since this version of PostgreSQL. Nothing uses gosu here.
 RUN apk upgrade --no-cache && rm /usr/local/bin/gosu
 # initdb refuses a user without a name.

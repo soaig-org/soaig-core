@@ -263,7 +263,7 @@ func (s *server) fleetRoutes() []route {
 func (s *server) pluginRoutes() []route {
 	return []route{
 		{"GET /v1/plugins", signedIn, s.listPlugins},
-		{"GET /v1/marketplace", administrator, s.listMarketplace},
+		{"GET /v1/marketplace", signedIn, s.listMarketplace},
 		{"GET /v1/installed-plugins", signedIn, s.listInstalledPlugins},
 		{"POST /v1/installed-plugins", administrator, s.uploadPlugin},
 		{"PUT /v1/installed-plugins/{name}", administrator, s.installPlugin},

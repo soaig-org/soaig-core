@@ -461,6 +461,10 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
 		{"plugin", `{"name":"p","plugin":"redirect","config":{"status":301}}`, "config"},
 		{"plugin", `{"name":"p","plugin":"redirect","config":{"host":"a.test/b"}}`, "config.host"},
+		{"plugin", `{"name":"p","plugin":"request-validator","service":"s"}`, "config"},
+		{"plugin", `{"name":"p","plugin":"request-validator","service":"s","config":{"document":{"swagger":"2.0","paths":{"/":{}}}}}`, "config.document"},
+		{"plugin", `{"name":"p","plugin":"tool-acl","service":"s","config":{"rules":[{"tools":["*"]}]}}`, "config.rules.0"},
+		{"plugin", `{"name":"p","plugin":"tool-acl","service":"s","config":{"everyone":["*_order"]}}`, "config.everyone.0"},
 		{"route", `{"name":"r","service":"s","paths":["/"],"schemes":["ftp"]}`, "schemes.0"},
 		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
@@ -469,6 +473,7 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"secret-mask","service":"s","config":{"types":["phone"]}}`, "config.types"},
 		{"plugin", `{"name":"p","plugin":"semantic-cache","service":"s","config":{"ttl":60,"embeddings":{"provider":"ollama","model":"m"}}}`, "judge"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
+		{"plugin", `{"name":"p","plugin":"webhook-signature","service":"s","config":{"provider":"github"}}`, "secret"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header_name":"Host"}}`, "config.header_name"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query_name":"b"}}`, "config.query_name"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query_name":"b","scheme":"c"}}`, "config.scheme"},
@@ -754,7 +759,7 @@ var besideRequests = []string{"prepare", "secrets", "init", "every_second", "rep
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 34 || infos[0].Name != "acl" {
+	if len(infos) != 37 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

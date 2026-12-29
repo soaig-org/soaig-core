@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/request-validator.json",
+  "title": "request-validator",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["document"],
+  "properties": {
+    "mode": {
+      "description": "`detect` writes in the logs what does not respect the document, and lets it pass. `block` refuses it. Start with the first, to find what the document forgets.",
+      "enum": ["detect", "block"],
+      "default": "detect"
+    },
+    "document": {
+      "description": "OpenAPI 3 document of the API, in JSON. Its references must stay inside it.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["openapi", "paths"],
+      "properties": {
+        "openapi": {
+          "description": "Version of OpenAPI, 3.0 or later. Convert a Swagger 2 document first.",
+          "type": "string",
+          "pattern": "^3\\.[0-9]"
+        },
+        "paths": {
+          "description": "Operations of the API, by path.",
+          "type": "object",
+          "additionalProperties": true,
+          "minProperties": 1
+        }
+      }
+    },
+    "base_path": {
+      "description": "What clients write before the paths of the document: `/shop` when they call /shop/orders and the document says /orders. Without it, the path of the first server of the document.",
+      "type": "string",
+      "pattern": "^/[^\\s?#{}]*$"
+    },
+    "on_unknown_operation": {
+      "description": "In the mode `block`, what happens to a path or a method that the document does not have.",
+      "enum": ["refuse", "pass"],
+      "default": "refuse"
+    },
+    "on_unknown_query": {
+      "description": "In the mode `block`, what happens to a query parameter that the document does not have.",
+      "enum": ["refuse", "pass"],
+      "default": "pass"
+    },
+    "max_body_size": {
+      "description": "Largest JSON body to check, in bytes. The mode `block` refuses a larger one.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "default": 1048576
+    }
+  }
+}
