@@ -1,0 +1,5 @@
+# Read by OSV-Scanner and by the OpenSSF Scorecard. Any other advisory is still reported.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-06-30
+reason = "chrono is not maintained any more, but has no known vulnerability. zentinel-modsec needs it, up to its last version, 0.20.0."
