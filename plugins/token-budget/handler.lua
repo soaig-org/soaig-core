@@ -5,7 +5,7 @@ local soaig = require "soaig"
 
 local ceil = math.ceil
 
-local _M = { name = "token-budget", version = "0.2.2", priority = 760 }
+local _M = { name = "token-budget", version = "0.2.3", priority = 760 }
 
 -- A counter outlives its window, for the calls that end after it.
 local MARGIN_SECONDS = 3600
@@ -32,9 +32,15 @@ local function weigh(conf, usage)
   return ceil(total)
 end
 
+--- Name of an address. An IPv6 client can change its address at will inside its /64.
+local function holder_of(ip)
+  local address = soaig.addresses.parse(ip)
+  return address and soaig.addresses.holder(address) or ip
+end
+
 local function identity()
   local consumer = soaig.consumer.get()
-  return consumer and "consumer:" .. consumer.id or "ip:" .. soaig.request.ip()
+  return consumer and "consumer:" .. consumer.id or "ip:" .. holder_of(soaig.request.ip())
 end
 
 --- The budgets of the client, in their current windows.

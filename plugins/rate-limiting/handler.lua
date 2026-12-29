@@ -7,7 +7,7 @@ local soaig = require "soaig"
 local ceil = math.ceil
 local floor = math.floor
 
-local _M = { name = "rate-limiting", version = "0.2.0", priority = 900 }
+local _M = { name = "rate-limiting", version = "0.2.1", priority = 900 }
 
 local SECONDS = { second = 1, minute = 60, hour = 3600, day = 86400 }
 
@@ -23,6 +23,12 @@ function _M.prepare(config)
     hide_headers = config.hide_headers,
     shared = config.shared,
   }
+end
+
+--- Name of an address. An IPv6 client can change its address at will inside its /64.
+local function holder_of(ip)
+  local address = soaig.addresses.parse(ip)
+  return address and soaig.addresses.holder(address) or ip
 end
 
 --- Who the request is counted for, and whether it is an address.
@@ -43,7 +49,7 @@ local function identity(conf)
     end
   end
   -- Anonymous traffic is always counted per address.
-  return "ip:" .. soaig.request.ip(), true
+  return "ip:" .. holder_of(soaig.request.ip()), true
 end
 
 --- Counts the request in one window. Returns whether it fits.

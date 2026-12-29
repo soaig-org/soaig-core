@@ -22,7 +22,7 @@ plugins:
       shared: true
 ```
 
-The first plugin applies to each consumer, with a count of its own. The second one replaces it for `ann`. Requests without consumer are counted by IP address. Every option is in [`schema.json`](schema.json).
+The first plugin applies to each consumer, with a count of its own. The second one replaces it for `ann`. Requests without consumer are counted by IP address, and an IPv6 address with its whole /64. Every option is in [`schema.json`](schema.json).
 
 ## How it counts
 
