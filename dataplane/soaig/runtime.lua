@@ -39,7 +39,7 @@ local BUNDLED = {
   "http-log", "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "oidc", "opentelemetry",
   "pricing", "prometheus", "rate-limiting", "redirect", "request-size-limiting", "request-transformer",
   "response-cache", "response-transformer", "semantic-cache", "siem", "token-budget", "tool-acl", "under-attack",
-  "upstream-auth", "waf",
+  "upstream-auth", "waf", "webhook-signature",
 }
 
 local ERRORS = {

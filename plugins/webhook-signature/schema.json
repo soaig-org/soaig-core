@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/webhook-signature.json",
+  "title": "webhook-signature",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["provider", "secret"],
+  "properties": {
+    "provider": {
+      "description": "Who sends the webhooks: `github`, `stripe` or `slack`.",
+      "enum": ["github", "stripe", "slack"]
+    },
+    "secret": {
+      "description": "Name of the file that holds the signing secret given by the provider, in the folder of the workspace in SOAIG_SECRETS_DIR.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+    },
+    "max_age": {
+      "description": "Seconds during which a signature of `stripe` or `slack` is accepted. After that, nobody can send the same webhook again. `github` does not sign the time.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400,
+      "default": 300
+    }
+  }
+}
