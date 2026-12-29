@@ -10,7 +10,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | --- | --- |
 | `dataplane/soaig/` | Gateway: phases (`runtime.lua`), router, balancer, plugin engine, SDK (`init.lua`) |
 | `dataplane/nginx/` | nginx configuration |
-| `plugins/<name>/` | Official plugins: `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
+| `plugins/<name>/` | Official plugins: `README.md`, `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
 | `waf/` | `soaig-waf`, engine of the plugin `waf`, in Rust: zentinel-modsec and the OWASP rules. `reference/` compares it with Coraza |
 | `mapper/` | `soaig-mapper`, engine of the plugin `data-mapper`, in Rust: filters of jq, on jaq |

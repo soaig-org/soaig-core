@@ -753,6 +753,16 @@ func (o option) undescribed(path string) []string {
 	return names
 }
 
+// Every folder explains its plugin: the other README files link to it.
+func TestPluginsHaveReadme(t *testing.T) {
+	for _, info := range catalog(t).Plugins() {
+		text, err := os.ReadFile("../../plugins/" + info.Name + "/README.md")
+		if err != nil || !strings.HasPrefix(string(text), "# "+info.Name+"\n") {
+			t.Errorf("%s: README.md is missing or does not start with its name", info.Name)
+		}
+	}
+}
+
 // besideRequests names the functions of a handler that are not phases of a request.
 var besideRequests = []string{"prepare", "secrets", "init", "every_second", "report"}
 
