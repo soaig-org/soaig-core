@@ -45,18 +45,28 @@ local function read_queries()
   return queries
 end
 
+--- Joins the headers that the client repeats, as the service may do.
 local function read_headers()
   local headers = {}
   for name, value in pairs(soaig.request.headers()) do
-    headers[name] = type(value) == "table" and table.concat(value, ", ") or value
+    headers[name] = type(value) == "table" and table.concat(value, name == "cookie" and "; " or ", ") or value
   end
   return headers
 end
 
+--- A cookie sent several times holds a list, like a query parameter: the service may read any
+-- of its values.
 local function read_cookies(text)
   local cookies = {}
-  for name, value in (text or ""):gmatch("([^=;%s]+)=([^;]*)") do
-    cookies[name] = cookies[name] or value
+  for pair in (text or ""):gmatch("[^;]+") do
+    local name, value = pair:match("^([^=]*)=%s*(.*)$")
+    name = name and name:gsub("%s+", "")
+    local known = name and cookies[name]
+    if type(known) == "table" then
+      known[#known + 1] = value
+    elseif name then
+      cookies[name] = known and { known, value } or value
+    end
   end
   return cookies
 end

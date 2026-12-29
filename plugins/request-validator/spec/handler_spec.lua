@@ -103,7 +103,7 @@ describe("request-validator", function()
       assert.is_nil(send("GET", path).exited, path)
     end
     assert.is_nil(send("HEAD", "/orders").exited)
-    assert.is_nil(send("GET", "/orders", { headers = { Cookie = "a=1; session=abc", ["X-Tenant"] = "4", ["X-Range"] = "from=1" } }).exited)
+    assert.is_nil(send("GET", "/orders", { headers = { Cookie = "a=1; b; session=abc", ["X-Tenant"] = "4", ["X-Range"] = "from=1" } }).exited)
   end)
 
   it("refuses the parameters that do not suit", function()
@@ -124,7 +124,9 @@ describe("request-validator", function()
       ["query.where must be of type object."] = { args = { where = "{" } },
       ["query.where must be of type object. "] = { args = { where = { "{}", "{}" } } },
       ["query.level does not match any of the forms of the document."] = { args = { level = "3" } },
-      ["cookie.session must have at least 3 characters."] = { headers = { Cookie = "session=a; session=abc" } },
+      ["cookie.session must have at least 3 characters."] = { headers = { Cookie = "a=1; session = a" } },
+      ["cookie.session must be of type string."] = { headers = { Cookie = "session=abc; session=a; session=abc" } },
+      ["cookie.session must be of type string. "] = { headers = { Cookie = { "session=abc", "session=a" } } },
       ["header.X-Tenant must be of type integer."] = { headers = { ["X-Tenant"] = { "1", "2" } } },
       ["header.X-Range.from must be of type integer."] = { headers = { ["X-Range"] = "from=a" } },
     }) do
