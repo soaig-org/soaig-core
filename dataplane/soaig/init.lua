@@ -396,6 +396,20 @@ function soaig.request.annotate(name, value)
   ctx.annotations[name] = value
 end
 
+--- Tells the plugins that write logs that a header or a query parameter of this request
+-- holds a secret, because of the configuration and whatever its name.
+function soaig.request.mark_secret(name)
+  local ctx = context()
+  ctx.secret_names = ctx.secret_names or {}
+  ctx.secret_names[name:lower()] = true
+end
+
+--- Tells whether a plugin marked this header or query parameter as a secret.
+function soaig.request.is_secret(name)
+  local names = context().secret_names
+  return names ~= nil and names[name:lower()] == true
+end
+
 --- Address of the target and how long it took. The last ones, when the request was
 -- tried on several targets.
 local function last_target(var)
