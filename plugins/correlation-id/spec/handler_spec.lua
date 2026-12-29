@@ -29,4 +29,8 @@ describe("correlation-id", function()
   it("can stay silent", function()
     assert.is_nil(select(2, call({ echo = false })))
   end)
+
+  it("sends one identifier when the client repeats the header", function()
+    assert.same({ "abc-1", "abc-1" }, { call({ accept_client_id = true, echo = true }, { "abc-1", 'a"b' }) })
+  end)
 end)

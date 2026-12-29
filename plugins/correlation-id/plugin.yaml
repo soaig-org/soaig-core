@@ -1,5 +1,5 @@
 name: correlation-id
-version: 0.2.0
+version: 0.2.1
 author: Soaig
 summary: Adds an identifier to follow a request across services.
 category: observability
