@@ -3,12 +3,15 @@
 -- no effect on traffic.
 local bans = require "soaig.bans"
 local cost_budgets = require "soaig.cost_budgets"
+local mtls = require "soaig.mtls"
 local plugins = require "soaig.plugins"
 local router = require "soaig.router"
 
 local _M = {}
 
-_M.FORMAT = 1
+-- The control plane only writes 2 when the document asks for mutual TLS: a gateway that
+-- does not know it must refuse the document, rather than forget to check the clients.
+_M.FORMAT = 2
 
 local function gcd(a, b)
   while b ~= 0 do
@@ -58,19 +61,40 @@ local function seconds(milliseconds)
   return milliseconds and milliseconds / 1000
 end
 
-local function compile_service(service, upstreams)
-  local targets, checked
-  if service.upstream then
-    local upstream = upstreams[service.upstream]
-    if not upstream then
-      return nil, "service '" .. service.name .. "' uses an unknown upstream"
-    end
-    targets, checked = upstream.targets, upstream.health_check ~= nil
-  else
-    targets = { { host = service.host, port = service.port, weight = 1 } }
+--- Whom a service must be signed by, when it is not a public authority, and the name of
+-- its connections. A connection checked with some authorities is not good for others.
+local function compile_trust(service, tls)
+  if not service.authorities then
+    return { pool = tls and service.host or nil }
   end
+  local authorities, err = mtls.compile_authorities(service.authorities)
+  if not authorities then
+    return nil, "authorities of service '" .. service.name .. "': " .. err
+  end
+  return { authorities = authorities, pool = service.host .. "|" .. ngx.md5(service.authorities) }
+end
 
+--- Addresses of a service, and whether they are checked. Nil when its upstream does not exist.
+local function targets_of(service, upstreams)
+  if not service.upstream then
+    return { { host = service.host, port = service.port, weight = 1 } }
+  end
+  local upstream = upstreams[service.upstream]
+  if upstream then
+    return upstream.targets, upstream.health_check ~= nil
+  end
+end
+
+local function compile_service(service, upstreams)
+  local targets, checked = targets_of(service, upstreams)
+  if not targets then
+    return nil, "service '" .. service.name .. "' uses an unknown upstream"
+  end
   local tls = service.protocol == "https" or service.protocol == "grpcs"
+  local trust, err = compile_trust(service, tls)
+  if not trust then
+    return nil, err
+  end
   local default_port = tls and 443 or 80
   local host_header = service.host
   if service.port ~= default_port then
@@ -86,6 +110,9 @@ local function compile_service(service, upstreams)
     tls = tls,
     host = service.host,
     host_header = host_header,
+    client_certificate = service.client_certificate,
+    trusted = trust.authorities,
+    pool = trust.pool,
     path = service.path or "/",
     connect_timeout = seconds(service.connect_timeout),
     write_timeout = seconds(service.write_timeout),
@@ -150,6 +177,7 @@ local function compile_route(route, services, prepared)
   }
 end
 
+--- Routes, an error, and what the clients of their hosts must show.
 local function compile_routes(document, services, prepared, budgets)
   local routes = {}
   for i, route in ipairs(document.routes or {}) do
@@ -160,7 +188,11 @@ local function compile_routes(document, services, prepared, budgets)
     end
     routes[i].cost_budgets = cost_budgets.of_route(budgets, routes[i])
   end
-  return routes
+  local client_rules, err = mtls.compile_clients(document.client_authorities, routes)
+  if err then
+    return nil, err
+  end
+  return routes, nil, client_rules
 end
 
 --- Services by workspace, then by name.
@@ -219,7 +251,7 @@ end
 
 --- Builds the runtime configuration. Returns nil and a message on error.
 function _M.build(document)
-  if type(document) ~= "table" or document.format ~= _M.FORMAT then
+  if type(document) ~= "table" or (document.format ~= 1 and document.format ~= _M.FORMAT) then
     return nil, "unsupported snapshot format"
   end
   local services, err = compile_services(document)
@@ -229,8 +261,8 @@ function _M.build(document)
   -- Plugin configurations by binding: one binding may serve many routes.
   local prepared = {}
   local budgets = cost_budgets.read(document)
-  local routes
-  routes, err = compile_routes(document, services, prepared, budgets)
+  local routes, client_rules
+  routes, err, client_rules = compile_routes(document, services, prepared, budgets)
   if not routes then
     return nil, err
   end
@@ -256,6 +288,7 @@ function _M.build(document)
     plugins = prepared,
     secrets = index_secrets(document, prepared),
     cost_budgets = budgets,
+    client_rules = client_rules,
   }
 end
 

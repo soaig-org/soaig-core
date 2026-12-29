@@ -49,7 +49,7 @@ end)
 
 describe("snapshot.build", function()
   it("refuses other formats", function()
-    for _, document in ipairs({ false, "text", {}, { format = 2 } }) do
+    for _, document in ipairs({ false, "text", {}, { format = 3 } }) do
       local built, err = snapshot.build(document)
       assert.is_nil(built)
       assert.equal("unsupported snapshot format", err)
@@ -92,6 +92,32 @@ describe("snapshot.build", function()
         format = 1, version = 1, services = { service({ protocol = case[1], port = case[2] }) }, routes = { route() },
       })
       assert.equal(case[3], built.routes[1].service.host_header)
+    end
+  end)
+
+  it("prepares mutual TLS", function()
+    local authority = helpers.certificate({ "ca.test" })
+    local document = {
+      format = 2, routes = { route({ hosts = { "a.test" } }) }, client_authorities = { default = authority },
+      services = { service({ protocol = "https", client_certificate = "partner", authorities = authority }) },
+    }
+    local built = snapshot.build(document)
+    assert.equal(built.routes[1].client_rule, built.client_rules["a.test"])
+    local secured = built.services.s1
+    assert.equal("partner", secured.client_certificate)
+    assert.is_not_nil(secured.trusted)
+    assert.matches("^orders%.local|%x+$", secured.pool)
+
+    document.client_authorities.default = "x"
+    assert.matches("^authorities of the clients of workspace 'default'", select(2, snapshot.build(document)))
+    document.services[1].authorities = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----"
+    assert.matches("^authorities of service 'orders'", select(2, snapshot.build(document)))
+  end)
+
+  it("names the connections of the services that use TLS", function()
+    for protocol, pool in pairs({ http = false, https = "orders.local", grpcs = "orders.local" }) do
+      local built = snapshot.build({ format = 1, services = { service({ protocol = protocol }) } })
+      assert.equal(pool or nil, built.services.s1.pool)
     end
   end)
 

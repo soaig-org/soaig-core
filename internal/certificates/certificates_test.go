@@ -1,6 +1,7 @@
 package certificates_test
 
 import (
+	"crypto/x509"
 	"errors"
 	"slices"
 	"strings"
@@ -80,6 +81,49 @@ func TestServes(t *testing.T) {
 		content, _ := testcert.New(t, tomorrow, strings.Fields(test.names)...)
 		if got := strings.Join(parse(t, content).Serves(strings.Fields(test.hosts)), " "); got != test.want {
 			t.Errorf("%s for %s: got %q, want %q", test.names, test.hosts, got, test.want)
+		}
+	}
+}
+
+func TestCheckClient(t *testing.T) {
+	authority := testcert.NewAuthority(t, "Root", nil)
+	expired := time.Now().Add(-time.Minute)
+	for name, test := range map[string]struct {
+		until  time.Time
+		usages []x509.ExtKeyUsage
+		want   error
+	}{
+		"client":       {tomorrow, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}, nil},
+		"any usage":    {tomorrow, []x509.ExtKeyUsage{x509.ExtKeyUsageAny}, nil},
+		"no usage":     {tomorrow, nil, nil},
+		"server alone": {tomorrow, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, certificates.ErrNotForClient},
+		"expired":      {expired, nil, certificates.ErrExpired},
+	} {
+		content, _ := authority.Issue(t, test.until, "gateway", test.usages...)
+		if err := parse(t, content).CheckClient(time.Now()); !errors.Is(err, test.want) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestParseAuthorities(t *testing.T) {
+	root := testcert.NewAuthority(t, "Root", nil)
+	middle := testcert.NewAuthority(t, "Middle", root)
+	leaf, key := middle.Issue(t, tomorrow, "gateway")
+	itself, _ := testcert.New(t, tomorrow, "a.test")
+	for _, good := range []string{root.PEM, middle.PEM + root.PEM, root.PEM + middle.PEM, itself} {
+		if text, err := certificates.ParseAuthorities("# ours\n" + good); err != nil || text != good {
+			t.Errorf("got %q, %v", text, err)
+		}
+	}
+	for name, test := range map[string]struct{ content, want string }{
+		"empty":       {"", "in PEM"},
+		"key":         {root.PEM + key, "in PEM"},
+		"certificate": {root.PEM + middle.PEM + leaf, "certificates of authorities"},
+		"no root":     {middle.PEM, `up to the root: "Root" is missing`},
+	} {
+		if _, err := certificates.ParseAuthorities(test.content); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got %v", name, err)
 		}
 	}
 }

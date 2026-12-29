@@ -29,11 +29,14 @@ type Settings struct {
 	Manager *string `json:"manager"`
 	// AutomaticCertificates asks an authority for the certificates of the exact hosts.
 	AutomaticCertificates bool `json:"automatic_certificates"`
+	// ClientAuthorities sign the certificates that the clients must show, in PEM. Nil when
+	// the workspace accepts every client.
+	ClientAuthorities *string `json:"client_authorities"`
 }
 
 // selectWorkspaces reads the given rows of workspaces, with the profile of their managers.
 func selectWorkspaces(source string) string {
-	return `SELECT w.name, w.hosts, w.plugins, w.manager, w.automatic_certificates, w.created_at,
+	return `SELECT w.name, w.hosts, w.plugins, w.manager, w.automatic_certificates, w.client_authorities, w.created_at,
 		COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), COALESCE(u.email, '')
 		FROM ` + source + ` w LEFT JOIN users u ON u.name = w.manager`
 }
@@ -41,7 +44,7 @@ func selectWorkspaces(source string) string {
 func scanWorkspace(row pgx.CollectableRow) (Workspace, error) {
 	var w Workspace
 	var profile Profile
-	err := row.Scan(&w.Name, &w.Hosts, &w.Plugins, &w.Manager, &w.AutomaticCertificates, &w.CreatedAt,
+	err := row.Scan(&w.Name, &w.Hosts, &w.Plugins, &w.Manager, &w.AutomaticCertificates, &w.ClientAuthorities, &w.CreatedAt,
 		&profile.FirstName, &profile.LastName, &profile.Email)
 	if w.Manager != nil {
 		w.ManagerProfile = &profile
@@ -94,8 +97,8 @@ func (s *Store) CreateWorkspace(ctx context.Context, name string, settings Setti
 
 func insertWorkspace(ctx context.Context, tx pgx.Tx, name string, settings Settings) (Workspace, error) {
 	return queryWorkspace(ctx, tx,
-		"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates) VALUES ($1, $2, $3, $4, $5) RETURNING *) "+
-			selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates)
+		"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates, client_authorities) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *) "+
+			selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates, settings.ClientAuthorities)
 }
 
 // UpdateWorkspace changes the settings of a workspace. No other write runs between
@@ -109,8 +112,8 @@ func (s *Store) UpdateWorkspace(ctx context.Context, name string, change func(*S
 		settings := before.Settings
 		change(&settings)
 		after, err := queryWorkspace(ctx, tx,
-			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5 WHERE name = $1 RETURNING *) "+
-				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates)
+			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5, client_authorities = $6 WHERE name = $1 RETURNING *) "+
+				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates, settings.ClientAuthorities)
 		return after, AuditEntry{Action: config.ActionUpdate, Before: describeWorkspace(before)}, err
 	})
 }
@@ -144,7 +147,8 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 		if err != nil {
 			return err
 		}
-		return s.publishIfNeeded(ctx, tx, snapshot, config.FollowsHosts(withProvided(catalog, entities), saved.Name))
+		return s.publishIfNeeded(ctx, tx, snapshot, checksClients(entry.Before) || checksClients(entry.After) ||
+			config.FollowsHosts(withProvided(catalog, entities), saved.Name))
 	})
 	if sqlState(err) == foreignKeyViolation {
 		return Workspace{}, ErrNoManager
@@ -155,18 +159,34 @@ func (s *Store) changeWorkspace(ctx context.Context, change func(pgx.Tx) (Worksp
 	return saved, nil
 }
 
-// limitsOf returns the hosts and the plugins of every workspace.
-func limitsOf(ctx context.Context, tx pgx.Tx) (config.HostLimits, config.PluginLimits, error) {
+// checksClients tells whether the settings of a workspace, from the audit log, ask its
+// clients for a certificate. A snapshot too many costs less than one that is missing.
+func checksClients(settings json.RawMessage) bool {
+	var s Settings
+	return json.Unmarshal(settings, &s) == nil && s.ClientAuthorities != nil
+}
+
+// limits are what the administrators decided for every workspace.
+type limits struct {
+	hosts   config.HostLimits
+	plugins config.PluginLimits
+	clients config.ClientAuthorities
+}
+
+func limitsOf(ctx context.Context, tx pgx.Tx) (limits, error) {
 	workspaces, err := listWorkspaces(ctx, tx)
 	if err != nil {
-		return nil, nil, err
+		return limits{}, err
 	}
-	hosts, plugins := config.HostLimits{}, config.PluginLimits{}
+	l := limits{config.HostLimits{}, config.PluginLimits{}, config.ClientAuthorities{}}
 	for _, workspace := range workspaces {
-		hosts[workspace.Name] = workspace.Hosts
-		plugins[workspace.Name] = workspace.Plugins
+		l.hosts[workspace.Name] = workspace.Hosts
+		l.plugins[workspace.Name] = workspace.Plugins
+		if workspace.ClientAuthorities != nil {
+			l.clients[workspace.Name] = *workspace.ClientAuthorities
+		}
 	}
-	return hosts, plugins, nil
+	return l, nil
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {

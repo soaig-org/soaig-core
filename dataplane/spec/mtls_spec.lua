@@ -1,0 +1,222 @@
+local ffi = require "ffi"
+local real_ssl = require "ngx.ssl"
+
+ffi.cdef [[
+  SSL_SESSION *SSL_SESSION_new(void);
+  int SSL_set_session(SSL *ssl, SSL_SESSION *session);
+  void SSL_SESSION_free(SSL_SESSION *session);
+  const SSL_METHOD *TLS_method(void);
+  SSL_CTX *SSL_CTX_new(const SSL_METHOD *method);
+  SSL *SSL_new(SSL_CTX *ctx);
+]]
+
+--- A connection of OpenSSL with a session, as after a handshake.
+local function connection()
+  local ssl = ffi.C.SSL_new(ffi.C.SSL_CTX_new(ffi.C.TLS_method()))
+  assert(ffi.C.SSL_set_session(ssl, ffi.C.SSL_SESSION_new()) == 1)
+  return ssl
+end
+
+describe("mutual TLS", function()
+  local mtls, certificates, request, calls, state
+
+  setup(function()
+    -- What needs a request.
+    package.loaded["ngx.ssl"] = setmetatable({
+      get_req_ssl_pointer = function() return state.connection end,
+      get_upstream_ssl_pointer = function() return state.connection end,
+      server_name = function() return state.name end,
+      verify_client = function(authorities, depth)
+        calls.asked, calls.depth = authorities, depth
+        return not state.failure, state.failure
+      end,
+    }, { __index = real_ssl })
+    package.loaded["ngx.ssl.proxysslverify"] = {
+      get_verify_cert = function() return state.leaf, not state.leaf and "no certificate" or nil end,
+      set_verify_result = function(result) calls.result = result return true end,
+    }
+    certificates = require "soaig.certificates"
+    mtls = helpers.fresh("soaig.mtls")
+    package.loaded["ngx.ssl"], package.loaded["ngx.ssl.proxysslverify"] = real_ssl, nil
+  end)
+
+  teardown(function() package.loaded["soaig.mtls"] = nil end)
+
+  before_each(function()
+    calls, state = {}, { connection = connection() }
+    request = helpers.request()
+  end)
+  after_each(helpers.reset)
+
+  describe("rules of the clients", function()
+    local one, two = helpers.certificate({ "one" }), helpers.certificate({ "two" })
+
+    it("do not exist without authorities", function()
+      assert.is_nil(mtls.compile_clients(nil, {}))
+      assert.is_nil(mtls.compile_clients({}, {}))
+    end)
+
+    it("follow the hosts of the routes", function()
+      local routes = {
+        { workspace = "b", hosts = { "shared.test", "b.test" } }, { workspace = "a", hosts = { "shared.test" } },
+        { workspace = "b", hosts = { "shared.test" } }, { workspace = "open", hosts = { "open.test" } }, { workspace = "a" },
+      }
+      local hosts = mtls.compile_clients({ a = one, b = two }, routes)
+      assert.equal(routes[1].client_rule, hosts["b.test"])
+      assert.equal(routes[2].client_rule, hosts["shared.test"])
+      assert.equal(routes[2].client_rule, routes[5].client_rule)
+      assert.not_equal(routes[1].client_rule.context, routes[2].client_rule.context)
+      assert.is_nil(routes[4].client_rule)
+      assert.is_nil(hosts["open.test"])
+    end)
+
+    it("are refused with a damaged authority", function()
+      local rules, err = mtls.compile_clients({ a = "x" }, {})
+      assert.is_nil(rules)
+      assert.matches("^authorities of the clients of workspace 'a': ", err)
+    end)
+  end)
+
+  describe("handshake with a client", function()
+    local rules, snapshot
+
+    before_each(function()
+      local routes = { { workspace = "a", hosts = { "api.test", "*.api.test", "*.b.api.test" } } }
+      rules = mtls.compile_clients({ a = helpers.certificate({ "ca" }) }, routes)
+      rules["*.b.api.test"] = { authorities = "b", context = "b" }
+      snapshot = { client_rules = rules }
+    end)
+
+    it("asks for a certificate on the hosts that need one", function()
+      for name, host in pairs({ ["API.test"] = "api.test", ["x.y.api.test"] = "*.api.test", ["x.b.api.test"] = "*.b.api.test" }) do
+        state.name, calls = name, {}
+        mtls.ask(snapshot)
+        assert.equal(rules[host].authorities, calls.asked)
+        assert.equal(5, calls.depth)
+      end
+      calls = {}
+      for _, name in ipairs({ "other.test", "test" }) do
+        state.name = name
+        mtls.ask(snapshot)
+      end
+      state.name = nil
+      mtls.ask(snapshot)
+      state.name = "api.test"
+      mtls.ask({})
+      mtls.ask(nil)
+      assert.is_nil(calls.asked)
+      assert.is_nil(request.exited)
+    end)
+
+    it("ends when it cannot ask", function()
+      state.name, state.failure = "api.test", "no memory"
+      mtls.ask(snapshot)
+      assert.equal(ngx.ERROR, request.exited)
+      assert.matches("no memory", request.logs[1].message)
+    end)
+
+    it("ends when the session cannot be marked", function()
+      state.name = "api.test"
+      rules["api.test"].context = ("x"):rep(33) -- OpenSSL holds 32 bytes
+      mtls.ask(snapshot)
+      assert.equal(ngx.ERROR, request.exited)
+      assert.matches("not marked", request.logs[1].message)
+    end)
+
+    it("lets in the clients that proved who they are", function()
+      local rule = rules["api.test"]
+      local function refuse(result)
+        ngx.var.ssl_client_verify = result
+        return { mtls.refuse(rule) }
+      end
+      assert.same({ 403, "client_certificate_required" }, { unpack(refuse(nil), 1, 2) })
+      -- Opened for a host that asks for nothing, or that has other authorities.
+      assert.same({ 421, "misdirected_request" }, { unpack(refuse("SUCCESS"), 1, 2) })
+      state.name = "x.b.api.test"
+      mtls.ask(snapshot)
+      assert.equal(421, refuse("SUCCESS")[1])
+
+      state.name = "api.test"
+      mtls.ask(snapshot)
+      assert.same({}, refuse("SUCCESS"))
+      assert.same({ 403, "client_certificate_required" }, { unpack(refuse("NONE"), 1, 2) })
+      assert.same({ 403, "client_certificate_refused" }, { unpack(refuse("FAILED:expired"), 1, 2) })
+    end)
+  end)
+
+  describe("certificate for a service", function()
+    local real_of_client
+
+    before_each(function()
+      real_of_client = certificates.of_client
+      certificates.of_client = function(workspace, name)
+        return name == "partner" and { certificate = workspace .. "-cert", key = "key" } or nil
+      end
+    end)
+    after_each(function() certificates.of_client = real_of_client end)
+
+    it("is given to nginx, and taken back for the next service", function()
+      local ctx = { service = { workspace = "shop" } }
+      assert.is_true(mtls.identify(ctx))
+      mtls.present(ctx)
+      assert.is_nil(ngx.var.soaig_client_certificate)
+
+      ctx.service.client_certificate = "partner"
+      assert.is_true(mtls.identify(ctx))
+      mtls.present(ctx)
+      assert.equal("shop-cert", ngx.var.soaig_client_certificate)
+      assert.equal("key", ngx.var.soaig_client_key)
+
+      ctx.service = { workspace = "shop" }
+      assert.is_true(mtls.identify(ctx))
+      mtls.present(ctx)
+      assert.equal("", ngx.var.soaig_client_certificate)
+      assert.equal("", ngx.var.soaig_client_key)
+    end)
+
+    it("is needed", function()
+      local ok, err = mtls.identify({ service = { workspace = "shop", client_certificate = "other" } })
+      assert.is_nil(ok)
+      assert.equal("the client certificate other is missing", err)
+    end)
+  end)
+
+  describe("authorities of a service", function()
+    local authority, _, issuer = helpers.certificate({ "ca" })
+    local ctx
+
+    before_each(function()
+      ctx = { service = { name = "orders", trusted = assert(mtls.compile_authorities(helpers.certificate({ "x" }) .. authority)) } }
+    end)
+
+    it("must be certificates", function()
+      local trusted, err = mtls.compile_authorities("-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----")
+      assert.is_nil(trusted)
+      assert.is_string(err)
+    end)
+
+    it("accept what they signed", function()
+      local _, _, leaf = helpers.certificate({ "orders.test" }, issuer)
+      state.leaf = leaf.certificate.ctx
+      mtls.verify_service(ctx)
+      assert.equal(0, calls.result)
+    end)
+
+    it("refuse the rest", function()
+      local _, _, stranger = helpers.certificate({ "orders.test" })
+      state.leaf = stranger.certificate.ctx
+      mtls.verify_service(ctx)
+      assert.equal(20, calls.result)
+      assert.matches("certificate of service orders refused", table.concat({ request.logs[1].message }))
+      state.leaf, calls = nil, {}
+      mtls.verify_service(ctx)
+      assert.equal(20, calls.result)
+    end)
+
+    it("leave the other services to nginx", function()
+      mtls.verify_service(nil)
+      mtls.verify_service({ service = {} })
+      assert.is_nil(calls.result)
+    end)
+  end)
+end)

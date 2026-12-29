@@ -8,7 +8,7 @@ describe("balancer", function()
   end
 
   local function service(targets, tls)
-    return { host = "api.local", tls = tls or false, targets = targets, distinct_targets = targets }
+    return { host = "api.local", pool = tls and "api.local" or nil, targets = targets, distinct_targets = targets }
   end
 
   local function context(to, retries)

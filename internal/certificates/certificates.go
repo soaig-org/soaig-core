@@ -3,12 +3,14 @@
 package certificates
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +29,8 @@ var (
 	ErrExpired       = errors.New("has expired")
 	ErrNoKey         = errors.New("must be a private key in PEM, without a password")
 	ErrMismatch      = errors.New("is not the one of this certificate")
+	ErrNotForClient  = errors.New("is not for a client: ask its authority for one with the usage clientAuth")
+	ErrNoAuthority   = errors.New("must be the certificates of authorities, in PEM")
 )
 
 // Certificate is a public certificate, with the ones of its authority after it.
@@ -38,35 +42,75 @@ type Certificate struct {
 
 // Parse reads a certificate and its chain. What is around the PEM blocks is left out.
 func Parse(content string) (*Certificate, error) {
-	c := &Certificate{}
+	chain, all := decode(content)
+	if len(all) == 0 {
+		return nil, ErrNoCertificate
+	}
+	return &Certificate{Chain: chain, leaf: all[0]}, nil
+}
+
+// decode reads certificates in PEM, and writes them again without what is around them. It
+// returns none when anything else is there.
+func decode(content string) (string, []*x509.Certificate) {
+	var text strings.Builder
+	var all []*x509.Certificate
 	rest := []byte(content)
 	for {
 		var block *pem.Block
 		if block, rest = pem.Decode(rest); block == nil {
-			break
+			return text.String(), all
 		}
 		if block.Type != certificateBlock {
-			return nil, ErrNoCertificate
+			return "", nil
 		}
 		parsed, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
-			return nil, ErrNoCertificate
+			return "", nil
 		}
-		if c.leaf == nil {
-			c.leaf = parsed
+		all = append(all, parsed)
+		text.Write(pem.EncodeToMemory(&pem.Block{Type: certificateBlock, Bytes: block.Bytes}))
+	}
+}
+
+// ParseAuthorities reads the authorities that sign the certificates of the other side, up to
+// their roots: the gateway trusts nothing below. A certificate that signs itself is its own
+// authority. It returns them in PEM, without what is around them.
+func ParseAuthorities(content string) (string, error) {
+	text, all := decode(content)
+	if len(all) == 0 {
+		return "", ErrNoAuthority
+	}
+	known := map[string]bool{}
+	for _, c := range all {
+		known[string(c.RawSubject)] = true
+	}
+	for _, c := range all {
+		if !c.IsCA && !bytes.Equal(c.RawSubject, c.RawIssuer) {
+			return "", ErrNoAuthority
 		}
-		c.Chain += string(pem.EncodeToMemory(&pem.Block{Type: certificateBlock, Bytes: block.Bytes}))
+		if !known[string(c.RawIssuer)] {
+			return "", fmt.Errorf("must go up to the root: %q is missing", c.Issuer.CommonName)
+		}
 	}
-	if c.leaf == nil {
-		return nil, ErrNoCertificate
-	}
-	return c, nil
+	return text, nil
 }
 
 // Check refuses a certificate that no client would accept now.
 func (c *Certificate) Check(now time.Time) error {
 	if len(c.leaf.DNSNames) == 0 {
 		return ErrNoHost
+	}
+	if now.After(c.leaf.NotAfter) {
+		return ErrExpired
+	}
+	return nil
+}
+
+// CheckClient refuses a certificate that no server would accept now from a client.
+func (c *Certificate) CheckClient(now time.Time) error {
+	usages := c.leaf.ExtKeyUsage
+	if len(usages)+len(c.leaf.UnknownExtKeyUsage) > 0 && !slices.Contains(usages, x509.ExtKeyUsageClientAuth) && !slices.Contains(usages, x509.ExtKeyUsageAny) {
+		return ErrNotForClient
 	}
 	if now.After(c.leaf.NotAfter) {
 		return ErrExpired

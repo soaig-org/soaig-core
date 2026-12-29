@@ -109,9 +109,10 @@ function _M.run()
     assert(balancer.set_timeouts(limit.connect_timeout, limit.write_timeout, limit.read_timeout))
   end
 
-  -- The host names the connection pool, so that two TLS services behind the same
-  -- address never share a connection.
-  local ok, err = balancer.set_current_peer(ctx.address, ctx.target.port, service.tls and service.host or nil)
+  -- The name of the connection pool holds the host, and the certificate that the gateway
+  -- shows: two TLS services behind the same address never share a connection.
+  local pool = ctx.identity and service.pool .. "|" .. ctx.identity.id or service.pool
+  local ok, err = balancer.set_current_peer(ctx.address, ctx.target.port, pool)
   if not ok then
     ngx.log(ngx.ERR, "cannot set the upstream peer: ", err)
     return ngx.exit(502)

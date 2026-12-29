@@ -49,11 +49,14 @@ func (s *server) getMetrics(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// visibleHostCertificates leaves out the hosts that still wait for their first certificate.
+// visibleHostCertificates leaves out the hosts that still wait for their first certificate,
+// and the certificates that have no host.
 func (s *server) visibleHostCertificates(ctx context.Context) ([]store.HostCertificate, error) {
 	found, err := s.Store.HostCertificates(ctx)
 	c := callerIn(ctx)
-	return slices.DeleteFunc(found, func(h store.HostCertificate) bool { return h.NotAfter.IsZero() || c.In(h.Workspace) == "" }), err
+	return slices.DeleteFunc(found, func(h store.HostCertificate) bool {
+		return h.Client != "" || h.NotAfter.IsZero() || c.In(h.Workspace) == ""
+	}), err
 }
 
 func writeExpiries(w io.Writer, expiries []store.HostCertificate) {

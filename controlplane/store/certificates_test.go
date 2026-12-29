@@ -40,7 +40,7 @@ func shop(t *testing.T, url string, content []byte) *store.Store {
 func put(t *testing.T, s *store.Store, name string, until time.Time, hosts ...string) store.Certificate {
 	t.Helper()
 	chain, _ := testcert.New(t, until, hosts...)
-	saved, err := s.PutCertificate(t.Context(), "shop", name, chain, []byte("key of "+name))
+	saved, err := s.PutCertificate(t.Context(), "shop", name, store.NewCertificate{Purpose: store.PurposeServer, Chain: chain, Key: []byte("key of " + name)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCertificates(t *testing.T) {
 	if got := served(t, s); got != "" {
 		t.Errorf("got %s", got)
 	}
-	if _, err := s.PutCertificate(ctx, "shop", "x", "", nil); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.PutCertificate(ctx, "shop", "x", store.NewCertificate{Purpose: store.PurposeServer}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -154,7 +154,7 @@ func TestEncryptionKeys(t *testing.T) {
 			t.Errorf("%+v, %v", list, err)
 		}
 	}
-	if _, err := open(t, url).PutCertificate(ctx, "shop", "b", "", nil); !errors.Is(err, store.ErrNoEncryptionKey) {
+	if _, err := open(t, url).PutCertificate(ctx, "shop", "b", store.NewCertificate{Purpose: store.PurposeServer}); !errors.Is(err, store.ErrNoEncryptionKey) {
 		t.Errorf("got %v", err)
 	}
 
@@ -170,14 +170,14 @@ func TestBrokenCertificates(t *testing.T) {
 	url, content := testdb.New(t), keyring.Generate()
 	s, ctx := shop(t, url, content), t.Context()
 	put(t, s, "a", time.Now().Add(time.Hour), "a.test")
-	if _, err := s.PutCertificate(ctx, "shop", "b", "not a certificate", nil); err == nil {
+	if _, err := s.PutCertificate(ctx, "shop", "b", store.NewCertificate{Purpose: store.PurposeServer, Chain: "not a certificate"}); err == nil {
 		t.Error("the change is saved")
 	}
 	expectFailures := func() {
 		t.Helper()
 		_, err := s.Certificates(ctx, "shop")
 		_, servedErr := s.ServedCertificates(ctx)
-		_, putErr := s.PutCertificate(ctx, "shop", "a", "", nil)
+		_, putErr := s.PutCertificate(ctx, "shop", "a", store.NewCertificate{Purpose: store.PurposeServer})
 		if err == nil || servedErr == nil || putErr == nil {
 			t.Errorf("%v, %v, %v", err, servedErr, putErr)
 		}

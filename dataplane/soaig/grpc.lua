@@ -12,7 +12,8 @@ local UNKNOWN = 2
 -- Codes of google.rpc.Code by HTTP status. A route that does not exist is a method
 -- that does not exist, as gRPC itself reads a 404.
 local CODES = {
-  [400] = 3, [401] = 16, [403] = 7, [404] = 12, [408] = 4, [409] = 10, [411] = 3, [413] = 8, [414] = 3, [415] = 12, [429] = 8,
+  [400] = 3, [401] = 16, [403] = 7, [404] = 12, [408] = 4, [409] = 10, [411] = 3, [413] = 8, [414] = 3, [415] = 12, [421] = 14,
+  [429] = 8,
   [500] = 13, [501] = 12, [502] = 14, [503] = 14, [504] = 4,
 }
 

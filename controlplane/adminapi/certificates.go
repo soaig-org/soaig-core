@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/certificates"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
@@ -46,11 +47,21 @@ func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Certificate string `json:"certificate"`
 		PrivateKey  string `json:"private_key"`
+		Purpose     string `json:"purpose"`
 	}
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	certificate, err := readCertificate(body.Certificate, hosts, s.Now())
+	var certificate *certificates.Certificate
+	switch body.Purpose {
+	case "", store.PurposeServer:
+		body.Purpose = store.PurposeServer
+		certificate, err = readCertificate(body.Certificate, hosts, s.Now())
+	case store.PurposeClient:
+		certificate, err = readClientCertificate(body.Certificate, s.Now())
+	default:
+		err = invalidField("purpose", "must be server or client")
+	}
 	if err != nil {
 		return err
 	}
@@ -58,7 +69,7 @@ func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return invalidField("private_key", err.Error())
 	}
-	saved, err := s.Store.PutCertificate(r.Context(), workspace, name, certificate.Chain, key)
+	saved, err := s.Store.PutCertificate(r.Context(), workspace, name, store.NewCertificate{Purpose: body.Purpose, Chain: certificate.Chain, Key: key})
 	if err != nil {
 		return err
 	}
@@ -80,6 +91,18 @@ func readCertificate(content string, hosts []string, now time.Time) (*certificat
 	}
 	if len(certificate.Serves(hosts)) == 0 {
 		return nil, invalidField("certificate", "names no host of the workspace")
+	}
+	return certificate, nil
+}
+
+// readClientCertificate reads one that the gateways show to services.
+func readClientCertificate(content string, now time.Time) (*certificates.Certificate, error) {
+	certificate, err := certificates.Parse(content)
+	if err == nil {
+		err = certificate.CheckClient(now)
+	}
+	if err != nil {
+		return nil, invalidField("certificate", err.Error())
 	}
 	return certificate, nil
 }

@@ -8,7 +8,10 @@ import (
 
 // SnapshotFormat is the version of the document read by the gateway. It must
 // match FORMAT in dataplane/soaig/snapshot.lua.
-const SnapshotFormat = 1
+const SnapshotFormat = 2
+
+// firstFormat is the one of the documents without mutual TLS, which every gateway reads.
+const firstFormat = 1
 
 // DefaultWorkspace always exists. Its plugins without scope also run on requests
 // that match no route.
@@ -34,6 +37,8 @@ type Snapshot struct {
 	// ConsumerCostBudgets are the ones that each consumer has for itself. An older gateway
 	// does not read them, and would take them for the budget of all in CostBudgets.
 	ConsumerCostBudgets []SnapshotCostBudget `json:"consumer_cost_budgets,omitempty"`
+	// ClientAuthorities are the ones of the workspaces that check their clients.
+	ClientAuthorities ClientAuthorities `json:"client_authorities,omitempty"`
 	// Clusters tells the control plane what each cluster may receive. Restrict
 	// removes it.
 	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
@@ -103,7 +108,6 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 		return slices.DeleteFunc(slices.Clone(all), func(v SnapshotCostBudget) bool { return foreign(v.Workspace) })
 	}
 	restricted := &Snapshot{
-		Format:           s.Format,
 		Version:          s.Version,
 		Services:         slices.DeleteFunc(slices.Clone(s.Services), func(v SnapshotService) bool { return foreign(v.Workspace) }),
 		Upstreams:        map[string]UpstreamSpec{},
@@ -116,7 +120,10 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 		CostBudgets:      budgetsOf(s.CostBudgets),
 
 		ConsumerCostBudgets: budgetsOf(s.ConsumerCostBudgets),
+		ClientAuthorities:   maps.Clone(s.ClientAuthorities),
 	}
+	maps.DeleteFunc(restricted.ClientAuthorities, func(workspace, _ string) bool { return foreign(workspace) })
+	restricted.chooseFormat()
 	for _, service := range restricted.Services {
 		if upstream, used := s.Upstreams[service.Upstream]; used {
 			restricted.Upstreams[service.Upstream] = upstream
