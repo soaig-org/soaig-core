@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/secret-mask.json",
+  "title": "secret-mask",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "types": {
+      "description": "What to mask: `email` for email addresses, `key` for API keys, tokens, private keys and passwords in URLs, `card` for the numbers of payment cards.",
+      "type": "array",
+      "items": { "enum": ["email", "key", "card"] },
+      "minItems": 1,
+      "uniqueItems": true,
+      "default": ["email", "key", "card"]
+    }
+  }
+}
