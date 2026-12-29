@@ -67,7 +67,7 @@ What is not chosen is not read, and costs nothing. An empty list sends the summa
 
 ## Personal data
 
-The values of the headers and query parameters that usually hold secrets are hidden. Add yours with `hide`. **Bodies are sent as they are**, with the passwords and personal data they hold. On a route that receives some, leave `request_body` and `response_body` out of `include`, or remove the fields in Fluent Bit.
+The values of the headers and query parameters that usually hold secrets are hidden. So are the ones where [`key-auth`](../key-auth) finds a key and where [`upstream-auth`](../upstream-auth) puts the secret of a service, whatever their name. Add yours with `hide`. **Bodies are sent as they are**, with the passwords and personal data they hold. On a route that receives some, leave `request_body` and `response_body` out of `include`, or remove the fields in Fluent Bit.
 
 ## Effect on the traffic
 

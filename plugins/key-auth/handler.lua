@@ -3,7 +3,7 @@
 -- fast hash is enough: there is nothing to guess.
 local soaig = require "soaig"
 
-local _M = { name = "key-auth", version = "0.2.0", priority = 1000 }
+local _M = { name = "key-auth", version = "0.2.1", priority = 1000 }
 
 local MAX_KEY_LENGTH = 512
 
@@ -15,6 +15,7 @@ local function find_key(conf)
   for _, name in ipairs(conf.header_names) do
     local value = soaig.request.header(name)
     if value and value ~= "" then
+      soaig.request.mark_secret(name)
       -- "Authorization: Bearer <key>" is accepted when that header is listed.
       return value:match("^[Bb]earer%s+(.+)$") or value, name
     end
@@ -22,6 +23,7 @@ local function find_key(conf)
   for _, name in ipairs(conf.query_names or {}) do
     local value = soaig.request.query(name)
     if value and value ~= "" then
+      soaig.request.mark_secret(name)
       return value, nil, name
     end
   end
