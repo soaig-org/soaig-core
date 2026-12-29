@@ -4,16 +4,13 @@
 ARG GATEWAY_IMAGE=ltoinel/soaig-gateway:latest
 ARG CONTROL_PLANE_IMAGE=ltoinel/soaig-control-plane:latest
 FROM ${GATEWAY_IMAGE} AS gateway
-USER 0
-# The documentation of a library shows an example of a private key, which the search
-# for secrets takes for a real one. The rest stays: it holds the license.
-RUN sed -i '/BEGIN RSA PRIVATE KEY/,/END RSA PRIVATE KEY/d' /usr/local/openresty/pod/lua-resty-rsa-*/*.pod
 FROM ${CONTROL_PLANE_IMAGE} AS control-plane
 
 # The same Alpine as the gateway, whose programs run here as they are.
 FROM postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
 COPY --from=gateway /usr/local/openresty /usr/local/openresty
-COPY --from=gateway /usr/local/bin/soaig* /usr/local/bin/
+# The folder, not its files: soaigctl is a link.
+COPY --from=gateway /usr/local/bin /usr/local/bin
 COPY --from=gateway /opt/soaig /opt/soaig
 COPY --from=control-plane /usr/local/bin/soaig-control-plane /usr/local/bin/
 COPY --from=control-plane /usr/share/soaig /usr/share/soaig

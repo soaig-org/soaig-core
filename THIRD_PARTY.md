@@ -14,7 +14,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 
 | Part | Where | License |
 | --- | --- | --- |
-| [OpenResty](https://openresty.org), with nginx, LuaJIT, PCRE2 and its Lua libraries | Gateway | BSD-2-Clause, BSD-3-Clause and MIT, in `/usr/local/openresty/COPYRIGHT` |
+| [OpenResty](https://openresty.org), with nginx, LuaJIT, PCRE2 and its Lua libraries | Gateway | BSD-2-Clause, BSD-3-Clause and MIT, in `/usr/local/openresty/COPYRIGHT` and `openresty.txt` |
 | [OpenSSL](https://www.openssl.org) 3 | Gateway | Apache-2.0 |
 | [lua-resty-http](https://github.com/ledgetech/lua-resty-http) | Gateway | BSD-2-Clause |
 | [OWASP CRS](https://github.com/coreruleset/coreruleset), rules of the plugin `waf` | Gateway | Apache-2.0 |
@@ -209,54 +209,20 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | alpine-baselayout-data | GPL-2.0-only |
 | alpine-keys | MIT |
 | alpine-release | MIT |
-| aom-libs | BSD-2-Clause AND custom |
 | apk-tools | GPL-2.0-only |
-| brotli-libs | MIT |
 | busybox | GPL-2.0-only |
 | busybox-binsh | GPL-2.0-only |
 | ca-certificates-bundle | MPL-2.0 AND MIT |
-| fontconfig | MIT |
-| freetype | FTL OR GPL-2.0-or-later |
-| gd | GD |
-| geoip | LGPL-2.1-or-later |
 | libapk | GPL-2.0-only |
-| libavif | BSD-2-Clause |
-| libbsd | BSD-3-Clause |
-| libbz2 | bzip2-1.0.6 |
 | libcrypto3 | Apache-2.0 |
-| libdav1d | BSD-2-Clause |
-| libexpat | MIT |
 | libgcc | GPL-2.0-or-later AND LGPL-2.1-or-later |
-| libgd | GD |
-| libice | X11 |
-| libjpeg-turbo | BSD-3-Clause AND IJG AND Zlib |
-| libmd | BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain |
-| libpng | Libpng |
-| libsharpyuv | BSD-3-Clause |
-| libsm | MIT |
 | libssl3 | Apache-2.0 |
-| libstdc++ | GPL-2.0-or-later AND LGPL-2.1-or-later |
-| libuuid | BSD-3-Clause |
-| libwebp | BSD-3-Clause |
-| libx11 | X11 |
-| libxau | MIT |
-| libxcb | MIT |
-| libxdmcp | MIT |
-| libxext | MIT |
-| libxml2 | MIT |
-| libxpm | X11 |
-| libxslt | X11 |
-| libxt | MIT |
-| libyuv | BSD-3-Clause |
 | musl | MIT |
 | musl-utils | MIT AND BSD-2-Clause AND GPL-2.0-or-later |
 | scanelf | GPL-2.0-only |
 | ssl_client | GPL-2.0-only |
-| tiff | libtiff |
 | tzdata | Public-Domain |
-| xz-libs | GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later |
 | zlib | Zlib |
-| zstd-libs | BSD-3-Clause OR GPL-2.0-or-later |
 
 ## Alpine packages: image of the demonstration
 

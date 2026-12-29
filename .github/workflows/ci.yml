@@ -116,7 +116,17 @@ jobs:
         run: ./start.sh test mapper
 
   stack:
-    runs-on: ubuntu-24.04
+    # "main" requires the check "stack".
+    name: ${{ matrix.architecture == 'amd64' && 'stack' || 'stack (arm64)' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
       contents: read

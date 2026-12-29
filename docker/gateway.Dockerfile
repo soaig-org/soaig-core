@@ -10,11 +10,12 @@ COPY . .
 ARG TARGETOS TARGETARCH VERSION=0.11.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
-      -o /out/ ./cmd/soaig-agent ./cmd/soaigctl
+      -o /out/soaig-agent ./cmd/gateway-commands \
+ && ln -s soaig-agent /out/soaigctl
 RUN waf/rules.sh /waf-rules
 RUN mkdir /licenses \
  && cp LICENSE THIRD_PARTY.md /licenses/ \
- && licenses/collect.sh go ./cmd/soaig-agent ./cmd/soaigctl > /licenses/go.txt
+ && licenses/collect.sh go ./cmd/gateway-commands > /licenses/go.txt
 
 # cargo-auditable writes the list of the crates in the programs, which the scans of the
 # image read. Not Rust 1.99 or later: its LLVM 23 compiles is_ascii_alphanumeric() to
@@ -69,14 +70,34 @@ FROM scratch AS package-geoip
 COPY plugins/geoip /
 COPY --from=countries /country.mmdb /
 
-# The variant without the modules for images, XSLT and GeoIP, the debug build and the
-# documentation, which Soaig does not use: less than half of the size.
-FROM openresty/openresty:1.31.9.1-2-alpine-slim@sha256:3497e3b9b47769ca458ec4269e9f701a6385f0171e9645214b83ad6a6ad4280c AS gateway
-# Security fixes published since the base image was built.
-RUN apk upgrade --no-cache
-RUN addgroup -g 65532 soaig \
+# OpenResty without what the gateway never loads: three modules of nginx for images, XSLT
+# and GeoIP, which bring most of the libraries, the documentation and the tools. The rest
+# stays, so that a new version of OpenResty does not lose a file in silence.
+# tests/image.sh finds what is missing.
+FROM openresty/openresty:1.31.9.1-2-alpine-slim@sha256:3497e3b9b47769ca458ec4269e9f701a6385f0171e9645214b83ad6a6ad4280c AS openresty
+WORKDIR /usr/local/openresty
+COPY licenses licenses
+# Before the documentation goes: it holds the licenses of the Lua libraries.
+RUN licenses/collect.sh pod pod > /licenses.txt
+RUN rm -r licenses pod resty.index nginx/modules luajit/bin luajit/include pcre2/include \
+      openssl3/lib/cmake pcre2/lib/libpcre2-16.* pcre2/lib/libpcre2-32.* pcre2/lib/libpcre2-posix.* \
+ && find . -name pkgconfig -prune -exec rm -r {} + \
+ && find . -name '*.la' -delete \
+ && find bin -type f -delete
+
+# Its own stage for licenses/list.sh, which reads the packages.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS system
+# With the security fixes published since the base image was built.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libgcc tzdata zlib \
+ && addgroup -g 65532 soaig \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
+
+FROM system AS gateway
+ENV PATH=$PATH:/usr/local/openresty/nginx/sbin:/usr/local/openresty/bin
+COPY --from=openresty /usr/local/openresty /usr/local/openresty
+COPY --from=openresty /licenses.txt /usr/share/licenses/soaig/openresty.txt
 COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=http-client /LICENSE /usr/share/licenses/soaig/lua-resty-http.txt
 COPY --from=build /out/ /usr/local/bin/

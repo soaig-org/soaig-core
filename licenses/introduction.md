@@ -14,7 +14,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 
 | Part | Where | License |
 | --- | --- | --- |
-| [OpenResty](https://openresty.org), with nginx, LuaJIT, PCRE2 and its Lua libraries | Gateway | BSD-2-Clause, BSD-3-Clause and MIT, in `/usr/local/openresty/COPYRIGHT` |
+| [OpenResty](https://openresty.org), with nginx, LuaJIT, PCRE2 and its Lua libraries | Gateway | BSD-2-Clause, BSD-3-Clause and MIT, in `/usr/local/openresty/COPYRIGHT` and `openresty.txt` |
 | [OpenSSL](https://www.openssl.org) 3 | Gateway | Apache-2.0 |
 | [lua-resty-http](https://github.com/ledgetech/lua-resty-http) | Gateway | BSD-2-Clause |
 | [OWASP CRS](https://github.com/coreruleset/coreruleset), rules of the plugin `waf` | Gateway | Apache-2.0 |
