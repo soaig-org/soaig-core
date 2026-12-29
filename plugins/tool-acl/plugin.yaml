@@ -1,0 +1,9 @@
+name: tool-acl
+version: 0.1.0
+author: Soaig
+summary: Chooses which MCP tools each consumer sees and calls.
+category: AI
+priority: 860
+phases: [access, header_filter, body_filter]
+scopes: [service, route]
+soaig: ">=0.10.0 <1.0.0"
