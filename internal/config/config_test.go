@@ -461,6 +461,8 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
 		{"plugin", `{"name":"p","plugin":"redirect","config":{"status":301}}`, "config"},
 		{"plugin", `{"name":"p","plugin":"redirect","config":{"host":"a.test/b"}}`, "config.host"},
+		{"plugin", `{"name":"p","plugin":"tool-acl","service":"s","config":{"rules":[{"tools":["*"]}]}}`, "config.rules.0"},
+		{"plugin", `{"name":"p","plugin":"tool-acl","service":"s","config":{"everyone":["*_order"]}}`, "config.everyone.0"},
 		{"route", `{"name":"r","service":"s","paths":["/"],"schemes":["ftp"]}`, "schemes.0"},
 		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
@@ -754,7 +756,7 @@ var besideRequests = []string{"prepare", "secrets", "init", "every_second", "rep
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
 	infos := catalog(t).Plugins()
-	if len(infos) != 34 || infos[0].Name != "acl" {
+	if len(infos) != 35 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {

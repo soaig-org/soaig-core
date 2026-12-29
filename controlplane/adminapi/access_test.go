@@ -67,6 +67,10 @@ func TestRoles(t *testing.T) {
 		{"GET", "/v1/data-planes", "", [6]int{200, 200, 200, 200, 200, 200}},
 		{"GET", "/v1/snapshot", "", [6]int{200, 200, 200, 200, 200, 200}},
 		{"GET", "/v1/plugins", "", [6]int{200, 200, 200, 200, 200, 200}},
+		// Everyone reaches the marketplace, which is off here. Only an administrator installs.
+		{"GET", "/v1/marketplace", "", [6]int{409, 409, 409, 409, 409, 409}},
+		{"PUT", "/v1/installed-plugins/hello", "{}", [6]int{409, 403, 403, 403, 403, 403}},
+		{"DELETE", "/v1/installed-plugins/hello", "", [6]int{404, 403, 403, 403, 403, 403}},
 		{"POST", "/v1/mcp/tools", "openapi: 3.1.0", [6]int{200, 200, 200, 200, 200, 200}},
 		{"POST", "/v1/filters/preview", "[]", [6]int{422, 422, 422, 422, 422, 422}},
 		{"GET", "/v1/me", "", [6]int{200, 200, 200, 200, 200, 200}},

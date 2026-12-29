@@ -2097,7 +2097,7 @@ paths:
       - Plugins
       operationId: listMarketplace
       summary: List the plugins that can be installed
-      description: Reads the catalog of `SOAIG_MARKETPLACE`. Only for administrators.
+      description: Reads the catalog of `SOAIG_MARKETPLACE`. Only an administrator installs one of these plugins.
       responses:
         '200':
           description: The plugins of the marketplace, with their versions.
@@ -2114,8 +2114,6 @@ paths:
                       $ref: '#/components/schemas/OfferedPlugin'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/MarketplaceOff'
         '502':
