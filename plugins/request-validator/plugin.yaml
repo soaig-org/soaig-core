@@ -1,0 +1,10 @@
+name: request-validator
+version: 0.1.0
+author: Soaig
+summary: Refuses the requests that do not respect the OpenAPI document of the API.
+category: security
+priority: 840
+phases: [access]
+scopes: [service, route]
+protocols: [http]
+soaig: ">=0.10.0 <1.0.0"
