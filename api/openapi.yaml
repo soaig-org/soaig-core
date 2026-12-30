@@ -2225,6 +2225,7 @@ paths:
                 - authority
                 - former
                 - used
+                - renewals
                 - items
                 properties:
                   available:
@@ -2244,6 +2245,11 @@ paths:
                   used:
                     type: boolean
                     description: True when a service has `workspace_authority`.
+                  renewals:
+                    type: array
+                    description: The services whose server asks for its certificates itself, with ACME.
+                    items:
+                      $ref: '#/components/schemas/ServerRenewal'
                   items:
                     type: array
                     items:
@@ -2346,6 +2352,83 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1/workspaces/{workspace}/server-renewals:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    post:
+      tags:
+      - Workspaces
+      operationId: createServerRenewal
+      summary: Let the server of a service renew its certificates
+      description: Gives the address, the identifier and the secret that a client of ACME (RFC 8555) needs, with external
+        account binding. The secret only gives certificates for the host of this service, of 90 days, and this answer is
+        the only one that shows it. Ask for it on HTTPS or from localhost, it is refused otherwise. The control plane
+        never calls the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - service
+              properties:
+                service:
+                  $ref: '#/components/schemas/Name'
+            example:
+              service: orders
+      responses:
+        '201':
+          description: What to write in the configuration of the client.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewServerRenewal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The workspace or the service does not exist, or the workspace has no authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The server of this service has a secret already, or the control plane has no `encryption.key`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/server-renewals/{service}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - name: service
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Name'
+    delete:
+      tags:
+      - Workspaces
+      operationId: deleteServerRenewal
+      summary: Withdraw the secret of the server of a service
+      description: The control plane refuses the next requests of this server. The certificates that it has still work, until
+        they expire or are revoked.
+      responses:
+        '204':
+          description: Withdrawn.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/workspaces/{workspace}/bans/{address}:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -4598,6 +4681,7 @@ components:
           - client_certificate
           - server_authority
           - server_certificate
+          - server_renewal
           - alerts
           - status_page
           - installed_plugin
@@ -5252,7 +5336,7 @@ components:
           $ref: '#/components/schemas/Time'
         created_by:
           type: string
-          description: The user who asked for it.
+          description: The user who asked for it, or `acme` for the server itself.
         former:
           type: boolean
           description: True when the former authority signed it. Replace it before you remove this authority.
@@ -5285,7 +5369,7 @@ components:
           $ref: '#/components/schemas/Time'
         created_by:
           type: string
-          description: The user who asked for it.
+          description: The user who asked for it, or `acme` for the server itself.
         former:
           type: boolean
           description: True when the former authority signed it. Replace it before you remove this authority.
@@ -5295,6 +5379,59 @@ components:
         private_key:
           type: string
           description: In PEM. Absent when the server sent a request.
+    ServerRenewal:
+      type: object
+      additionalProperties: false
+      required:
+      - service
+      - key_id
+      - created_by
+      - created_at
+      properties:
+        service:
+          $ref: '#/components/schemas/Name'
+        key_id:
+          type: string
+          description: Identifier of the secret, `kid` in ACME.
+        created_by:
+          type: string
+          description: The user who asked for it.
+        created_at:
+          $ref: '#/components/schemas/Time'
+        last_used_at:
+          description: When the server last received a certificate. Absent until then.
+          $ref: '#/components/schemas/Time'
+    NewServerRenewal:
+      type: object
+      additionalProperties: false
+      required:
+      - service
+      - key_id
+      - created_by
+      - created_at
+      - directory
+      - secret
+      properties:
+        service:
+          $ref: '#/components/schemas/Name'
+        key_id:
+          type: string
+          description: Identifier of the secret, `kid` in ACME.
+        created_by:
+          type: string
+          description: The user who asked for it.
+        created_at:
+          $ref: '#/components/schemas/Time'
+        last_used_at:
+          description: When the server last received a certificate. Absent until then.
+          $ref: '#/components/schemas/Time'
+        directory:
+          type: string
+          description: Path of the ACME directory on the control plane, in HTTPS.
+          example: /acme/shop/orders/directory
+        secret:
+          type: string
+          description: Key of the HMAC, in base64 for URLs.
     Declaration:
       type: object
       additionalProperties: false

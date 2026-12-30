@@ -1,8 +1,10 @@
 package adminapi
 
 import (
+	"encoding/base64"
 	"net/http"
 
+	"github.com/soaig-org/soaig-core/controlplane/acmeserver"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 )
@@ -20,9 +22,13 @@ func (s *server) listServerCertificates(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
+	renewals, err := s.Store.ServerRenewals(r.Context(), workspace)
+	if err != nil {
+		return err
+	}
 	reply(w, http.StatusOK, map[string]any{
 		"available": s.Store.KeepsCertificates(), "authority": authorities.Current, "former": authorities.Former,
-		"used": authorities.Used, "items": items,
+		"used": authorities.Used, "items": items, "renewals": renewals,
 	})
 	return nil
 }
@@ -93,6 +99,44 @@ func (s *server) readServerRequest(r *http.Request) (wanted store.WantedServerCe
 
 func (s *server) revokeServerCertificate(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Store.RevokeServerCertificate(r.Context(), r.PathValue("workspace"), r.PathValue("serial")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// createServerRenewal gives what a client of ACME needs to ask for the certificates of a
+// service. Only the path of the directory: the servers may know the control plane under
+// another name than the caller.
+func (s *server) createServerRenewal(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Service string `json:"service"`
+	}
+	if err := decode(r, &body); err != nil {
+		return err
+	}
+	if !config.ValidName(body.Service) {
+		return invalidField("service", "is not a valid name")
+	}
+	if !s.isConfidential(r) {
+		return errClearText
+	}
+	workspace := r.PathValue("workspace")
+	created, secret, err := s.Store.CreateServerRenewal(r.Context(), workspace, body.Service)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, http.StatusCreated, struct {
+		store.ServerRenewal
+		Directory string `json:"directory"`
+		Secret    string `json:"secret"`
+	}{created, acmeserver.Directory(workspace, body.Service), base64.RawURLEncoding.EncodeToString(secret)})
+	return nil
+}
+
+func (s *server) deleteServerRenewal(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Store.DeleteServerRenewal(r.Context(), r.PathValue("workspace"), r.PathValue("service")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

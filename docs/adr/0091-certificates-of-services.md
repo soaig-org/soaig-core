@@ -22,4 +22,4 @@ The gateway checks the certificate of a service with public authorities, or with
 - An authority whose certificate is pasted in the `authorities` of another workspace brings no revocation there.
 - To delete the authority forgets what it revoked. Nothing deletes it while a service trusts it.
 - Not with `grpcs`: nginx gives no way to choose the authorities there, as in [0072](0072-mutual-tls.md).
-- Someone still copies each new certificate to its server.
+- Someone still copies each new certificate to its server, unless it renews by itself, see [0092](0092-renewal-by-the-servers.md).

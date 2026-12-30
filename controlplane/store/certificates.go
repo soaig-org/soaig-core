@@ -121,7 +121,7 @@ func listCertificates(ctx context.Context, q querier, condition string, args ...
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[savedCertificate])
 }
 
-// sealedTables hold private keys. owner is what ties a key to its row, see keyring.Seal.
+// sealedTables hold private keys, and secrets. owner is what ties a key to its row, see keyring.Seal.
 // lost is what happens to a row whose key cannot be read any more: the control plane
 // replaces what it obtained itself, and keeps the rest to tell which one is missing.
 var sealedTables = []struct{ name, owner, lost string }{
@@ -131,6 +131,7 @@ var sealedTables = []struct{ name, owner, lost string }{
 	{"acme_accounts", "'acme/' || directory", "DELETE FROM acme_accounts"},
 	{"client_issuers", "'client-issuer/' || workspace", ""},
 	{"server_issuers", "'server-issuer/' || workspace", ""},
+	{"server_renewals", "'server-renewal/' || key_id", ""},
 }
 
 // UseKeys gives the keys that encrypt the private keys of the certificates and the secrets of
@@ -143,7 +144,7 @@ func (s *Store) UseKeys(ctx context.Context, keys *keyring.Keyring) error {
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Another instance may replace a certificate now.
-		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators, client_issuers, server_issuers IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators, client_issuers, server_issuers, server_renewals IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
 		for _, table := range sealedTables {
