@@ -469,6 +469,8 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
+		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{"ttl":60,"rules":[{"name":"r","conditions":[{"field":"REQUEST_BODY","operator":"equals","values":["a"]}]}]}}`, "config.rules.0.conditions.0.field"},
+		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{"ttl":60,"rules":[{"name":"r","conditions":[{"field":"ARGS:a","operator":"matches","values":["a"]}]}]}}`, "config.rules.0.conditions.0.operator"},
 		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"secret-mask","service":"s","config":{"types":["phone"]}}`, "config.types"},
 		{"plugin", `{"name":"p","plugin":"semantic-cache","service":"s","config":{"ttl":60,"embeddings":{"provider":"ollama","model":"m"}}}`, "judge"},
@@ -726,14 +728,40 @@ func TestOptionsHaveADescription(t *testing.T) {
 		for _, name := range schema.undescribed(info.Name) {
 			t.Errorf("%s has no description", name)
 		}
+		for _, name := range schema.unlabeled(info.Name) {
+			t.Errorf("%s: x-soaig-choices does not follow enum, or has no label", name)
+		}
 	}
 }
 
 type option struct {
 	Description string
 	Const       any
+	Enum        []any
+	Choices     []struct{ Value, Label string } `json:"x-soaig-choices"`
 	Properties  map[string]option
 	Items       *option
+}
+
+// unlabeled lists the options whose choices in plain words are not the values that they accept.
+func (o option) unlabeled(path string) []string {
+	var names []string
+	var values []any
+	for _, choice := range o.Choices {
+		if choice.Label != "" {
+			values = append(values, choice.Value)
+		}
+	}
+	if len(o.Choices) != len(values) || len(o.Choices) > 0 && o.Enum != nil && !slices.Equal(values, o.Enum) {
+		names = append(names, path)
+	}
+	for name, child := range o.Properties {
+		names = append(names, child.unlabeled(path+"."+name)...)
+	}
+	if o.Items != nil {
+		names = append(names, o.Items.unlabeled(path+"[]")...)
+	}
+	return names
 }
 
 // undescribed lists the options under this one, at every level, that say nothing.

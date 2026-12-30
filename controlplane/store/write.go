@@ -20,7 +20,8 @@ func ignoreDryRun(err error) error {
 }
 
 // write runs plan on the current entities, checks the result and commits it with
-// its snapshot. Writes are serialized, so plan always sees the latest state.
+// its snapshot, if it is a new one for the gateways. Writes are serialized, so plan
+// always sees the latest state.
 func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entity) ([]config.Change, error)) ([]config.Change, error) {
 	var changes []config.Change
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -44,7 +45,7 @@ func (s *Store) write(ctx context.Context, dryRun bool, plan func([]config.Entit
 		if dryRun {
 			return errDryRun
 		}
-		return s.publishIfNeeded(ctx, tx, snapshot, len(changes) > 0)
+		return s.publishDifference(ctx, tx, snapshot)
 	})
 	return changes, ignoreDryRun(err)
 }

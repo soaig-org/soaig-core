@@ -6,7 +6,8 @@
 set -eu
 folder=$1
 here=$(cd "$(dirname "$0")" && pwd)
-module=$(cd "$here" && go list -m -f '{{.Dir}}' github.com/corazawaf/coraza-coreruleset/v4)
+rules=github.com/corazawaf/coraza-coreruleset/v4
+module=$(cd "$here/reference" && go mod download "$rules" && go list -m -f '{{.Dir}}' "$rules")
 mkdir -p "$folder"
 cp -r "$module/rules/@owasp_crs" "$module/rules/@crs-setup.conf.example" "$module/rules/LICENSE" "$here/unicode.mapping" "$folder/"
 chmod -R u+w "$folder"

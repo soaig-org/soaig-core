@@ -51,7 +51,7 @@ table() {
 }
 
 go_modules ./cmd/soaig-control-plane ./cmd/gateway-commands > "$work/go"
-go_modules ./waf/reference > "$work/go-reference"
+(cd waf/reference && go_modules .) > "$work/go-reference"
 grep -Fxv -f "$work/go" "$work/go-reference" > "$work/go-tests"
 crates waf > "$work/waf"
 crates mapper > "$work/mapper"

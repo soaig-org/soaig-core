@@ -1,7 +1,7 @@
 --- Answers preflight requests and adds CORS headers.
 local soaig = require "soaig"
 
-local _M = { name = "cors", version = "0.2.1", priority = 2000 }
+local _M = { name = "cors", version = "0.2.2", priority = 2010 }
 
 function _M.prepare(config)
   local origins, any = {}, false

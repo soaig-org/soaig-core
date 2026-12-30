@@ -19,7 +19,7 @@ The engine of the plugin [`waf`](../plugins/waf): it runs the rules of OWASP and
 
 ```bash
 waf/rules.sh waf/crs
-go run ./waf/reference > waf/reference.jsonl
+go -C waf/reference run . > waf/reference.jsonl
 cd waf
 cargo test --release
 cargo run --release -- /tmp/waf.sock crs
