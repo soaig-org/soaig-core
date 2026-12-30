@@ -3,6 +3,6 @@
 useDefault = true
 
 [[allowlists]]
-description = "Public keys of the examples and of the benchmark"
+description = "Public keys of the examples, and of the benchmark that was here"
 regexTarget = "secret"
 regexes = ['^demo-key-do-not-use-in-production$', '^benchmark-key$']
