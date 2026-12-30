@@ -59,8 +59,10 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
+        "format": "http-method",
         "pattern": "^[A-Z]+$"
-      }
+      },
+      "description": "HTTP methods that the route accepts. Without any, all of them."
     },
     "schemes": {
       "type": "array",
@@ -127,6 +129,13 @@
       "minimum": 1,
       "maximum": 3600000,
       "description": "Milliseconds. Replaces the read_timeout of the service."
+    },
+    "notes": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "contentMediaType": "text/plain",
+      "description": "What people should know about this route, on several lines. Everyone who reads the workspace sees it, so write no secret there. The gateways never receive it."
     }
   },
   "if": {

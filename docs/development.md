@@ -139,6 +139,7 @@ The log begins with a seed. `./start.sh test chaos 1 <seed>` plays the same faul
 - A name says what a thing is, so that a comment only has to say why.
 - An error says what failed and with which value, and is handled once.
 - On the path of a request, nothing blocks and nothing is computed that could have been prepared when the configuration was loaded.
+- A task of the control plane that runs beside the requests starts in a `guard.Group`: its panic does not stop the others, and the control plane waits for its end.
 - A new dependency is a last resort.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix: reject keys that have expired`, 72 characters at most. The types are feat, fix, docs, test, refactor, perf, build, ci and chore.
@@ -147,7 +148,7 @@ Each branch belongs to an issue of the repository, and is named after its type a
 
 ## Common changes
 
-**Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A test fails when the two contracts disagree.
+**Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A field for people only, such as `notes`, stops before the snapshot. A test fails when the two contracts disagree.
 
 **Add an official plugin.** Create `plugins/<name>/` with `README.md`, `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
@@ -162,6 +163,8 @@ Each branch belongs to an issue of the repository, and is named after its type a
 | Password, key or token | `secret`, the name of a file in `SOAIG_SECRETS_DIR` |
 | Counters or answers in common between gateways | `shared` |
 | Share of the requests, from 0 to 1 | `sampling_ratio` |
+
+When the values of an option do not speak for themselves, `x-soaig-choices` gives each one a `label` in plain words, and the portal shows them as a list. A choice with a `name` can be followed by one, as in `ARGS:page`.
 
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
 
