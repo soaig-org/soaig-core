@@ -283,3 +283,45 @@ func TestCertificateOfTheClients(t *testing.T) {
 	require(nil)
 	expect("after", newVisitor(t, host, nil, tls.Certificate{}).get(host), "200")
 }
+
+// A revoked certificate is refused at once, even on a connection that is already open.
+func TestRevokedClients(t *testing.T) {
+	host := workspace(t, "services: [{name: echo, host: echo, port: 8080}]\nroutes: [{name: all, service: echo, hosts: [HOST]}]\n")
+	root := testcert.NewAuthority(t, "Root", nil)
+	middle := testcert.NewAuthority(t, "Middle", root)
+	enter := func(authority *testcert.Authority, chain string) (visitor, string) {
+		certificate, key := issue(t, authority, "client", x509.ExtKeyUsageClientAuth)
+		shown, err := tls.X509KeyPair(append(certificate, chain...), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return newVisitor(t, host, nil, shown), string(certificate)
+	}
+	revoke := func(lists any) {
+		manage(t, "PUT", "/v1/workspaces/"+strings.TrimSuffix(host, ".test"),
+			inJSON(t, map[string]any{"hosts": []string{host}, "client_authorities": root.PEM, "client_revocations": lists}), 200)
+		settle(t)
+	}
+	first, certificate := enter(root, "")
+	second, _ := enter(root, "")
+	distant, _ := enter(middle, middle.PEM)
+	expect := func(what string, wants ...string) {
+		t.Helper()
+		for i, v := range []visitor{first, second, distant} {
+			if got := v.get(host); got != wants[i] {
+				t.Errorf("%s, client %d: got %s, want %s", what, i, got, wants[i])
+			}
+		}
+	}
+	const welcome, refused = "200", "403 client_certificate_refused"
+	revoke(nil)
+	expect("without a list", welcome, welcome, welcome)
+	revoke(root.Revoke(t, certificate))
+	expect("a client", refused, welcome, welcome)
+	first.client.CloseIdleConnections()
+	expect("its next connection", refused, welcome, welcome)
+	revoke(root.Revoke(t, middle.PEM))
+	expect("an authority", welcome, welcome, refused)
+	revoke(nil)
+	expect("without a list again", welcome, welcome, welcome)
+}

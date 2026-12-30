@@ -49,7 +49,7 @@ end)
 
 describe("snapshot.build", function()
   it("refuses other formats", function()
-    for _, document in ipairs({ false, "text", {}, { format = 3 } }) do
+    for _, document in ipairs({ false, "text", {}, { format = 4 } }) do
       local built, err = snapshot.build(document)
       assert.is_nil(built)
       assert.equal("unsupported snapshot format", err)
@@ -110,6 +110,10 @@ describe("snapshot.build", function()
 
     document.client_authorities.default = "x"
     assert.matches("^authorities of the clients of workspace 'default'", select(2, snapshot.build(document)))
+    document.client_authorities.default, document.format = authority, 3
+    document.client_revocations = { default = "x" }
+    assert.matches("^revocations of the clients of workspace 'default'", select(2, snapshot.build(document)))
+    document.client_revocations = nil
     document.services[1].authorities = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----"
     assert.matches("^authorities of service 'orders'", select(2, snapshot.build(document)))
   end)

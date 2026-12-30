@@ -236,8 +236,10 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | alpine-release | MIT |
 | apk-tools | GPL-2.0-only |
 | bash | GPL-3.0-or-later |
+| brotli-libs | MIT |
 | busybox | GPL-2.0-only |
 | busybox-binsh | GPL-2.0-only |
+| c-ares | MIT |
 | ca-certificates-bundle | MPL-2.0 AND MIT |
 | gdbm | GPL-3.0-or-later |
 | icu-data-full | ICU |
@@ -248,14 +250,19 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | libapk | GPL-2.0-only |
 | libcom_err | GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT |
 | libcrypto3 | Apache-2.0 |
+| libcurl | curl |
 | libedit | BSD-3-Clause |
 | libffi | MIT |
 | libgcc | GPL-2.0-or-later AND LGPL-2.1-or-later |
+| libidn2 | GPL-2.0-or-later OR LGPL-3.0-or-later |
 | libldap | OLDAP-2.8 |
 | libncursesw | X11 |
+| libpsl | MIT |
 | libsasl | BSD-3-Clause-Attribution AND BSD-4-Clause |
 | libssl3 | Apache-2.0 |
 | libstdc++ | GPL-2.0-or-later AND LGPL-2.1-or-later |
+| libunistring | GPL-2.0-or-later OR LGPL-3.0-or-later |
+| liburing | LGPL-2.1-or-later OR MIT |
 | libuuid | BSD-3-Clause |
 | libverto | MIT |
 | libxml2 | MIT |
@@ -265,6 +272,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | musl | MIT |
 | musl-utils | MIT AND BSD-2-Clause AND GPL-2.0-or-later |
 | ncurses-terminfo-base | X11 |
+| nghttp2-libs | MIT |
 | nss_wrapper | BSD-3-Clause |
 | readline | GPL-3.0-or-later |
 | scanelf | GPL-2.0-only |

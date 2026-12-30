@@ -26,7 +26,7 @@ func NewAuthority(t testing.TB, name string, parent *Authority) *Authority {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: name},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
 	a := &Authority{key: newKey(t)}
 	a.PEM, a.certificate = sign(t, template, parent, a.key)
@@ -42,6 +42,25 @@ func (a *Authority) Issue(t testing.TB, until time.Time, name string, usages ...
 		NotBefore: until.AddDate(0, -3, 0), NotAfter: until, ExtKeyUsage: usages,
 	}, a, private)
 	return certificate, encodeKey(t, private)
+}
+
+// Revoke returns the revocation list of the authority, with these certificates.
+func (a *Authority) Revoke(t testing.TB, revoked ...string) string {
+	t.Helper()
+	list := &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: time.Now().Add(-time.Hour), NextUpdate: time.Now().Add(time.Hour)}
+	for _, certificate := range revoked {
+		block, _ := pem.Decode([]byte(certificate))
+		parsed, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list.RevokedCertificateEntries = append(list.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: parsed.SerialNumber, RevocationTime: list.ThisUpdate})
+	}
+	der, err := x509.CreateRevocationList(rand.Reader, list, a.certificate, a.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}))
 }
 
 func newKey(t testing.TB) *ecdsa.PrivateKey {

@@ -77,6 +77,14 @@ mod tests {
     }
 
     #[test]
+    fn a_document_can_have_another_encoding() {
+        assert!(has_one_root(b"<a>caf\xe9</a>"));
+        for text in [&b"caf\xe9"[..], b"<a/>caf\xe9", b"<a>caf\xe9</a><b/>"] {
+            assert!(!has_one_root(text), "{text:?}");
+        }
+    }
+
+    #[test]
     fn cuts_the_values_over_the_limit() {
         let form = |body: String| Request { target: b"/".into(), body: body.into_bytes(), ..Request::default() };
         assert!(!readable(&form(vec!["a"; 1000].join("&"))).incomplete);

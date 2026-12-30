@@ -17,6 +17,79 @@
       "type": "boolean",
       "default": false
     },
+    "rules": {
+      "description": "Which answers to keep, and for how long. The first rule whose conditions are all true decides. A request without a rule is kept as the other options say.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "description": "Name of the rule in the logs.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "conditions": {
+            "description": "What the request has to be. The rule is for the requests that make all the conditions true, or for every request when there are none.",
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "operator", "values"],
+              "properties": {
+                "field": {
+                  "description": "Where to look: `REQUEST_FILENAME` for the path, `ARGS:page` for a parameter of the URL, `REQUEST_HEADERS:accept` for a header or `REQUEST_COOKIES:session` for a cookie. Without a name, any of them.",
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^(REQUEST_FILENAME|(ARGS|REQUEST_COOKIES|REQUEST_HEADERS)(:[^\\x00-\\x1f\\x7f]+)?)$"
+                },
+                "operator": {
+                  "description": "How to compare the field with the values. Capital letters count. With `wildcard`, a * stands for any text, such as `/products/*/image`.",
+                  "enum": ["equals", "contains", "starts_with", "ends_with", "wildcard"]
+                },
+                "values": {
+                  "description": "What to compare with. One of the values is enough.",
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                },
+                "not": {
+                  "description": "The condition is true when none of the values is found, or when the field is absent.",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            },
+            "default": []
+          },
+          "cache": {
+            "description": "Keep the answers to these requests. Turn it off to always ask the service.",
+            "type": "boolean",
+            "default": true
+          },
+          "ttl": {
+            "description": "Seconds to keep these answers, in place of the `ttl` of the plugin.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          }
+        }
+      },
+      "default": []
+    },
+    "ignore_query_names": {
+      "description": "Parameters of the URL that never change the answer, such as `utm_source`, or `utm_*` for all the ones that start so. Requests that only differ by them share an answer. The service still receives them.",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 50,
+      "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "default": []
+    },
     "per_client": {
       "description": "Keep the answers of each client apart: by consumer, and by headers Authorization and Cookie. Turn it off only when the service gives everyone the same answers.",
       "type": "boolean",
