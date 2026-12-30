@@ -84,6 +84,8 @@ paths:
               properties:
                 name:
                   $ref: '#/components/schemas/Name'
+                type:
+                  $ref: '#/components/schemas/WorkspaceType'
                 hosts:
                   $ref: '#/components/schemas/WorkspaceHosts'
                 plugins:
@@ -152,6 +154,8 @@ paths:
               additionalProperties: false
               anyOf:
               - required:
+                - type
+              - required:
                 - hosts
               - required:
                 - plugins
@@ -167,6 +171,8 @@ paths:
                 name:
                   type: string
                   description: Optional. It must be the one of the URL.
+                type:
+                  $ref: '#/components/schemas/WorkspaceType'
                 hosts:
                   $ref: '#/components/schemas/WorkspaceHosts'
                 plugins:
@@ -4485,6 +4491,16 @@ components:
     Time:
       type: string
       format: date-time
+    WorkspaceType:
+      description: Whether the workspace serves production. It is a label for people. It gives no right, and changes
+        nothing in the gateways. Null means that nobody said it, as for the workspaces older than this field.
+      type:
+      - string
+      - 'null'
+      enum:
+      - production
+      - non-production
+      - null
     WorkspaceHosts:
       description: Exact hosts, or `*.example.com` for all those under it. The routes of the workspace serve these
         hosts only, and all of them when they name none. The other workspaces cannot use them, unless they list
@@ -4542,6 +4558,7 @@ components:
       type: object
       required:
       - name
+      - type
       - hosts
       - plugins
       - manager
@@ -4552,6 +4569,8 @@ components:
       properties:
         name:
           $ref: '#/components/schemas/Name'
+        type:
+          $ref: '#/components/schemas/WorkspaceType'
         hosts:
           $ref: '#/components/schemas/WorkspaceHosts'
         plugins:

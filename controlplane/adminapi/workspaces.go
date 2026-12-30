@@ -69,6 +69,7 @@ func (s *server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 // removes a limit or the manager.
 type settingsDocument struct {
 	Name    string          `json:"name"`
+	Type    json.RawMessage `json:"type"`
 	Hosts   json.RawMessage `json:"hosts"`
 	Plugins json.RawMessage `json:"plugins"`
 	Manager json.RawMessage `json:"manager"`
@@ -79,11 +80,14 @@ type settingsDocument struct {
 }
 
 func (d *settingsDocument) isEmpty() bool {
-	return d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil && d.ClientAuthorities == nil && d.ClientRevocations == nil
+	return d.Type == nil && d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil && d.ClientAuthorities == nil && d.ClientRevocations == nil
 }
 
 // change replaces the settings that the document names, and keeps the others.
 func (d *settingsDocument) change(settings *store.Settings) error {
+	if d.Type != nil && json.Unmarshal(d.Type, &settings.Type) != nil {
+		return invalidType()
+	}
 	if d.Hosts != nil && json.Unmarshal(d.Hosts, &settings.Hosts) != nil {
 		return invalidField("hosts", "must be a list of hosts, or null for no limit")
 	}
@@ -116,6 +120,10 @@ func (d *settingsDocument) changeClients(settings *store.Settings) error {
 // it may not name.
 func (d *settingsDocument) needsTLSCheck(given store.Settings) bool {
 	return given.AutomaticCertificates || d.Hosts != nil || given.ClientAuthorities != nil || given.ClientRevocations != nil
+}
+
+func invalidType() error {
+	return invalidField("type", fmt.Sprintf("must be %q, %q, or null when it is unknown", store.TypeProduction, store.TypeNonProduction))
 }
 
 func managerProblem(err error) error {
@@ -160,6 +168,9 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) validateSettings(ctx context.Context, settings store.Settings) error {
+	if t := settings.Type; t != nil && *t != store.TypeProduction && *t != store.TypeNonProduction {
+		return invalidType()
+	}
 	catalog, err := s.Store.Catalog(ctx)
 	if err != nil {
 		return err

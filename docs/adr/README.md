@@ -86,3 +86,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0080](0080-limits-of-the-designs.md) | Keep the limits that the earlier designs chose |
 | [0081](0081-minimal-core.md) | Keep the core minimal, and put the rest in plugins of the marketplace |
 | [0082](0082-demonstration-apart.md) | Keep the public demonstration in a repository of its own |
+| [0085](0085-types-of-workspaces.md) | Say which workspaces serve production |
