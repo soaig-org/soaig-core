@@ -117,29 +117,38 @@ func (a *Admin) list(ctx context.Context, collection string) (map[string]map[str
 	}
 }
 
-// certificates returns the fingerprints of the ones that the controller gave.
-func (a *Admin) certificates(ctx context.Context) (map[string]string, error) {
+// givenCertificate is one that the control plane keeps.
+type givenCertificate struct {
+	fingerprint string
+	// used tells whether it is good for a host of the workspace.
+	used bool
+}
+
+// certificates returns the ones that the controller gave, by name.
+func (a *Admin) certificates(ctx context.Context) (map[string]givenCertificate, error) {
 	var found struct {
 		Items []struct {
-			Name        string `json:"name"`
-			Fingerprint string `json:"fingerprint"`
-			Readable    bool   `json:"readable"`
+			Name        string   `json:"name"`
+			Fingerprint string   `json:"fingerprint"`
+			Readable    bool     `json:"readable"`
+			Hosts       []string `json:"hosts"`
 		} `json:"items"`
 	}
 	if err := a.call(ctx, http.MethodGet, "certificates", nil, &found); err != nil {
 		return nil, err
 	}
-	fingerprints := map[string]string{}
+	given := map[string]givenCertificate{}
 	for _, item := range found.Items {
 		if !strings.HasPrefix(item.Name, certificatePrefix) {
 			continue
 		}
-		fingerprints[item.Name] = ""
+		found := givenCertificate{used: len(item.Hosts) > 0}
 		if item.Readable { // the others are given again
-			fingerprints[item.Name] = item.Fingerprint
+			found.fingerprint = item.Fingerprint
 		}
+		given[item.Name] = found
 	}
-	return fingerprints, nil
+	return given, nil
 }
 
 func (a *Admin) putCertificate(ctx context.Context, name string, chain, key []byte) error {

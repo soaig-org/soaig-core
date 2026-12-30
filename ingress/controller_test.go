@@ -45,6 +45,7 @@ type fixture struct {
 	t     *testing.T
 	kube  *testkube.API
 	admin *Admin
+	store *store.Store
 	log   *bytes.Buffer
 
 	mu sync.Mutex
@@ -86,7 +87,7 @@ func newFixture(t *testing.T, settings store.Settings) *fixture {
 		Controllers: map[string]string{"soaig:ingress": "kubernetes"},
 	}))
 	t.Cleanup(server.Close)
-	f := &fixture{t: t, kube: kube, log: &bytes.Buffer{}, sent: map[string][]string{}}
+	f := &fixture{t: t, kube: kube, store: s, log: &bytes.Buffer{}, sent: map[string][]string{}}
 	as := func(token string) *Admin {
 		return &Admin{URL: server.URL, Workspace: "kubernetes", HTTP: server.Client(), Token: func() (string, error) { return token, nil }}
 	}
@@ -265,7 +266,11 @@ func TestCertificates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return slices.Sorted(maps.Values(found))
+		var fingerprints []string
+		for _, certificate := range found {
+			fingerprints = append(fingerprints, certificate.fingerprint)
+		}
+		return slices.Sorted(slices.Values(fingerprints))
 	}
 	chain, key := testcert.New(t, time.Now().AddDate(0, 1, 0), "a.test")
 	stranger, strangerKey := testcert.New(t, time.Now().AddDate(0, 1, 0), "c.test")

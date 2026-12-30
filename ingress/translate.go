@@ -92,12 +92,14 @@ type plan struct {
 	warnings map[string][]string
 	// unusable are the secrets that hold no certificate, with the reason.
 	unusable map[secret]string
+	// refused are the ones whose certificate the control plane does not use, with the reason.
+	refused map[secret]string
 }
 
 func newPlan() plan {
 	return plan{
 		upstreams: map[string]upstream{}, services: map[string]service{}, routes: map[string]route{}, plugins: map[string]plugin{},
-		owners: map[string]string{}, secrets: map[secret][]string{}, warnings: map[string][]string{}, unusable: map[secret]string{},
+		owners: map[string]string{}, secrets: map[secret][]string{}, warnings: map[string][]string{}, unusable: map[secret]string{}, refused: map[secret]string{},
 	}
 }
 
