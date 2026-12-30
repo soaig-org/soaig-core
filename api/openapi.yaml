@@ -4519,7 +4519,7 @@ components:
       - string
       - 'null'
     ClientRevocations:
-      description: The certificates that the authorities of `client_authorities` revoked, as revocation lists (CRL) in
+      description: The certificates that the authorities of `client_authorities` revoked, as version 2 lists (CRL) in
         PEM, up to 256 KiB. The gateways refuse them with a 403, also on the connections that are already open. Each list
         must be signed by one of these authorities. A list applies until you replace it, even after the date of its
         next update. Null revokes nobody, and so does `client_authorities` once it is null.

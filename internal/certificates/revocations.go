@@ -16,7 +16,7 @@ const MaxRevocations = 256 << 10
 
 // Errors of the revocation lists. Their text completes the name of the field.
 var (
-	ErrNoRevocations      = errors.New("must be revocation lists (CRL), in PEM")
+	ErrNoRevocations      = errors.New("must be revocation lists (CRL) of version 2, in PEM")
 	ErrTooManyRevocations = errors.New("must not be over 256 KiB")
 	ErrForeignRevocations = errors.New("must be signed by the client authorities: add the one that signed this list")
 )
