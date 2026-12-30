@@ -19,10 +19,14 @@ import (
 
 // Manifest is the plugin.yaml file of a plugin.
 type Manifest struct {
-	Name     string   `yaml:"name" json:"name"`
-	Version  string   `yaml:"version" json:"version"`
-	Author   string   `yaml:"author" json:"author,omitempty"`
-	Summary  string   `yaml:"summary" json:"summary"`
+	Name    string `yaml:"name" json:"name"`
+	Version string `yaml:"version" json:"version"`
+	Author  string `yaml:"author" json:"author,omitempty"`
+	Summary string `yaml:"summary" json:"summary"`
+	// Description says more than the summary: for whom, and what to know before.
+	Description string `yaml:"description" json:"description,omitempty"`
+	// Issues is the address where to report a problem.
+	Issues   string   `yaml:"issues" json:"issues,omitempty"`
 	Category string   `yaml:"category" json:"category"`
 	Priority int      `yaml:"priority" json:"priority"`
 	Phases   []string `yaml:"phases" json:"phases"`
@@ -43,6 +47,7 @@ type plugin struct {
 	// scoped holds the schema for each scope, when it depends on the scope.
 	scoped   map[string]schema
 	raw      json.RawMessage
+	logo     string
 	services map[string]json.RawMessage
 	guard    json.RawMessage
 }
@@ -60,7 +65,12 @@ type Catalog struct {
 type PluginInfo struct {
 	Manifest
 	Schema json.RawMessage `json:"schema"`
+	// Logo is an SVG image.
+	Logo string `json:"logo,omitempty"`
 }
+
+// LogoFile is the logo of a plugin, in its folder.
+const LogoFile = "logo.svg"
 
 // NewCatalog reads entity schemas from schemas/<kind>.json and plugins from
 // <name>/plugin.yaml and <name>/schema.json, in each of the plugin folders. A plugin in
@@ -89,6 +99,8 @@ func NewCatalog(entities fs.FS, plugins ...fs.FS) (*Catalog, error) {
 // PluginFiles are the files of a plugin that the control plane needs.
 type PluginFiles struct {
 	Manifest, Schema []byte
+	// Logo is an SVG image, nil when it has none.
+	Logo []byte
 	// Filters is the program that checks its filters of jq, nil when it has none.
 	Filters []byte
 }
@@ -138,15 +150,28 @@ func loadPlugin(folder fs.FS, file string) (plugin, error) {
 	if err != nil {
 		return plugin{}, err
 	}
-	filters, err := fs.ReadFile(folder, dir+"/"+jq.File)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	filters, err := readOptional(folder, dir+"/"+jq.File)
+	if err != nil {
 		return plugin{}, err
 	}
-	return parsePlugin(dir, PluginFiles{Manifest: manifest, Schema: content, Filters: filters})
+	logo, err := readOptional(folder, dir+"/"+LogoFile)
+	if err != nil {
+		return plugin{}, err
+	}
+	return parsePlugin(dir, PluginFiles{Manifest: manifest, Schema: content, Logo: logo, Filters: filters})
+}
+
+// readOptional returns nil for a file that does not exist.
+func readOptional(folder fs.FS, file string) ([]byte, error) {
+	content, err := fs.ReadFile(folder, file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return content, err
 }
 
 func parsePlugin(dir string, files PluginFiles) (plugin, error) {
-	p := plugin{raw: files.Schema}
+	p := plugin{raw: files.Schema, logo: string(files.Logo)}
 	if err := yaml.Unmarshal(files.Manifest, &p.manifest); err != nil {
 		return plugin{}, fmt.Errorf("%s/plugin.yaml: %w", dir, err)
 	}
@@ -168,7 +193,7 @@ func parsePlugin(dir string, files PluginFiles) (plugin, error) {
 func (c *Catalog) Plugins() []PluginInfo {
 	infos := make([]PluginInfo, 0, len(c.plugins))
 	for _, p := range c.plugins {
-		infos = append(infos, PluginInfo{Manifest: p.manifest, Schema: p.raw})
+		infos = append(infos, PluginInfo{Manifest: p.manifest, Schema: p.raw, Logo: p.logo})
 	}
 	slices.SortFunc(infos, func(a, b PluginInfo) int { return strings.Compare(a.Name, b.Name) })
 	return infos

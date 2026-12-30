@@ -2,6 +2,12 @@ name: http-log
 version: 0.3.0
 author: Soaig
 summary: Sends an entry for each request to Splunk, Datadog or any HTTP server, in batches.
+description: >-
+  Sends a summary of each request to Splunk, to Datadog or to your own server: its time, path,
+  status, duration, route and consumer. It never sends headers, query parameters nor bodies.
+  Entries leave in batches after the response. On a busy gateway, you can keep every error and
+  only a share of the successes.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: observability
 priority: 20
 phases: [log]

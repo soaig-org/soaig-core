@@ -1,4 +1,4 @@
-// Package plugins embeds the manifests and configuration schemas of the
+// Package plugins embeds the manifests, configuration schemas and logos of the
 // official plugins. Their Lua code only runs in the data plane.
 package plugins
 
@@ -8,7 +8,7 @@ import (
 	"os"
 )
 
-//go:embed */plugin.yaml */schema.json
+//go:embed */plugin.yaml */schema.json */logo.svg
 var official embed.FS
 
 // Folders returns the official plugins, and the ones of dir unless it is empty.

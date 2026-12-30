@@ -2,6 +2,11 @@ name: cors
 version: 0.2.2
 author: Soaig
 summary: Lets browsers call an API from another origin.
+description: >-
+  Lets the web pages of other sites call your API from a browser, and answers the preflight
+  requests in place of the service. You choose the origins, the methods and whether cookies are
+  sent. It does not protect an API: other clients than browsers ignore these headers.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: traffic
 priority: 2010
 phases: [access, header_filter]

@@ -15,8 +15,9 @@ const Path = "/portal/"
 const index = "index.html"
 
 // securityPolicy only allows what the portal ships, and calls to the Admin API
-// beside it.
-const securityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
+// beside it. The logos of the plugins are images in data: addresses, where a browser
+// runs no script and loads nothing else.
+const securityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // Open checks that files holds a portal, and returns its handler.
