@@ -49,7 +49,7 @@ jobs:
           version: v2.16.0
           args: --build-tags=integration,installed
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh tests/plugins/*/engine licenses/*.sh
+        run: shellcheck -x start.sh deploy/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh tests/plugins/*/engine licenses/*.sh
       - name: go.mod is tidy
         run: go mod tidy -diff
       - name: Licenses of the dependencies

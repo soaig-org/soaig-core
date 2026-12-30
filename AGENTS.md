@@ -16,7 +16,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `agent/`, `cli/`, `cmd/` | `soaig-agent`, `soaigctl`, entry points |
 | `internal/` | Shared Go code: `config` (model and compiler), `pki`, `syncpb` (generated) |
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
-| `tests/`, `bench/` | Integration, resilience, endurance and chaos tests, benchmark |
+| `tests/` | Integration, resilience, endurance and chaos tests. The benchmark is in [soaig-bench](https://github.com/soaig-org/soaig-bench) |
 | `licenses/` | `list.sh` writes `THIRD_PARTY.md`, `collect.sh` puts the texts in the images |
 | `docker/`, `deploy/` | Images, development stack |
 
