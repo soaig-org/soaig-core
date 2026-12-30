@@ -53,6 +53,7 @@ golangci-lint run --build-tags=integration
 - **Hooks**: run `lefthook install` once. Do not bypass them with `--no-verify`.
 - **Clean code**: small functions with one purpose, names that explain, no dead code. A comment says why, not what.
 - **Tests** come with the code, and a bug fix comes with a test that fails without it.
+- **Original work**: never start from the code, the schemas or the documentation of a competing product. Start from the need, from a standard or from the documentation of the tools that we use. A table or an algorithm that comes from a standard names it in a comment.
 - **Minimalism**: prefer less code, and add a dependency only when there is no reasonable way without it.
 - **Security**: never commit a secret, not even for tests. Certificates and development tokens are generated on the machine, and [gitleaks](https://github.com/gitleaks/gitleaks) checks every commit. GitHub Actions are pinned by commit SHA, with the smallest permissions.
 - **Documentation** is in simple English, changes with the code, and never announces what does not exist or a number that was not measured.
