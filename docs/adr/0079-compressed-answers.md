@@ -1,4 +1,4 @@
-# 0077. Compress the answers in a plugin, with the libraries of the encodings
+# 0079. Compress the answers in a plugin, with the libraries of the encodings
 
 ## Context
 
