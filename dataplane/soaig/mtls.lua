@@ -18,7 +18,7 @@ ffi.cdef [[
   int SSL_SESSION_set1_id_context(SSL_SESSION *s, const unsigned char *sid_ctx, unsigned int sid_ctx_len);
   const unsigned char *SSL_SESSION_get0_id_context(const SSL_SESSION *s, unsigned int *len);
   SSL_CTX *SSL_get_SSL_CTX(const SSL *ssl);
-  int SSL_CTX_remove_session(SSL_CTX *ctx, SSL_SESSION *session);
+  int SSL_CTX_set_session_id_context(SSL_CTX *ctx, const unsigned char *sid_ctx, unsigned int sid_ctx_len);
   OPENSSL_STACK *SSL_get0_verified_chain(const SSL *ssl);
   int X509_CRL_get0_by_cert(X509_CRL *crl, X509_REVOKED **ret, X509 *x);
 ]]
@@ -69,17 +69,20 @@ local function compile_rules(authorities, revocations)
   return rules
 end
 
---- Gives its rule to each route, and returns the rules by host, or nil when no workspace
--- has one. Of two workspaces that share a host, the first by name chooses what the
--- handshake asks, and the other refuses what does not suit it.
-function _M.compile_clients(authorities, revocations, routes)
-  if not authorities or not next(authorities) then
-    return nil
+--- Names a set of rules: any other set has another name.
+local function epoch_of(hosts)
+  local names = {}
+  for host, rule in pairs(hosts) do
+    names[#names + 1] = host .. "=" .. ngx.encode_base64(rule.context)
   end
-  local rules, err = compile_rules(authorities, revocations)
-  if not rules then
-    return nil, err
-  end
+  table.sort(names)
+  return ngx.sha1_bin(table.concat(names, " "))
+end
+
+--- Gives its rule to each route, and returns the rules by host. Of two workspaces that share
+-- a host, the first by name chooses what the handshake asks, and the other refuses what does
+-- not suit it.
+local function distribute(rules, routes)
   local owners, hosts = {}, {}
   for _, route in ipairs(routes) do
     local rule, workspace = rules[route.workspace], route.workspace
@@ -91,6 +94,24 @@ function _M.compile_clients(authorities, revocations, routes)
     end
   end
   return hosts
+end
+
+--- What the clients must show: the rules by host, and the name of their set in `epoch`. Nil
+-- when no workspace asks for anything.
+function _M.compile_clients(authorities, revocations, routes)
+  if not authorities or not next(authorities) then
+    return nil
+  end
+  local rules, err = compile_rules(authorities, revocations)
+  if not rules then
+    return nil, err
+  end
+  local hosts = distribute(rules, routes)
+  local epoch = epoch_of(hosts)
+  for _, rule in pairs(rules) do
+    rule.epoch = epoch
+  end
+  return { hosts = hosts, epoch = epoch }
 end
 
 --- Rule of a name: of the host itself, or of the longest wildcard above it, as in the router.
@@ -108,23 +129,60 @@ local function session()
   return C.SSL_get_session(assert(ssl.get_req_ssl_pointer()))
 end
 
+-- The set without any rule.
+local OPEN = "open"
+-- The set that this worker follows for its new connections. Nil until a first rule.
+local current
+
+--- Stops the sessions that began under another set: whoever resumed one would not be asked
+-- for a certificate. OpenSSL then does a complete handshake. The context of nginx can only be
+-- reached from a connection, so each worker changes it at the first one.
+local function follow(epoch)
+  if epoch == current then
+    return
+  end
+  local ctx = C.SSL_get_SSL_CTX(assert(ssl.get_req_ssl_pointer()))
+  if C.SSL_CTX_set_session_id_context(ctx, epoch, #epoch) == 1 then
+    current = epoch
+  end
+end
+
+local function mark(context)
+  if C.SSL_SESSION_set1_id_context(session(), context, #context) ~= 1 then
+    return nil, "the session is not marked"
+  end
+  return true
+end
+
+--- Rule of the host that the client asks for, if any.
+local function rule_of_client(rules)
+  local name = ssl.server_name()
+  return name and find(rules.hosts, name:lower())
+end
+
+local function apply(rule, epoch)
+  local ok, err = mark(rule and rule.context or epoch)
+  if ok and rule then
+    return ssl.verify_client(rule.authorities, DEPTH)
+  end
+  return ok, err
+end
+
 --- Asks the client for a certificate, during the handshake. nginx checks it, and goes on
 -- even without one: refuse() answers with words, where a broken handshake says nothing.
 --
 -- The mark on the session has two uses. It tells refuse() which rule the certificate was
--- checked with, whatever host the requests name. And OpenSSL never resumes a session with
--- the mark of another place: a certificate is checked again on each connection.
+-- checked with, whatever host the requests name. And OpenSSL only resumes a session with the
+-- mark of the current set: never one of a rule, so that a certificate is checked again on
+-- each connection, nor one from before a change.
 function _M.ask(snapshot)
-  local hosts = snapshot and snapshot.client_rules
-  local name = hosts and ssl.server_name()
-  local rule = name and find(hosts, name:lower())
-  if not rule then
+  local rules = snapshot and snapshot.client_rules
+  if not rules and not current then
     return
   end
-  local ok, err = ssl.verify_client(rule.authorities, DEPTH)
-  if ok and C.SSL_SESSION_set1_id_context(session(), rule.context, #rule.context) ~= 1 then
-    ok, err = false, "the session is not marked"
-  end
+  local epoch = rules and rules.epoch or OPEN
+  follow(epoch)
+  local ok, err = apply(rules and rule_of_client(rules), epoch)
   if not ok then
     ngx.log(ngx.ERR, "certificate of the client not asked: ", err)
     return ngx.exit(ngx.ERROR)
@@ -134,12 +192,6 @@ end
 local function is_marked(rule)
   local context = C.SSL_SESSION_get0_id_context(session(), context_size)
   return ffi.string(context, context_size[0]) == rule.context
-end
-
---- Removes the session of the request from the cache that the workers share. The client
--- would otherwise resume it for the next connection, without the question for a certificate.
-local function forget_session()
-  C.SSL_CTX_remove_session(C.SSL_get_SSL_CTX(assert(ssl.get_req_ssl_pointer())), session())
 end
 
 --- Tells whether an authority revoked the certificate of the client, or one between it and
@@ -168,7 +220,7 @@ function _M.refuse(rule)
     return 403, "client_certificate_required", "This host only answers in HTTPS, to clients that have a certificate."
   end
   if not is_marked(rule) then
-    forget_session()
+    follow(rule.epoch)
     return 421, "misdirected_request", "This connection was opened for another host, or before a change. Open a new one."
   end
   if result == "NONE" then
