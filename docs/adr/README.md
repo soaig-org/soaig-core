@@ -85,3 +85,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0079](0079-compressed-answers.md) | Compress the answers in a plugin of the marketplace, which brings its libraries |
 | [0080](0080-limits-of-the-designs.md) | Keep the limits that the earlier designs chose |
 | [0081](0081-minimal-core.md) | Keep the core minimal, and put the rest in plugins of the marketplace |
+| [0083](0083-benchmark-apart.md) | Keep the benchmark in a repository of its own |
