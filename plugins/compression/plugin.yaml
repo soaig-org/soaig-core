@@ -1,0 +1,10 @@
+name: compression
+version: 0.1.0
+author: Soaig
+summary: Compresses the answers with gzip, Brotli or Zstandard, as each client accepts.
+category: traffic
+priority: 1
+phases: [header_filter, body_filter, log]
+scopes: [service, route, consumer]
+protocols: [http]
+soaig: ">=0.12.0 <1.0.0"

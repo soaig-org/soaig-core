@@ -79,3 +79,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0073](0073-tools-by-consumer.md) | Give each consumer its own MCP tools |
 | [0074](0074-requests-against-openapi.md) | Compare the requests with the OpenAPI document of the API |
 | [0076](0076-memory-allocator.md) | Give jemalloc to nginx, in place of the allocator of musl |
+| [0077](0077-compressed-answers.md) | Compress the answers in a plugin, with the libraries of the encodings |

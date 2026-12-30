@@ -210,6 +210,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | alpine-keys | MIT |
 | alpine-release | MIT |
 | apk-tools | GPL-2.0-only |
+| brotli-libs | MIT |
 | busybox | GPL-2.0-only |
 | busybox-binsh | GPL-2.0-only |
 | ca-certificates-bundle | MPL-2.0 AND MIT |
@@ -225,6 +226,7 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | ssl_client | GPL-2.0-only |
 | tzdata | Public-Domain |
 | zlib | Zlib |
+| zstd-libs | BSD-3-Clause OR GPL-2.0-or-later |
 
 ## Alpine packages: image of the demonstration
 
