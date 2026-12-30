@@ -10,10 +10,10 @@ local router = require "soaig.router"
 local _M = {}
 
 -- The control plane writes 1 for most documents, 2 when one asks for mutual TLS, 3 when it
--- revokes clients too: a gateway that does not know it must refuse the document, rather
--- than forget to check the clients.
-_M.FORMAT = 3
-local READABLE = { true, true, [_M.FORMAT] = true }
+-- revokes clients too, 4 when it revokes servers: a gateway that does not know it must
+-- refuse the document, rather than forget to check them.
+_M.FORMAT = 4
+local READABLE = { true, true, true, [_M.FORMAT] = true }
 
 local function gcd(a, b)
   while b ~= 0 do
@@ -63,17 +63,20 @@ local function seconds(milliseconds)
   return milliseconds and milliseconds / 1000
 end
 
---- Whom a service must be signed by, when it is not a public authority, and the name of
--- its connections. A connection checked with some authorities is not good for others.
-local function compile_trust(service, tls)
-  if not service.authorities then
-    return { pool = tls and service.host or nil }
+--- Name of the connections of a service. A connection checked with some authorities is not
+-- good for others, nor for the same ones after a revocation.
+local function pool_of(service, tls)
+  if service.authorities then
+    return service.host .. "|" .. ngx.md5(service.authorities .. (service.revocations or ""))
   end
-  local authorities, err = mtls.compile_authorities(service.authorities)
-  if not authorities then
-    return nil, "authorities of service '" .. service.name .. "': " .. err
+  return tls and service.host or nil
+end
+
+--- What signs a service, or the targets of an upstream. Nil for the public authorities.
+local function compile_trust(kind, object, name)
+  if object.authorities then
+    return mtls.compile_trust(kind .. " '" .. name .. "'", object.authorities, object.revocations)
   end
-  return { authorities = authorities, pool = service.host .. "|" .. ngx.md5(service.authorities) }
 end
 
 --- Addresses of a service, and whether they are checked. Nil when its upstream does not exist.
@@ -93,8 +96,8 @@ local function compile_service(service, upstreams)
     return nil, "service '" .. service.name .. "' uses an unknown upstream"
   end
   local tls = service.protocol == "https" or service.protocol == "grpcs"
-  local trust, err = compile_trust(service, tls)
-  if not trust then
+  local trust, err = compile_trust("service", service, service.name)
+  if err then
     return nil, err
   end
   local default_port = tls and 443 or 80
@@ -113,8 +116,8 @@ local function compile_service(service, upstreams)
     host = service.host,
     host_header = host_header,
     client_certificate = service.client_certificate,
-    trusted = trust.authorities,
-    pool = trust.pool,
+    trust = trust,
+    pool = pool_of(service, tls),
     path = service.path or "/",
     connect_timeout = seconds(service.connect_timeout),
     write_timeout = seconds(service.write_timeout),
@@ -238,12 +241,17 @@ local function index_lifted_bans(lifted)
   return index
 end
 
---- Upstreams that have health checks, in a stable order.
+--- Upstreams that have health checks, in a stable order. Nil and a message on error.
 local function select_checked(upstreams)
   local checked = {}
   for id, upstream in pairs(upstreams) do
     if upstream.health_check then
+      local err
       upstream.id = id
+      upstream.trust, err = compile_trust("the targets of upstream", upstream.health_check, upstream.name)
+      if err then
+        return nil, err
+      end
       checked[#checked + 1] = upstream
     end
   end
@@ -258,6 +266,11 @@ function _M.build(document)
   end
   local services, err = compile_services(document)
   if not services then
+    return nil, err
+  end
+  local checked
+  checked, err = select_checked(document.upstreams or {})
+  if not checked then
     return nil, err
   end
   -- Plugin configurations by binding: one binding may serve many routes.
@@ -280,7 +293,7 @@ function _M.build(document)
     routes = routes,
     services = services,
     service_names = index_names(services),
-    checked_upstreams = select_checked(document.upstreams or {}),
+    checked_upstreams = checked,
     router = router.new(routes),
     consumers = consumers,
     custom_ids = index_custom_ids(consumers),

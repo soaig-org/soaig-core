@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/x509"
 	"fmt"
 	"strings"
 	"time"
@@ -92,9 +92,9 @@ func (s *Store) CreateClientAuthority(ctx context.Context, workspace string, rep
 	if s.keys == nil {
 		return ClientAuthority{}, ErrNoEncryptionKey
 	}
-	issuer := certificates.NewIssuer("Clients of "+workspace, time.Now())
+	issuer := certificates.NewIssuer("Clients of "+workspace, x509.ExtKeyUsageClientAuth, time.Now())
 	var created ClientAuthority
-	err := s.changeClients(ctx, func(tx pgx.Tx) error {
+	err := s.changeAndPublish(ctx, func(tx pgx.Tx) error {
 		if _, err := getWorkspace(ctx, tx, workspace); err != nil {
 			return err
 		}
@@ -107,10 +107,10 @@ func (s *Store) CreateClientAuthority(ctx context.Context, workspace string, rep
 		}
 		created = ClientAuthority{Certificate: issuer.Certificate(), NotAfter: issuer.NotAfter(), Used: before != nil && before.Used}
 		entry := AuditEntry{
-			Action: config.ActionCreate, Workspace: &workspace, Kind: kindClientAuthority, Name: workspace, After: describeClients(created),
+			Action: config.ActionCreate, Workspace: &workspace, Kind: kindClientAuthority, Name: workspace, After: describeIssued(created),
 		}
 		if before != nil {
-			entry.Action, entry.Before = config.ActionUpdate, describeClients(before)
+			entry.Action, entry.Before = config.ActionUpdate, describeIssued(before)
 		}
 		if err := s.saveIssuer(ctx, tx, workspace, before, issuer); err != nil {
 			return err
@@ -182,7 +182,7 @@ func refuseRetired(ctx context.Context, q querier, authorities *string) error {
 // DeleteClientAuthority removes the authority of a workspace, with what it signed. It
 // refuses while the clients need one of its certificates.
 func (s *Store) DeleteClientAuthority(ctx context.Context, workspace string) error {
-	return s.changeClients(ctx, func(tx pgx.Tx) error {
+	return s.changeAndPublish(ctx, func(tx pgx.Tx) error {
 		before, err := findClientAuthority(ctx, tx, workspace)
 		if err != nil {
 			return err
@@ -197,7 +197,7 @@ func (s *Store) DeleteClientAuthority(ctx context.Context, workspace string) err
 			return err
 		}
 		return record(ctx, tx, AuditEntry{
-			Action: config.ActionDelete, Workspace: &workspace, Kind: kindClientAuthority, Name: workspace, Before: describeClients(before),
+			Action: config.ActionDelete, Workspace: &workspace, Kind: kindClientAuthority, Name: workspace, Before: describeIssued(before),
 		})
 	})
 }
@@ -223,7 +223,7 @@ func (s *Store) IssueClientCertificate(ctx context.Context, workspace string, wa
 			return err
 		}
 		return record(ctx, tx, AuditEntry{
-			Action: config.ActionCreate, Workspace: &workspace, Kind: kindClientCertificate, Name: saved.Name, After: describeClients(saved),
+			Action: config.ActionCreate, Workspace: &workspace, Kind: kindClientCertificate, Name: saved.Name, After: describeIssued(saved),
 		})
 	})
 	return saved, issued.PEM, err
@@ -237,10 +237,15 @@ func (s *Store) issuerOf(ctx context.Context, tx pgx.Tx, workspace string) (*cer
 	if _, err = one(certificate, err); err != nil {
 		return nil, err
 	}
+	return s.openIssuer(certificate, sealed, ownerOfIssuer(workspace))
+}
+
+// openIssuer reads an authority, whose private key is bound to its owner.
+func (s *Store) openIssuer(certificate string, sealed []byte, owner string) (*certificates.Issuer, error) {
 	if s.keys == nil {
 		return nil, ErrNoEncryptionKey
 	}
-	key, err := s.keys.Open(sealed, ownerOfIssuer(workspace))
+	key, err := s.keys.Open(sealed, owner)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadableAuthority, err)
 	}
@@ -250,7 +255,7 @@ func (s *Store) issuerOf(ctx context.Context, tx pgx.Tx, workspace string) (*cer
 // RevokeClientCertificate makes the gateways refuse a certificate at once. One that has
 // expired is refused already: it only leaves the list.
 func (s *Store) RevokeClientCertificate(ctx context.Context, workspace, serial string) error {
-	return s.changeClients(ctx, func(tx pgx.Tx) error {
+	return s.changeAndPublish(ctx, func(tx pgx.Tx) error {
 		found, err := listClientCertificates(ctx, tx, "workspace = $1 AND serial = $2 AND revoked_at IS NULL", workspace, serial)
 		if err != nil {
 			return err
@@ -262,7 +267,7 @@ func (s *Store) RevokeClientCertificate(ctx context.Context, workspace, serial s
 			return err
 		}
 		return record(ctx, tx, AuditEntry{
-			Action: config.ActionDelete, Workspace: &workspace, Kind: kindClientCertificate, Name: found[0].Name, Before: describeClients(found[0]),
+			Action: config.ActionDelete, Workspace: &workspace, Kind: kindClientCertificate, Name: found[0].Name, Before: describeIssued(found[0]),
 		})
 	})
 }
@@ -307,8 +312,8 @@ func writeRevocations(ctx context.Context, tx pgx.Tx, workspace string, issuer *
 	return err
 }
 
-// changeClients runs change alone, and publishes what the gateways must know of it.
-func (s *Store) changeClients(ctx context.Context, change func(pgx.Tx) error) error {
+// changeAndPublish runs change alone, and publishes what the gateways must know of it.
+func (s *Store) changeAndPublish(ctx context.Context, change func(pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		entities, err := lockEntities(ctx, tx)
 		if err != nil {
@@ -347,11 +352,6 @@ func addRevocations(ctx context.Context, q querier, lists map[string]string) err
 		return nil
 	})
 	return err
-}
-
-func describeClients(what any) json.RawMessage {
-	document, _ := json.Marshal(what) // strings, dates and booleans only
-	return document
 }
 
 // clientExpiries tells until when each client has a certificate, for the authorities in use. A renewed certificate hides the previous one.

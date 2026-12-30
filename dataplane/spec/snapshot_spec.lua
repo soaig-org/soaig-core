@@ -49,7 +49,7 @@ end)
 
 describe("snapshot.build", function()
   it("refuses other formats", function()
-    for _, document in ipairs({ false, "text", {}, { format = 4 } }) do
+    for _, document in ipairs({ false, "text", {}, { format = 5 } }) do
       local built, err = snapshot.build(document)
       assert.is_nil(built)
       assert.equal("unsupported snapshot format", err)
@@ -96,7 +96,7 @@ describe("snapshot.build", function()
   end)
 
   it("prepares mutual TLS", function()
-    local authority = helpers.certificate({ "ca.test" })
+    local authority, _, issuer = helpers.certificate({ "ca.test" })
     local document = {
       format = 2, routes = { route({ hosts = { "a.test" } }) }, client_authorities = { default = authority },
       services = { service({ protocol = "https", client_certificate = "partner", authorities = authority }) },
@@ -105,8 +105,13 @@ describe("snapshot.build", function()
     assert.equal(built.routes[1].client_rule, built.client_rules.hosts["a.test"])
     local secured = built.services.s1
     assert.equal("partner", secured.client_certificate)
-    assert.is_not_nil(secured.trusted)
+    assert.is_not_nil(secured.trust.authorities)
     assert.matches("^orders%.local|%x+$", secured.pool)
+
+    -- A connection from before a revocation is not used again.
+    document.format, document.services[1].revocations = 4, helpers.revoke(issuer)
+    assert.not_equal(secured.pool, snapshot.build(document).services.s1.pool)
+    document.services[1].revocations = nil
 
     document.client_authorities.default = "x"
     assert.matches("^authorities of the clients of workspace 'default'", select(2, snapshot.build(document)))
@@ -167,6 +172,16 @@ describe("snapshot.build", function()
     local built = snapshot.build({ format = 1, upstreams = { b = upstream({}), a = upstream({}), c = upstream() } })
     assert.equal(2, #built.checked_upstreams)
     assert.equal("a", built.checked_upstreams[1].id)
+  end)
+
+  it("checks targets that an authority of its own signed", function()
+    local authority = helpers.certificate({ "ca.test" })
+    local document = { format = 1, upstreams = { a = { name = "u", targets = {}, health_check = { authorities = authority } } } }
+    assert.is_not_nil(snapshot.build(document).checked_upstreams[1].trust.authorities)
+    document.upstreams.a.health_check.revocations = "x"
+    local built, err = snapshot.build(document)
+    assert.is_nil(built)
+    assert.equal("revocations of the targets of upstream 'u': no list", err)
   end)
 
   it("knows which services have health checks", function()

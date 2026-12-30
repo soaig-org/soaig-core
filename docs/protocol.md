@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md), [0071](adr/0071-signing-key-rotation.md), [0072](adr/0072-mutual-tls.md) and [0075](adr/0075-revoked-clients.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md), [0071](adr/0071-signing-key-rotation.md), [0072](adr/0072-mutual-tls.md), [0075](adr/0075-revoked-clients.md) and [0091](adr/0091-certificates-of-services.md).
 
 ## Who talks to whom
 
@@ -185,10 +185,10 @@ A JSON document that holds the whole configuration, with every reference resolve
 
 | Field | Content |
 | --- | --- |
-| `format` | Version of this format: `3` when a workspace has revocation lists, `2` when the snapshot uses mutual TLS, `1` otherwise |
+| `format` | Version of this format: `4` when a service has revocation lists, `3` when a workspace has some for its clients, `2` when the snapshot uses mutual TLS, `1` otherwise |
 | `version` | Version of the configuration, the same as in the message |
-| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type |
-| `upstreams`, `consumers` | By identifier |
+| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type. A service with `workspace_authority` holds the authorities of its workspace in `authorities`, and what they revoked in `revocations` |
+| `upstreams`, `consumers` | By identifier. A health check holds the `authorities` and the `revocations` of the services that use the upstream |
 | `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
 | `installed_plugins` | By name: the version, and the SHA-256 of the package by platform in `sha256`, or the one of the archive in `uploaded` |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"slices"
 	"time"
 )
@@ -23,6 +24,8 @@ const (
 	// The clock of a gateway may be a little late.
 	clockSkew  = time.Minute
 	minRSABits = 2048
+	// RFC 5280, appendix A.1. A host may be longer.
+	maxCommonName = 64
 )
 
 // requestBlocks are the names of a certificate request in PEM. Windows writes the second one.
@@ -34,7 +37,7 @@ var (
 	ErrWeakKey   = errors.New("must have an ECDSA or Ed25519 key, or an RSA key of 2048 bits or more")
 )
 
-// Issuer signs the certificates of the clients of one workspace.
+// Issuer signs the certificates of the clients of one workspace, or of its servers.
 type Issuer struct {
 	certificate *x509.Certificate
 	key         *ecdsa.PrivateKey
@@ -78,14 +81,15 @@ func encodeKey(key *ecdsa.PrivateKey) string {
 	return encodePEM(keyBlock, must(x509.MarshalPKCS8PrivateKey(key)))
 }
 
-// NewIssuer creates an authority that signs clients, and no other authority.
-func NewIssuer(name string, now time.Time) *Issuer {
+// NewIssuer creates an authority that signs clients or servers, whichever usage says, and no
+// other authority.
+func NewIssuer(name string, usage x509.ExtKeyUsage, now time.Time) *Issuer {
 	key := newKey()
 	template := &x509.Certificate{
 		SerialNumber: newSerial(), Subject: pkix.Name{CommonName: name},
 		NotBefore: now.Add(-clockSkew), NotAfter: now.Add(issuerLifetime),
 		IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true,
-		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, ExtKeyUsage: []x509.ExtKeyUsage{usage},
 	}
 	der := must(x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key))
 	return &Issuer{certificate: must(x509.ParseCertificate(der)), key: key}
@@ -113,7 +117,7 @@ func (i *Issuer) Key() string { return encodeKey(i.key) }
 // NotAfter is when the authority expires.
 func (i *Issuer) NotAfter() time.Time { return i.certificate.NotAfter }
 
-// NewKeyPair draws the key of a client, and returns it in PEM too.
+// NewKeyPair draws the key of a client or of a server, and returns it in PEM too.
 func NewKeyPair() (public any, private string) {
 	key := newKey()
 	return &key.PublicKey, encodeKey(key)
@@ -145,12 +149,16 @@ func ParseRequest(content string) (any, error) {
 	return nil, ErrWeakKey
 }
 
-// Issue signs the certificate of a client. It never outlives the authority.
+// Issue signs the certificate of a client, or of the server that has this name. It never
+// outlives the authority.
 func (i *Issuer) Issue(name string, public any, lifetime time.Duration, now time.Time) Issued {
 	template := &x509.Certificate{
 		SerialNumber: newSerial(), Subject: pkix.Name{CommonName: name}, NotBefore: now.Add(-clockSkew), NotAfter: now.Add(lifetime),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: i.certificate.ExtKeyUsage,
 		BasicConstraintsValid: true,
+	}
+	if slices.Contains(template.ExtKeyUsage, x509.ExtKeyUsageServerAuth) {
+		nameServer(template, name)
 	}
 	if template.NotAfter.After(i.certificate.NotAfter) {
 		template.NotAfter = i.certificate.NotAfter
@@ -159,6 +167,18 @@ func (i *Issuer) Issue(name string, public any, lifetime time.Duration, now time
 	signed := must(x509.ParseCertificate(der))
 	return Issued{
 		PEM: encodePEM(certificateBlock, der), Serial: signed.SerialNumber.Text(16), NotBefore: signed.NotBefore, NotAfter: signed.NotAfter,
+	}
+}
+
+// nameServer writes the name where whoever calls the server looks for it.
+func nameServer(template *x509.Certificate, name string) {
+	if address := net.ParseIP(name); address != nil {
+		template.IPAddresses = []net.IP{address}
+	} else {
+		template.DNSNames = []string{name}
+	}
+	if len(name) > maxCommonName {
+		template.Subject = pkix.Name{}
 	}
 }
 

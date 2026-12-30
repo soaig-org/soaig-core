@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func leaf(t *testing.T, content string) *x509.Certificate {
 
 func TestIssue(t *testing.T) {
 	now := time.Now()
-	issuer, err := certificates.LoadIssuer(roundTrip(certificates.NewIssuer("Clients of shop", now)))
+	issuer, err := certificates.LoadIssuer(roundTrip(certificates.NewIssuer("Clients of shop", x509.ExtKeyUsageClientAuth, now)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +61,26 @@ func TestIssue(t *testing.T) {
 	}
 }
 
+func TestIssueForServers(t *testing.T) {
+	now := time.Now()
+	issuer := certificates.NewIssuer("Servers of shop", x509.ExtKeyUsageServerAuth, now)
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf(t, issuer.Certificate()))
+	public, _ := certificates.NewKeyPair()
+	for _, host := range []string{"orders.internal", "192.0.2.7", "2001:db8::7", strings.Repeat("a", 60) + ".internal"} {
+		signed := leaf(t, issuer.Issue(host, public, time.Hour, now).PEM)
+		if _, err := signed.Verify(x509.VerifyOptions{Roots: roots, DNSName: host}); err != nil {
+			t.Errorf("%s: %v", host, err)
+		}
+		if _, err := signed.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err == nil {
+			t.Errorf("the certificate of the server %s works for a client", host)
+		}
+		if len(signed.Subject.CommonName) > 64 {
+			t.Errorf("%s: a name over the limit of RFC 5280", host)
+		}
+	}
+}
+
 func roundTrip(i *certificates.Issuer) (certificate, key string) { return i.Certificate(), i.Key() }
 
 func TestLoadIssuerRefuses(t *testing.T) {
@@ -84,7 +105,7 @@ func encode(kind string, der []byte) string {
 
 func TestRevoke(t *testing.T) {
 	now := time.Now()
-	issuer := certificates.NewIssuer("Clients of shop", now)
+	issuer := certificates.NewIssuer("Clients of shop", x509.ExtKeyUsageClientAuth, now)
 	list, err := issuer.Revoke([]certificates.Revoked{{Serial: "4f1c0a", At: now}}, 7, now)
 	if err != nil {
 		t.Fatal(err)
