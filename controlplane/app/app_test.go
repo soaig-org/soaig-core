@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -324,6 +325,46 @@ func TestRunWithoutTheFilesOfThePortal(t *testing.T) {
 		if err := app.Run(ctx, config, logger, func(_, _ net.Addr) { stop() }); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// A new version may refuse what a former one accepted: somebody has to correct it.
+func TestRunWithAConfigurationThatIsRefused(t *testing.T) {
+	config := app.Config{
+		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(certificates(t), "control-plane"),
+		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0",
+	}
+	start := func() (string, error) {
+		var logs bytes.Buffer
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		err := app.Run(ctx, config, slog.New(slog.NewTextHandler(&logs, nil)), func(_, _ net.Addr) { stop() })
+		return logs.String(), err
+	}
+	const refused = "this version refuses the configuration"
+	if logs, err := start(); err != nil || strings.Contains(logs, refused) {
+		t.Fatalf("%v, %s", err, logs)
+	}
+	execute(t, config.DatabaseURL, `INSERT INTO entities (id, workspace, kind, name, spec)
+		VALUES (gen_random_uuid(), 'default', 'route', 'a', '{"service":"none","paths":["/"]}')`)
+	if logs, err := start(); err != nil || !strings.Contains(logs, refused) {
+		t.Errorf("%v, %s", err, logs)
+	}
+	execute(t, config.DatabaseURL, "ALTER TABLE entities RENAME TO others")
+	if _, err := start(); err == nil {
+		t.Error("starts without its tables")
+	}
+}
+
+func execute(t *testing.T, url, statement string) {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	if _, err := conn.Exec(t.Context(), statement); err != nil {
+		t.Fatal(err)
 	}
 }
 

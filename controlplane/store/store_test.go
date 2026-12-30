@@ -654,3 +654,52 @@ func TestHostsOfPluginPaths(t *testing.T) {
 		t.Errorf("the route of the plugin must follow the hosts: %s", snapshot.Body)
 	}
 }
+
+// A former version may have written the last snapshot in its own way.
+func TestRefresh(t *testing.T) {
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	if _, err := s.Put(ctx, service(t, "orders", "orders.test")); err != nil {
+		t.Fatal(err)
+	}
+	// The database keeps these keys in another order.
+	if _, err := s.Put(ctx, entity(t, "default", config.KindPlugin, `{"name":"cors","plugin":"cors","config":{"credentials":true,"origins":["https://a.test"]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(want uint64) config.Snapshot {
+		t.Helper()
+		if err := s.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, body := latest(t, s)
+		if snapshot.Version != want {
+			t.Errorf("version %d, want %d", snapshot.Version, want)
+		}
+		return body
+	}
+	before, _ := latest(t, s)
+	refresh(before.Version)
+	execute(t, url, "UPDATE snapshots SET body = '{}'")
+	if body := refresh(before.Version + 2); len(body.Services) != 1 {
+		t.Errorf("got %+v", body)
+	}
+
+	// The version that refuses the configuration leaves the last one.
+	execute(t, url, `UPDATE entities SET spec = spec || '{"upstream":"none"}' WHERE name = 'orders'`)
+	var invalid *config.ValidationError
+	if err := s.Refresh(ctx); !errors.As(err, &invalid) {
+		t.Errorf("got %v", err)
+	}
+	if after, _ := latest(t, s); after.Version != before.Version+2 {
+		t.Errorf("version %d", after.Version)
+	}
+	execute(t, url, "ALTER TABLE snapshots RENAME TO other")
+	execute(t, url, `UPDATE entities SET spec = spec - 'upstream'`)
+	if err := s.Refresh(ctx); err == nil {
+		t.Error("the snapshots are missing")
+	}
+	execute(t, url, "ALTER TABLE entities RENAME TO others")
+	if err := s.Refresh(ctx); err == nil {
+		t.Error("the configuration is missing")
+	}
+}

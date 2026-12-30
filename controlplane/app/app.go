@@ -68,6 +68,9 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	defer deps.store.Close()
+	if err := refresh(ctx, deps.store, logger); err != nil {
+		return err
+	}
 	listeners, err := listen(ctx, c)
 	if err != nil {
 		return err
@@ -102,6 +105,20 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	stop(ctx, admin, rpc)
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
 		return cause
+	}
+	return nil
+}
+
+// refresh gives the gateways the configuration as this version writes it. One that this
+// version refuses does not stop the control plane, where somebody can correct it.
+func refresh(ctx context.Context, s *store.Store, logger *slog.Logger) error {
+	err := s.Refresh(ctx)
+	if invalid := new(config.ValidationError); errors.As(err, &invalid) {
+		logger.Error("this version refuses the configuration, the gateways keep the previous one", "error", err)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("compiling the configuration: %w", err)
 	}
 	return nil
 }
