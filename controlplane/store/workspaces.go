@@ -19,8 +19,16 @@ type Workspace struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// Types of a workspace.
+const (
+	TypeProduction    = "production"
+	TypeNonProduction = "non-production"
+)
+
 // Settings are what an administrator decides for a workspace.
 type Settings struct {
+	// Type tells whether it serves production, and changes nothing else. Nil when nobody said it.
+	Type *string `json:"type"`
 	// Hosts are the only ones that its routes serve. Nil when there is no limit.
 	Hosts []string `json:"hosts"`
 	// Plugins are the only ones that it may configure. Nil when there is no limit.
@@ -38,7 +46,7 @@ type Settings struct {
 
 // selectWorkspaces reads the given rows of workspaces, with the profile of their managers.
 func selectWorkspaces(source string) string {
-	return `SELECT w.name, w.hosts, w.plugins, w.manager, w.automatic_certificates, w.client_authorities, w.client_revocations, w.created_at,
+	return `SELECT w.name, w.type, w.hosts, w.plugins, w.manager, w.automatic_certificates, w.client_authorities, w.client_revocations, w.created_at,
 		COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), COALESCE(u.email, '')
 		FROM ` + source + ` w LEFT JOIN users u ON u.name = w.manager`
 }
@@ -46,7 +54,7 @@ func selectWorkspaces(source string) string {
 func scanWorkspace(row pgx.CollectableRow) (Workspace, error) {
 	var w Workspace
 	var profile Profile
-	err := row.Scan(&w.Name, &w.Hosts, &w.Plugins, &w.Manager, &w.AutomaticCertificates, &w.ClientAuthorities, &w.ClientRevocations, &w.CreatedAt,
+	err := row.Scan(&w.Name, &w.Type, &w.Hosts, &w.Plugins, &w.Manager, &w.AutomaticCertificates, &w.ClientAuthorities, &w.ClientRevocations, &w.CreatedAt,
 		&profile.FirstName, &profile.LastName, &profile.Email)
 	if w.Manager != nil {
 		w.ManagerProfile = &profile
@@ -99,9 +107,9 @@ func (s *Store) CreateWorkspace(ctx context.Context, name string, settings Setti
 
 func insertWorkspace(ctx context.Context, tx pgx.Tx, name string, settings Settings) (Workspace, error) {
 	return queryWorkspace(ctx, tx,
-		"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates, client_authorities, client_revocations) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *) "+
+		"WITH saved AS (INSERT INTO workspaces (name, hosts, plugins, manager, automatic_certificates, client_authorities, client_revocations, type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *) "+
 			selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates,
-		settings.ClientAuthorities, settings.ClientRevocations)
+		settings.ClientAuthorities, settings.ClientRevocations, settings.Type)
 }
 
 // UpdateWorkspace changes the settings of a workspace. No other write runs between
@@ -116,9 +124,9 @@ func (s *Store) UpdateWorkspace(ctx context.Context, name string, change func(*S
 		settings := before.Settings
 		change(&settings)
 		after, err := queryWorkspace(ctx, tx,
-			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5, client_authorities = $6, client_revocations = $7 WHERE name = $1 RETURNING *) "+
+			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5, client_authorities = $6, client_revocations = $7, type = $8 WHERE name = $1 RETURNING *) "+
 				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates,
-			settings.ClientAuthorities, settings.ClientRevocations)
+			settings.ClientAuthorities, settings.ClientRevocations, settings.Type)
 		return after, AuditEntry{Action: config.ActionUpdate, Before: former}, err
 	})
 }
