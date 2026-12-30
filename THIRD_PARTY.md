@@ -21,6 +21,8 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | `unicode.mapping` of [ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | Gateway | Apache-2.0 |
 | [libinjection](https://github.com/libinjection/libinjection), ported to Rust in `zentinel-modsec` | Gateway | BSD-3-Clause |
 | [user-country](https://github.com/sapics/ip-location-db), countries of the addresses | Gateway | PDDL-1.0, public domain |
+| [Brotli](https://github.com/google/brotli) | Package of the plugin `compression` | MIT |
+| [Zstandard](https://github.com/facebook/zstd) | Package of the plugin `compression` | BSD-3-Clause |
 | [Natural Earth](https://www.naturalearthdata.com), map of the portal | Control plane | Public domain |
 | Standard libraries of [Go](https://go.dev) and [Rust](https://www.rust-lang.org), [musl](https://musl.libc.org) | Both | BSD-3-Clause, MIT OR Apache-2.0, MIT |
 | [Distroless](https://github.com/GoogleContainerTools/distroless), certificates and time zones of Debian | Control plane | Apache-2.0, and the ones in `/usr/share/doc` |
@@ -210,7 +212,6 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | alpine-keys | MIT |
 | alpine-release | MIT |
 | apk-tools | GPL-2.0-only |
-| brotli-libs | MIT |
 | busybox | GPL-2.0-only |
 | busybox-binsh | GPL-2.0-only |
 | ca-certificates-bundle | MPL-2.0 AND MIT |
@@ -226,7 +227,6 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | ssl_client | GPL-2.0-only |
 | tzdata | Public-Domain |
 | zlib | Zlib |
-| zstd-libs | BSD-3-Clause OR GPL-2.0-or-later |
 
 ## Alpine packages: image of the demonstration
 

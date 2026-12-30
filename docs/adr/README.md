@@ -80,4 +80,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0074](0074-requests-against-openapi.md) | Compare the requests with the OpenAPI document of the API |
 | [0075](0075-revoked-clients.md) | Refuse a revoked client with the lists of its authority |
 | [0076](0076-memory-allocator.md) | Give jemalloc to nginx, in place of the allocator of musl |
-| [0079](0079-compressed-answers.md) | Compress the answers in a plugin, with the libraries of the encodings |
+| [0079](0079-compressed-answers.md) | Compress the answers in a plugin of the marketplace, which brings its libraries |

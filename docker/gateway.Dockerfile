@@ -88,13 +88,28 @@ RUN rm -r licenses pod resty.index nginx/modules luajit/bin luajit/include pcre2
 # Its own stage for licenses/list.sh, which reads the packages.
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS system
 # With the security fixes published since the base image was built. The entrypoint gives
-# jemalloc to nginx, see docs/adr/0076-memory-allocator.md. The plugin compression loads
-# brotli, zlib and zstd.
+# jemalloc to nginx, see docs/adr/0076-memory-allocator.md.
 RUN apk upgrade --no-cache \
- && apk add --no-cache brotli-libs jemalloc libgcc tzdata zlib zstd-libs \
+ && apk add --no-cache jemalloc libgcc tzdata zlib \
  && addgroup -g 65532 soaig \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
+
+# Folder of the plugin compression with its libraries, for the marketplace: the image does
+# not have them, see docs/adr/0079-compressed-answers.md. Brotli has two libraries: the
+# first one looks for the other in its own folder.
+FROM system AS encoders
+RUN apk add --no-cache brotli-libs patchelf zstd-libs \
+ && mkdir /lib-compression \
+ && cp -L /usr/lib/libbrotlicommon.so.1 /usr/lib/libbrotlienc.so.1 /usr/lib/libzstd.so.1 /lib-compression/ \
+ && patchelf --set-rpath '$ORIGIN' /lib-compression/libbrotlienc.so.1
+COPY licenses licenses
+RUN licenses/collect.sh texts brotli zstd > /licenses.txt
+
+FROM scratch AS package-compression
+COPY marketplace/plugins/compression /
+COPY --from=encoders /lib-compression /lib
+COPY --from=encoders /licenses.txt /
 
 FROM system AS gateway
 ENV PATH=$PATH:/usr/local/openresty/nginx/sbin:/usr/local/openresty/bin

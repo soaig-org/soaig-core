@@ -152,6 +152,28 @@ function zstd.close(z, context)
   z.ZSTD_freeCCtx(context)
 end
 
+-- The package of the plugin brings the libraries that the image does not have.
+local folder
+
+--- Tells where the package is.
+function _M.init(plugin_folder)
+  folder = plugin_folder .. "/lib/"
+end
+
+--- Loads a library of the package, or else of the image. Returns nil and why.
+local function load(library)
+  local found, loaded = pcall(ffi.load, folder .. library)
+  if found then
+    return loaded
+  end
+  local reason = loaded
+  found, loaded = pcall(ffi.load, library)
+  if not found then
+    return nil, reason
+  end
+  return loaded
+end
+
 local ENCODINGS = { gzip = gzip, br = brotli, zstd = zstd }
 
 local Encoder = {}
@@ -161,9 +183,9 @@ Encoder.__index = Encoder
 -- "small". Returns nil and a message when its library is missing.
 function _M.prepare(name, level)
   local encoding = ENCODINGS[name]
-  local found, library = pcall(ffi.load, encoding.library)
-  if not found then
-    return nil, "the encoding " .. name .. " needs " .. encoding.library .. ", which this gateway does not have"
+  local library, reason = load(encoding.library)
+  if not library then
+    return nil, "the encoding " .. name .. " needs " .. encoding.library .. ", which does not load: " .. reason
   end
   return { name = name, encoding = encoding, library = library, level = encoding.levels[level] }
 end

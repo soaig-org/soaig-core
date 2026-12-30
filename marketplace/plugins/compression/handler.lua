@@ -6,6 +6,10 @@ local soaig = require "soaig"
 -- After all the others: they read the answer and change it as the service wrote it.
 local _M = { name = "compression", version = "0.1.0", priority = 1 }
 
+function _M.init(folder)
+  encoders.init(folder)
+end
+
 function _M.prepare(config)
   local prepared = {
     encodings = {}, types = {}, min_bytes = config.min_bytes, with_cookies = config.with_cookies,

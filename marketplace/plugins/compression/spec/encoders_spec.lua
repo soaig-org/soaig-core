@@ -11,6 +11,10 @@ void *ZSTD_createDCtx(void);
 size_t ZSTD_freeDCtx(void *context);
 ]]
 
+-- Not a package: the libraries are the ones of the system.
+local FOLDER = "marketplace/plugins/compression"
+encoders.init(FOLDER)
+
 local ROOM = 2 ^ 21
 local room = ffi.new("uint8_t[?]", ROOM)
 
@@ -91,11 +95,37 @@ describe("encoders", function()
   end)
 
   it("tells that a library is missing", function()
-    stub(ffi, "load").invokes(function() error("not found") end)
+    stub(ffi, "load").invokes(function(file) error(file .. " not found", 0) end)
     local prepared, err = encoders.prepare("br", "fast")
     ffi.load:revert()
     assert.is_nil(prepared)
-    assert.equal("the encoding br needs libbrotlienc.so.1, which this gateway does not have", err)
+    assert.equal("the encoding br needs libbrotlienc.so.1, which does not load: "
+      .. FOLDER .. "/lib/libbrotlienc.so.1 not found", err)
+  end)
+
+  it("prefers the library of the package", function()
+    local asked = {}
+    stub(ffi, "load").invokes(function(file)
+      asked[#asked + 1] = file
+      return {}
+    end)
+    encoders.prepare("zstd", "fast")
+    ffi.load:revert()
+    assert.same({ FOLDER .. "/lib/libzstd.so.1" }, asked)
+  end)
+
+  -- During an update, the requests in progress keep the previous version.
+  it("runs next to another version of itself", function()
+    local file = package.searchpath("plugins.compression.encoders", package.path)
+    local other = dofile(file)
+    other.init(FOLDER)
+    for name in pairs(decoders) do
+      local before, after = encoders.open(encoders.prepare(name, "fast")), other.open(other.prepare(name, "fast"))
+      assert.same({ "old", true }, { decoders[name](before:write("old", encoders.LAST)) })
+      assert.same({ "new", true }, { decoders[name](after:write("new", other.LAST)) })
+      before:close()
+      after:close()
+    end
   end)
 
   -- A library that has no memory left, or that breaks.

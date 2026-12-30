@@ -37,7 +37,7 @@ pre-push:
       run: tools/check-branch-name.sh "$(git branch --show-current)"
     - name: go lint
       glob: "*.go"
-      run: golangci-lint run --build-tags=integration
+      run: golangci-lint run --build-tags=integration,installed
       skip:
         - run: "! command -v golangci-lint"
     - name: go tests

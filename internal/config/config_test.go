@@ -470,8 +470,6 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
 		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
 		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
-		{"plugin", `{"name":"p","plugin":"compression","service":"s","config":{"encodings":["deflate"]}}`, "config.encodings"},
-		{"plugin", `{"name":"p","plugin":"compression","service":"s","config":{"types":["text/*"]}}`, "config.types"},
 		{"plugin", `{"name":"p","plugin":"secret-mask","service":"s","config":{"types":["phone"]}}`, "config.types"},
 		{"plugin", `{"name":"p","plugin":"semantic-cache","service":"s","config":{"ttl":60,"embeddings":{"provider":"ollama","model":"m"}}}`, "judge"},
 		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
@@ -755,10 +753,44 @@ func (o option) undescribed(path string) []string {
 	return names
 }
 
+// outsideImage holds the plugins that only the marketplace gives.
+const outsideImage = "../../marketplace/plugins"
+
+func completeCatalog(t *testing.T) *config.Catalog {
+	t.Helper()
+	c, err := config.NewCatalog(api.Schemas, plugins.Folders(outsideImage)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// readOfPlugin reads a file of a plugin, of the image or of the marketplace.
+func readOfPlugin(name, file string) ([]byte, error) {
+	text, err := os.ReadFile("../../plugins/" + name + "/" + file)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.ReadFile(outsideImage + "/" + name + "/" + file)
+	}
+	return text, err
+}
+
+func TestPluginsOutsideTheImage(t *testing.T) {
+	if err := catalog(t).ValidatePlugins([]string{"compression"}); err == nil {
+		t.Error("the control plane knows compression before an administrator installs it")
+	}
+	for config, want := range map[string]string{`{"encodings":["deflate"]}`: "config.encodings", `{"types":["text/*"]}`: "config.types"} {
+		document := `{"name":"p","plugin":"compression","service":"s","config":` + config + `}`
+		_, _, err := completeCatalog(t).Normalize("plugin", []byte(document))
+		if got := problems(t, err); !strings.Contains(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 // Every folder explains its plugin: the other README files link to it.
 func TestPluginsHaveReadme(t *testing.T) {
-	for _, info := range catalog(t).Plugins() {
-		text, err := os.ReadFile("../../plugins/" + info.Name + "/README.md")
+	for _, info := range completeCatalog(t).Plugins() {
+		text, err := readOfPlugin(info.Name, "README.md")
 		if err != nil || !strings.HasPrefix(string(text), "# "+info.Name+"\n") {
 			t.Errorf("%s: README.md is missing or does not start with its name", info.Name)
 		}
@@ -770,12 +802,12 @@ var besideRequests = []string{"prepare", "secrets", "init", "every_second", "rep
 
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
-	infos := catalog(t).Plugins()
+	infos := completeCatalog(t).Plugins()
 	if len(infos) != 38 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
-		source, err := os.ReadFile("../../plugins/" + info.Name + "/handler.lua")
+		source, err := readOfPlugin(info.Name, "handler.lua")
 		if err != nil {
 			t.Fatal(err)
 		}

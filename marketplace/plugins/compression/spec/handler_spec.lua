@@ -1,6 +1,8 @@
 local compression = require "plugins.compression.handler"
 local encoders = require "plugins.compression.encoders"
 
+compression.init("marketplace/plugins/compression")
+
 describe("compression", function()
   after_each(helpers.reset)
 

@@ -2,6 +2,8 @@
 
 Compresses the answers on their way to the clients, with Zstandard, Brotli or gzip. A JSON document often becomes 5 to 20 times smaller, and arrives sooner on a slow network.
 
+This plugin is not in the image of the gateway, which stays small for those who do not need it. An administrator installs it from the page Marketplace of the portal. Its package brings the libraries of Brotli and Zstandard. A gateway whose volume `/var/lib/soaig` is mounted with `noexec` cannot load them, and refuses a configuration that uses this plugin.
+
 ```yaml
 plugins:
   - name: catalog-compression
@@ -35,13 +37,24 @@ What three JSON documents become, and the processor time that each takes, on one
 | `gzip`, `balanced` | 508 bytes, 0.05 ms | 3.1 KB, 0.25 ms | 49 KB, 5.4 ms | 0.2 MB |
 | `gzip`, `small` | 492 bytes, 0.05 ms | 2.9 KB, 0.4 ms | 45 KB, 8.3 ms | 0.2 MB |
 
-This time is taken from the other requests: a gateway that compresses everything serves fewer of them. On a fast network between your own services, leave the plugin out.
+This time only counts the compression, and changes with the processor and with the answers. In the gateway, count what surrounds it too. On the same machine, with a single worker, answers of 32 KB and the level `balanced`:
+
+| | Answers per second | More time for each answer |
+| --- | --- | --- |
+| Without the plugin | 20,800 | |
+| `zstd` | 4,800 | 0.16 ms |
+| `gzip` | 2,560 | 0.34 ms |
+| `br` | 2,270 | 0.39 ms |
+
+Multiply this extra time by the number of compressed answers per second to know what you need: 1,000 answers per second with `zstd` take 0.16 core more.
+
+This time is taken from the other requests. On a fast network between your own services, leave the plugin out.
 
 ## What is compressed
 
 The answers 200 to 203 whose type is in `types`: by default JSON, XML, HTML, CSS, JavaScript, CSV and plain text. These ones go through unchanged:
 
-- an answer that the service already compressed. To let the gateway do it instead, remove `Accept-Encoding` from the requests with [`request-transformer`](../request-transformer): the plugin still knows what the client accepts;
+- an answer that the service already compressed. To let the gateway do it instead, remove `Accept-Encoding` from the requests with [`request-transformer`](../../../plugins/request-transformer): the plugin still knows what the client accepts;
 - an answer smaller than `min_bytes`, 1024 by default;
 - a part of an answer (206), an error, an answer to `HEAD`;
 - an answer with `Cache-Control: no-transform`, or with a digest of its bytes (`Content-Digest`, `Digest`, `Content-MD5`);
@@ -65,4 +78,4 @@ A website whose visitors all have cookies then gains nothing. When no answer hol
 
 ## With the other plugins
 
-This plugin comes last. The others see the answer as the service wrote it, and [`response-cache`](../response-cache) keeps it that way: each client then receives the encoding that it accepts, compressed again each time. Do not give this plugin a higher priority than the ones that read the answers.
+This plugin comes last. The others see the answer as the service wrote it, and [`response-cache`](../../../plugins/response-cache) keeps it that way: each client then receives the encoding that it accepts, compressed again each time. Do not give this plugin a higher priority than the ones that read the answers.

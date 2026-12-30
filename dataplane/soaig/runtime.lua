@@ -35,11 +35,11 @@ local traceback = debug.traceback
 local _M = {}
 
 local BUNDLED = {
-  "acl", "agent-guard", "ban", "compression", "connection-limiting", "correlation-id", "cors", "data-mapper",
-  "fluent-bit", "geoip", "http-log", "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock",
-  "oidc", "opentelemetry", "pricing", "prometheus", "rate-limiting", "redirect", "request-size-limiting",
-  "request-transformer", "request-validator", "response-cache", "response-transformer", "secret-mask",
-  "semantic-cache", "siem", "token-budget", "tool-acl", "under-attack", "upstream-auth", "waf", "webhook-signature",
+  "acl", "agent-guard", "ban", "connection-limiting", "correlation-id", "cors", "data-mapper", "fluent-bit", "geoip",
+  "http-log", "ip-restriction", "jwt", "key-auth", "llm-cache", "llm-proxy", "mcp", "mock", "oidc", "opentelemetry",
+  "pricing", "prometheus", "rate-limiting", "redirect", "request-size-limiting", "request-transformer",
+  "request-validator", "response-cache", "response-transformer", "secret-mask", "semantic-cache", "siem", "token-budget",
+  "tool-acl", "under-attack", "upstream-auth", "waf", "webhook-signature",
 }
 
 local ERRORS = {

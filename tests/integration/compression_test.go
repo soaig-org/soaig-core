@@ -1,4 +1,6 @@
-//go:build integration
+//go:build integration && installed
+
+// tests/marketplace.sh runs this file once the plugin is installed: the image does not have it.
 
 package integration
 
