@@ -134,6 +134,14 @@ local function rule_of_client(rules)
   return name and find(rules.hosts, name:lower())
 end
 
+local function apply(rule, epoch)
+  local ok, err = mark(rule and rule.context or epoch)
+  if ok and rule then
+    return ssl.verify_client(rule.authorities, DEPTH)
+  end
+  return ok, err
+end
+
 --- Asks the client for a certificate, during the handshake. nginx checks it, and goes on
 -- even without one: refuse() answers with words, where a broken handshake says nothing.
 --
@@ -148,11 +156,7 @@ function _M.ask(snapshot)
   end
   local epoch = rules and rules.epoch or OPEN
   follow(epoch)
-  local rule = rules and rule_of_client(rules)
-  local ok, err = mark(rule and rule.context or epoch)
-  if ok and rule then
-    ok, err = ssl.verify_client(rule.authorities, DEPTH)
-  end
+  local ok, err = apply(rules and rule_of_client(rules), epoch)
   if not ok then
     ngx.log(ngx.ERR, "certificate of the client not asked: ", err)
     return ngx.exit(ngx.ERROR)
