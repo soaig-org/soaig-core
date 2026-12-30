@@ -65,7 +65,7 @@
           "type": "string",
           "maxLength": 253,
           "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$|^[0-9a-f:.]+$",
-          "description": "Name for the Host header and the certificate. By default, the host of the service when it names its own authorities, with https, or the host of the target."
+          "description": "Name for the Host header and the certificate. By default, the host of the target. With https, when every service of the upstream names its own authorities, the host of the first of them by name."
         },
         "path": {
           "type": "string",

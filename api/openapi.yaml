@@ -2169,7 +2169,7 @@ paths:
       operationId: deleteServerAuthority
       summary: Delete the authority of the services
       description: Only an administrator may do this. The former one and the list of the certificates go with it. Refused
-        while a service has `workspace_authority`.
+        while a service has `workspace_authority`, or names one of them in its `authorities`.
       responses:
         '204':
           description: Deleted.
@@ -2185,6 +2185,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/server-authority/former:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -2194,6 +2196,7 @@ paths:
       operationId: removeFormerServerAuthority
       summary: Remove the authority that was replaced
       description: Only an administrator may do this. The gateways refuse within seconds every certificate that it signed.
+        Refused while a service names it in its `authorities`.
       responses:
         '204':
           description: Removed.
@@ -2203,6 +2206,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
   /v1/workspaces/{workspace}/server-certificates:
     parameters:
     - $ref: '#/components/parameters/workspace'

@@ -174,6 +174,63 @@ func TestReplaceTheServerAuthority(t *testing.T) {
 	}
 }
 
+// A service may name an authority of Soaig itself, even the one of another workspace.
+func TestLentServerAuthority(t *testing.T) {
+	s, ctx := shop(t, testdb.New(t), keyring.Generate()), t.Context()
+	first := serverAuthority(t, s, false)
+	if err := serve(t, s, "orders.internal", ""); err != nil {
+		t.Fatal(err)
+	}
+	stolen, _ := issueServer(t, s, time.Hour)
+	if _, err := s.CreateWorkspace(ctx, "outlet", store.Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	lend := func(authorities string) error {
+		// People also copy what surrounds a certificate.
+		spec, _ := json.Marshal(map[string]string{"host": "orders.internal", "protocol": "https", "authorities": "# shop\n" + authorities})
+		_, err := s.Put(ctx, config.Entity{Workspace: "outlet", Kind: config.KindService, Name: "orders", Spec: spec})
+		return err
+	}
+	if err := lend(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeServerCertificate(ctx, "shop", stolen.Serial); err != nil {
+		t.Fatal(err)
+	}
+	if got, format := received(t, s); got.Workspace != "outlet" || strings.Count(got.Revocations, "BEGIN X509 CRL") != 1 || format != 4 {
+		t.Errorf("the other workspace accepts a revoked server: format %d, %+v", format, got)
+	}
+
+	second := serverAuthority(t, s, true)
+	refused := func(what string, err error) {
+		t.Helper()
+		var invalid *config.ValidationError
+		if !errors.As(err, &invalid) || invalid.Problems[0].Path != "authorities" {
+			t.Errorf("%s: got %v", what, err)
+		}
+	}
+	refused("removing a former authority in use", s.RemoveFormerServerAuthority(ctx, "shop"))
+	if err := lend(second); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveFormerServerAuthority(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	refused("naming a removed authority", lend(first))
+	refused("deleting an authority in use", s.DeleteServerAuthority(ctx, "shop"))
+	if err := s.Delete(ctx, "shop", config.KindService, "orders"); err != nil {
+		t.Fatal(err)
+	}
+	refused("deleting the workspace of an authority in use", s.DeleteWorkspace(ctx, "shop"))
+	if err := s.Delete(ctx, "outlet", config.KindService, "orders"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteWorkspace(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	refused("naming the authority of a workspace that is gone", lend(second))
+}
+
 func TestExpiredServerCertificates(t *testing.T) {
 	url := testdb.New(t)
 	s, ctx := shop(t, url, keyring.Generate()), t.Context()
@@ -243,6 +300,7 @@ func TestServerCertificatesNeedTheDatabase(t *testing.T) {
 			_, err := s.CreateServerAuthority(ctx, "shop", true)
 			return err
 		},
+		"remove": func(ctx context.Context, s *store.Store) error { return s.DeleteWorkspace(ctx, "shop") },
 		"list": func(ctx context.Context, s *store.Store) error {
 			_, err := s.ServerCertificates(ctx, "shop")
 			return err
@@ -265,6 +323,7 @@ func TestServerCertificatesNeedTheDatabase(t *testing.T) {
 		fails     []string
 	}{
 		{"ALTER TABLE server_issuers RENAME TO other", []string{"authorities", "create", "list", "issue", "hosts", "publish"}},
+		{"ALTER TABLE retired_server_issuers RENAME TO other", []string{"remove", "publish"}},
 		{"ALTER TABLE server_certificates RENAME TO other", []string{"list", "issue", "revoke", "hosts"}},
 		{"ALTER TABLE server_certificates RENAME COLUMN created_by TO other", []string{"issue"}},
 		{"ALTER TABLE server_issuers RENAME COLUMN revocation_number TO other", []string{"revoke"}},
