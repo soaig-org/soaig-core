@@ -1,5 +1,5 @@
 # Publishes a version when a tag such as v0.1.0 is pushed, or created with a
-# release on GitHub. The "release" environment holds DOCKERHUB_TOKEN.
+# release on GitHub. The "release" environment asks for an approval.
 name: Release
 
 on:
@@ -34,6 +34,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # keyless signature
+      packages: write
     strategy:
       fail-fast: false # an image that fails does not stop the others halfway
       matrix:
@@ -48,12 +49,13 @@ jobs:
           cache-binary: false
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ltoinel
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: metadata
         with:
-          images: ltoinel/soaig-${{ matrix.image }}
+          images: ghcr.io/soaig-org/soaig-${{ matrix.image }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -69,7 +71,7 @@ jobs:
           TAGS: ${{ steps.metadata.outputs.tags }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign
-        run: cosign sign --yes "ltoinel/soaig-${IMAGE}@${DIGEST}"
+        run: cosign sign --yes "ghcr.io/soaig-org/soaig-${IMAGE}@${DIGEST}"
         env:
           IMAGE: ${{ matrix.image }}
           DIGEST: ${{ steps.publish.outputs.digest }}
