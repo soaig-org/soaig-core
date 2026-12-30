@@ -32,3 +32,10 @@ CREATE TABLE server_certificates (
     revoked_at timestamptz,
     PRIMARY KEY (issuer, serial)
 );
+
+-- The certificates, in PEM, of the authorities that were removed. Nothing knows any more what
+-- they revoked: no service may name them again.
+CREATE TABLE retired_server_issuers (
+    certificate text NOT NULL,
+    retired_at  timestamptz NOT NULL DEFAULT now()
+);

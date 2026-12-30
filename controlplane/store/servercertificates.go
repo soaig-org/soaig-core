@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -115,7 +114,7 @@ func (s *Store) CreateServerAuthority(ctx context.Context, workspace string, rep
 	issuer := certificates.NewIssuer("Servers of "+workspace, x509.ExtKeyUsageServerAuth, time.Now())
 	created := ServerAuthority{Certificate: issuer.Certificate(), NotAfter: issuer.NotAfter()}
 	err := s.changeServers(ctx, workspace, func(tx pgx.Tx, before ServerAuthorities) (AuditEntry, error) {
-		if err := retireServerIssuer(ctx, tx, workspace, before, replace); err != nil {
+		if err := replaceServerIssuer(ctx, tx, workspace, before, replace); err != nil {
 			return AuditEntry{}, err
 		}
 		entry := AuditEntry{Action: config.ActionCreate, Kind: kindServerAuthority, Name: workspace, After: describeIssued(created)}
@@ -129,9 +128,9 @@ func (s *Store) CreateServerAuthority(ctx context.Context, workspace string, rep
 	return created, err
 }
 
-// retireServerIssuer makes room for the next authority. A workspace has two of them at most:
+// replaceServerIssuer makes room for the next authority. A workspace has two of them at most:
 // it must first remove the former one.
-func retireServerIssuer(ctx context.Context, tx pgx.Tx, workspace string, before ServerAuthorities, replace bool) error {
+func replaceServerIssuer(ctx context.Context, tx pgx.Tx, workspace string, before ServerAuthorities, replace bool) error {
 	switch {
 	case before.Current == nil:
 		return nil
@@ -144,19 +143,28 @@ func retireServerIssuer(ctx context.Context, tx pgx.Tx, workspace string, before
 	return err
 }
 
-// RemoveFormerServerAuthority makes the gateways refuse what the replaced authority signed.
+// retireServerIssuers removes the authorities that a condition chooses, with what they signed,
+// and tells whether there was one. Only their certificates are kept, to refuse them for good.
+func retireServerIssuers(ctx context.Context, tx pgx.Tx, condition, workspace string) (bool, error) {
+	retired, err := tx.Exec(ctx, "WITH retired AS (DELETE FROM server_issuers WHERE "+condition+
+		" RETURNING certificate) INSERT INTO retired_server_issuers (certificate) SELECT certificate FROM retired", workspace)
+	return retired.RowsAffected() > 0, err
+}
+
+// RemoveFormerServerAuthority makes the gateways refuse what the replaced authority signed. It
+// refuses while a service names it in its authorities.
 func (s *Store) RemoveFormerServerAuthority(ctx context.Context, workspace string) error {
 	return s.changeServers(ctx, workspace, func(tx pgx.Tx, before ServerAuthorities) (AuditEntry, error) {
 		if before.Former == nil {
 			return AuditEntry{}, ErrNotFound
 		}
-		_, err := tx.Exec(ctx, "DELETE FROM server_issuers WHERE workspace = $1 AND former", workspace)
+		_, err := retireServerIssuers(ctx, tx, "workspace = $1 AND former", workspace)
 		return AuditEntry{Action: config.ActionDelete, Kind: kindServerAuthority, Name: workspace, Before: describeIssued(before.Former)}, err
 	})
 }
 
 // DeleteServerAuthority removes the authorities of a workspace, with what they signed. It
-// refuses while a service trusts them.
+// refuses while a service trusts them, of this workspace or of another one.
 func (s *Store) DeleteServerAuthority(ctx context.Context, workspace string) error {
 	return s.changeServers(ctx, workspace, func(tx pgx.Tx, before ServerAuthorities) (AuditEntry, error) {
 		if before.Current == nil {
@@ -165,7 +173,7 @@ func (s *Store) DeleteServerAuthority(ctx context.Context, workspace string) err
 		if before.Used {
 			return AuditEntry{}, ErrServerAuthorityInUse
 		}
-		_, err := tx.Exec(ctx, "DELETE FROM server_issuers WHERE workspace = $1", workspace)
+		_, err := retireServerIssuers(ctx, tx, "workspace = $1", workspace)
 		return AuditEntry{Action: config.ActionDelete, Kind: kindServerAuthority, Name: workspace, Before: describeIssued(before.Current)}, err
 	})
 }
@@ -294,32 +302,24 @@ func (s *Store) changeServers(ctx context.Context, workspace string, change func
 	})
 }
 
-// serverTrust is what the services that trust the authorities of their workspace accept.
-func serverTrust(ctx context.Context, q querier) (map[string]config.ServerTrust, error) {
-	rows, err := q.Query(ctx, "SELECT workspace, certificate, COALESCE(revocations, '') FROM server_issuers ORDER BY workspace, former")
-	if err != nil {
-		return nil, err
-	}
-	trust := map[string]config.ServerTrust{}
-	var workspace, certificate, revocations string
-	_, err = pgx.ForEachRow(rows, []any{&workspace, &certificate, &revocations}, func() error {
-		known := trust[workspace]
-		trust[workspace] = config.ServerTrust{
-			Authorities: strings.Join([]string{known.Authorities, certificate}, ""),
-			Revocations: strings.Join([]string{known.Revocations, revocations}, ""),
-		}
-		return nil
-	})
-	return trust, err
-}
-
-// trustServers writes these authorities in the services of a snapshot.
+// trustServers writes the authorities of the workspaces in the services of a snapshot.
 func trustServers(ctx context.Context, q querier, snapshot *config.Snapshot) error {
-	trust, err := serverTrust(ctx, q)
+	rows, err := q.Query(ctx, "SELECT workspace, certificate, COALESCE(revocations, '') FROM server_issuers ORDER BY workspace, former")
 	if err != nil {
 		return err
 	}
-	return snapshot.Trust(trust)
+	authorities, err := pgx.CollectRows(rows, pgx.RowToStructByPos[config.ServerAuthority])
+	if err != nil {
+		return err
+	}
+	if rows, err = q.Query(ctx, "SELECT certificate FROM retired_server_issuers"); err != nil {
+		return err
+	}
+	retired, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	return snapshot.Trust(authorities, retired)
 }
 
 func describeIssued(what any) json.RawMessage {

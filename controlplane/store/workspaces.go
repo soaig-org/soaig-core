@@ -216,28 +216,57 @@ func describeWorkspace(w Workspace) json.RawMessage {
 	return document
 }
 
+// forgetWorkspace removes the rights that name a workspace.
+func forgetWorkspace(ctx context.Context, tx pgx.Tx, name string) error {
+	for _, statement := range []string{
+		"UPDATE users SET roles = roles - $1::text WHERE roles ? $1",
+		"UPDATE groups SET roles = roles - $1::text WHERE roles ? $1",
+		"UPDATE installed_plugins SET workspaces = array_remove(workspaces, $1) WHERE $1 = ANY (workspaces)",
+	} {
+		if _, err := tx.Exec(ctx, statement, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeWorkspace deletes a workspace with its authorities. The configuration of the other
+// ones then says whether they name one of these.
+func (s *Store) removeWorkspace(ctx context.Context, tx pgx.Tx, name string) error {
+	if err := releaseIssuer(ctx, tx, name); err != nil {
+		return err
+	}
+	hadServers, err := retireServerIssuers(ctx, tx, "workspace = $1", name)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, "DELETE FROM workspaces WHERE name = $1", name)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if !hadServers {
+		return nil
+	}
+	entities, err := lockEntities(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = s.compile(ctx, tx, entities)
+	return err
+}
+
 // DeleteWorkspace removes an empty workspace, the roles that users and groups had in it,
 // and its right to the uploaded plugins: a new workspace with the same name must not
-// inherit them.
+// inherit them. It refuses while another workspace trusts one of its authorities.
 func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := releaseIssuer(ctx, tx, name); err != nil {
+		if err := s.removeWorkspace(ctx, tx, name); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, "DELETE FROM workspaces WHERE name = $1", name)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		if _, err := tx.Exec(ctx, "UPDATE users SET roles = roles - $1::text WHERE roles ? $1", name); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE groups SET roles = roles - $1::text WHERE roles ? $1", name); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE installed_plugins SET workspaces = array_remove(workspaces, $1) WHERE $1 = ANY (workspaces)", name); err != nil {
+		if err := forgetWorkspace(ctx, tx, name); err != nil {
 			return err
 		}
 		if err := wake(ctx, tx); err != nil { // its certificates are gone

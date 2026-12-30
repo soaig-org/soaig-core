@@ -70,15 +70,15 @@ services:
   - {name: d, host: d.test, protocol: https}
 `
 	s := compile(t, parse(t, file))
-	if got := problems(t, s.Trust(nil)); !strings.Contains(got, "workspace_authority: the workspace has no authority") {
+	if got := problems(t, s.Trust(nil, nil)); !strings.Contains(got, "workspace_authority: the workspace has no authority") {
 		t.Errorf("got %s", got)
 	}
 	s = compile(t, parse(t, file))
-	if err := s.Trust(map[string]config.ServerTrust{"default": {Authorities: "PEM"}}); err != nil || s.Format != 2 {
+	if err := s.Trust([]config.ServerAuthority{{"default", "PEM", ""}}, nil); err != nil || s.Format != 2 {
 		t.Errorf("format %d, %v", s.Format, err)
 	}
 	s = compile(t, parse(t, file))
-	if err := s.Trust(map[string]config.ServerTrust{"default": {Authorities: "PEM", Revocations: "CRL"}}); err != nil || s.Format != config.SnapshotFormat {
+	if err := s.Trust([]config.ServerAuthority{{"default", "PEM", "CRL"}, {"other", "OTHER", "NOT OURS"}}, nil); err != nil || s.Format != config.SnapshotFormat {
 		t.Errorf("format %d, %v", s.Format, err)
 	}
 	for _, service := range s.Services {
@@ -97,5 +97,50 @@ services:
 		if want := map[string]string{"a": "a.test PEM CRL", "b": "other.test PEM CRL", "c": "  "}[service.Name]; got != want {
 			t.Errorf("%s: got %q, want %q", service.Name, got, want)
 		}
+	}
+}
+
+// An authority that a service names itself brings what it revoked, whichever its workspace is,
+// and one that is gone is refused.
+func TestNamedServerAuthorities(t *testing.T) {
+	ours, foreign := testcert.NewAuthority(t, "Shop", nil).PEM, testcert.NewAuthority(t, "Root", nil).PEM
+	quoted, _ := json.Marshal(foreign + ours)
+	declared := parse(t, "services:\n  - { name: a, host: a.test, protocol: https, authorities: "+string(quoted)+" }\n")
+	s := compile(t, declared)
+	if err := s.Trust([]config.ServerAuthority{{"shop", ours, "CRL"}, {"bank", "PEM", "OTHER"}}, []string{"PEM"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Services[0]; got.Authorities != foreign+ours || got.Revocations != "CRL" || s.Format != config.SnapshotFormat {
+		t.Errorf("format %d, %+v", s.Format, got)
+	}
+	if got := problems(t, compile(t, declared).Trust(nil, []string{ours})); !strings.Contains(got, "replaced or deleted") || !strings.Contains(got, `"default"`) {
+		t.Errorf("got %s", got)
+	}
+}
+
+// The targets of an upstream answer to all its services.
+func TestChecksOfSharedUpstreams(t *testing.T) {
+	ours, partner := testcert.NewAuthority(t, "Shop", nil).PEM, testcert.NewAuthority(t, "Partner", nil).PEM
+	quoted, _ := json.Marshal(partner)
+	file := func(second string) *config.Snapshot {
+		s := compile(t, parse(t, `
+upstreams:
+  - {name: shared, targets: [{host: 192.0.2.7, port: 443}], health_check: {protocol: https}}
+services:
+  - {name: a, host: a.test, protocol: https, upstream: shared, workspace_authority: true}
+  - {name: b, host: b.test, protocol: https, upstream: shared`+second+"}\n"))
+		if err := s.Trust([]config.ServerAuthority{{"default", ours, "CRL"}, {"bank", partner, "PARTNER"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := file(", authorities: " + string(quoted))
+	check := s.Upstreams[s.Services[0].Upstream].HealthCheck
+	if !strings.Contains(check.Authorities, ours) || !strings.Contains(check.Authorities, partner) || check.Revocations != "CRLPARTNER" || check.Host != "a.test" {
+		t.Errorf("%+v", check)
+	}
+	s = file("")
+	if check := s.Upstreams[s.Services[0].Upstream].HealthCheck; check.Authorities != "" || check.Host != "" {
+		t.Errorf("the check refuses the public certificate that a service needs: %+v", check)
 	}
 }

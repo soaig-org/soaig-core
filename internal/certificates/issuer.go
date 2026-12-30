@@ -24,6 +24,8 @@ const (
 	// The clock of a gateway may be a little late.
 	clockSkew  = time.Minute
 	minRSABits = 2048
+	// To check the signature of a larger key takes seconds.
+	maxRSABits = 8192
 	// RFC 5280, appendix A.1. A host may be longer.
 	maxCommonName = 64
 )
@@ -34,7 +36,7 @@ var requestBlocks = []string{"CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST"}
 // Errors of a certificate request. Their text completes the name of the field.
 var (
 	ErrNoRequest = errors.New("must be a certificate request (CSR) in PEM, signed by its own key")
-	ErrWeakKey   = errors.New("must have an ECDSA or Ed25519 key, or an RSA key of 2048 bits or more")
+	ErrWeakKey   = errors.New("must have an ECDSA or Ed25519 key, or an RSA key of 2048 to 8192 bits")
 )
 
 // Issuer signs the certificates of the clients of one workspace, or of its servers.
@@ -140,22 +142,31 @@ func ParseRequest(content string) (any, error) {
 // ReadRequest reads a certificate request in DER, whose key is strong enough to be signed.
 func ReadRequest(der []byte) (*x509.CertificateRequest, error) {
 	request, err := x509.ParseCertificateRequest(der)
-	if err != nil || request.CheckSignature() != nil {
+	if err != nil {
 		return nil, ErrNoRequest
 	}
-	switch key := request.PublicKey.(type) {
-	case ed25519.PublicKey:
-		return request, nil
-	case *ecdsa.PublicKey:
-		if key.Curve != elliptic.P224() {
-			return request, nil
-		}
-	case *rsa.PublicKey:
-		if key.N.BitLen() >= minRSABits {
-			return request, nil
-		}
+	if !IsStrong(request.PublicKey) {
+		return nil, ErrWeakKey
 	}
-	return nil, ErrWeakKey
+	if request.CheckSignature() != nil {
+		return nil, ErrNoRequest
+	}
+	return request, nil
+}
+
+// IsStrong tells whether a public key may be signed. Call it before anything else is done with
+// a key that comes from someone else: the time to check a signature grows with the key.
+func IsStrong(public any) bool {
+	switch key := public.(type) {
+	case ed25519.PublicKey:
+		return true
+	case *ecdsa.PublicKey:
+		return key.Curve != elliptic.P224()
+	case *rsa.PublicKey:
+		return key.N.BitLen() >= minRSABits && key.N.BitLen() <= maxRSABits
+	default:
+		return false
+	}
 }
 
 // Issue signs the certificate of a client, or of the server that has this name. It never

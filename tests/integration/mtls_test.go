@@ -382,16 +382,20 @@ func TestIssuedServers(t *testing.T) {
 	id := strings.TrimSuffix(host, ".test")
 	path := "/v1/workspaces/" + id
 	manage(t, "POST", path+"/server-authority", "{}", 201)
-	apply(t, id, strings.NewReplacer("NAME", name, "PORT", port, "ADDRESS", address, "HOST", host).Replace(`
+	trust := func(which string) {
+		t.Helper()
+		apply(t, id, strings.NewReplacer("NAME", name, "PORT", port, "ADDRESS", address, "HOST", host, "TRUST", which).Replace(`
 upstreams:
   - name: servers
     targets: [{host: "ADDRESS", port: PORT}]
     health_check: {protocol: https, interval: 1, healthy_after: 1, unhealthy_after: 1}
 services:
-  - {name: orders, protocol: https, host: NAME, port: PORT, upstream: servers, workspace_authority: true}
+  - {name: orders, protocol: https, host: NAME, port: PORT, upstream: servers, TRUST}
 routes:
   - {name: orders, service: orders, hosts: [HOST]}
 `))
+	}
+	trust("workspace_authority: true")
 	install := func() (serial string) {
 		headers := map[string]string{"Authorization": "Bearer " + token, "Host": "localhost"}
 		response, body := call(t, "POST", admin+path+"/server-certificates", `{"service":"orders"}`, headers)
@@ -430,6 +434,11 @@ routes:
 	manage(t, "DELETE", path+"/server-certificates/"+first, "", 204)
 	settle(t)
 	expect("a revoked certificate, on a connection that was open", 502, false)
+	former := manage(t, "GET", path+"/server-certificates", "", 200)["former"].(map[string]any)["certificate"]
+	named, _ := json.Marshal(former)
+	trust("authorities: " + string(named))
+	expect("a revoked certificate, when the service names the authority itself", 502, false)
+	trust("workspace_authority: true")
 	install()
 	expect("the next authority", 200, true)
 	manage(t, "DELETE", path+"/server-authority/former", "", 204)
