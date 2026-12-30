@@ -1,4 +1,4 @@
-# 0084. Publish the images on the registry of GitHub
+# 0087. Publish the images on the registry of GitHub
 
 ## Context
 

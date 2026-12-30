@@ -235,7 +235,11 @@ func (s *Store) UninstallPlugin(ctx context.Context, name string) error {
 }
 
 // changePlugin runs change alone, checks the configurations of the plugin again, then
-// publishes the result. A dry run stops before that, and leaves nothing.
+// publishes the result. A dry run leaves nothing.
+//
+// After an update of Soaig, several plugins that left the image may be missing. They are
+// installed one after the other: until the last one, nothing is published, and the
+// gateways keep the configuration that they have.
 func (s *Store) changePlugin(ctx context.Context, name string, dryRun bool, change func(pgx.Tx) error) error {
 	return ignoreDryRun(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		entities, err := lockEntities(ctx, tx)
@@ -252,15 +256,85 @@ func (s *Store) changePlugin(ctx context.Context, name string, dryRun bool, chan
 		if err := s.renormalize(ctx, tx, name, previous, entities); err != nil {
 			return err
 		}
-		snapshot, err := s.compile(ctx, tx, entities)
+		waits, err := s.waitsForOthers(ctx, tx, name, previous, entities)
 		if err != nil {
 			return err
 		}
-		if dryRun {
+		if !waits {
+			err = s.compileAndPublish(ctx, tx, entities)
+		}
+		if err == nil && dryRun {
 			return errDryRun
 		}
-		return s.publish(ctx, tx, snapshot)
+		return err
 	}))
+}
+
+func (s *Store) compileAndPublish(ctx context.Context, tx pgx.Tx, entities []config.Entity) error {
+	snapshot, err := s.compile(ctx, tx, entities)
+	if err != nil {
+		return err
+	}
+	return s.publish(ctx, tx, snapshot)
+}
+
+// waitsForOthers tells whether the configuration needs other plugins that were already
+// missing. A change that takes away a plugin in use is not one of these cases.
+func (s *Store) waitsForOthers(ctx context.Context, tx pgx.Tx, name string, previous *config.Catalog, entities []config.Entity) (bool, error) {
+	catalog, err := s.readCatalog(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	missing := missingPlugins(catalog, entities)
+	before := missingPlugins(previous, entities)
+	for _, needed := range missing {
+		if !slices.Contains(before, needed) {
+			return false, nil
+		}
+	}
+	return len(missing) > 0 && !slices.Contains(missing, name), nil
+}
+
+// missingPlugins returns the names that the entities use and that the catalog does not have.
+func missingPlugins(catalog *config.Catalog, entities []config.Entity) []string {
+	var missing []string
+	for _, e := range entities {
+		if e.Kind != config.KindPlugin {
+			continue
+		}
+		if name := pluginOf(e); !slices.Contains(missing, name) && catalog.ValidatePlugins([]string{name}) != nil {
+			missing = append(missing, name)
+		}
+	}
+	slices.Sort(missing)
+	return missing
+}
+
+// MissingPlugins returns, by workspace, the plugins that its configuration uses and that
+// neither the image nor the control plane has: an update of Soaig may take some away.
+func (s *Store) MissingPlugins(ctx context.Context) (map[string][]string, error) {
+	missing := map[string][]string{}
+	return missing, pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		catalog, err := s.previousCatalog(ctx, tx)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT "+entityColumns+" FROM entities WHERE kind = $1", config.KindPlugin)
+		if err != nil {
+			return err
+		}
+		bindings, err := pgx.CollectRows(rows, pgx.RowToStructByPos[config.Entity])
+		byWorkspace := map[string][]config.Entity{}
+		for _, e := range bindings {
+			byWorkspace[e.Workspace] = append(byWorkspace[e.Workspace], e)
+		}
+		for workspace, entities := range byWorkspace {
+			if names := missingPlugins(catalog, entities); names != nil {
+				missing[workspace] = names
+			}
+		}
+		return err
+	})
 }
 
 // previousCatalog reads the catalog before a change. An update of Soaig may refuse an

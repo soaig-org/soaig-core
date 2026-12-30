@@ -9,7 +9,7 @@ The demonstration only uses what everyone can use: the images of the gateway and
 ## Decision
 
 - The demonstration is in the repository [soaig-demo](https://github.com/soaig-org/soaig-demo). Version 0.12.0 is the first one that this repository releases without it. This completes [0081](0081-minimal-core.md): what is not needed to run Soaig has no place here.
-- The image keeps its name, `soaig-demo`, in the registry that [0084](0084-registry-of-github.md) chooses.
+- The image keeps its name, `soaig-demo`, in the registry that [0087](0087-registry-of-github.md) chooses.
 - The new repository tests the demonstration each day on the branch `main` of this one.
 - The image is published there, once the images of a version of Soaig are online.
 

@@ -116,6 +116,43 @@ func TestFind(t *testing.T) {
 	wantError(t, err, "not valid")
 }
 
+func TestSelect(t *testing.T) {
+	version := func(number, soaig string) marketplace.Version {
+		return marketplace.Version{Version: number, Soaig: soaig, Packages: []marketplace.Package{{Platform: "any"}}}
+	}
+	c := marketplace.Catalog{Format: marketplace.Format, Plugins: []marketplace.Plugin{
+		{Name: "hello", Versions: []marketplace.Version{version("2.0.0", ">=0.12.0"), version("1.0.0", ">=0.5.0")}},
+		{Name: "hello-you", Versions: []marketplace.Version{version("1.0.0", ">=0.12.0")}},
+	}}
+	for _, test := range []struct {
+		soaig, wanted, want string
+	}{
+		{"0.11.0", "", "hello 1.0.0"},
+		{"0.12.0", "", "hello 2.0.0, hello-you 1.0.0"},
+		{"0.12.0", "hello-you", "hello-you 1.0.0"},
+		{"0.12.0", "hello@1.0.0 hello-you", "hello 1.0.0, hello-you 1.0.0"},
+		{"0.11.0", "hello-you", "no version of the plugin hello-you works with Soaig 0.11.0"},
+		{"0.12.0", "nope", `the marketplace has no plugin "nope"`},
+	} {
+		kept, err := c.Select(strings.Fields(test.wanted), test.soaig)
+		got := ""
+		if err != nil {
+			got = err.Error()
+		} else {
+			for _, r := range kept.Releases() {
+				got += ", " + r.Name + " " + r.Version
+			}
+			got = strings.TrimPrefix(got, ", ")
+		}
+		if got != test.want {
+			t.Errorf("%s %q: got %q instead of %q", test.soaig, test.wanted, got, test.want)
+		}
+	}
+	if len(c.Plugins[0].Versions) != 2 {
+		t.Error("the catalog changed")
+	}
+}
+
 func TestVerify(t *testing.T) {
 	public, private := newKey(t)
 	content := []byte("archive")
