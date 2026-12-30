@@ -31,9 +31,9 @@ A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`]
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
 
-The plugin `waf` gives the request to [`soaig-waf`](https://github.com/soaig-org/soaig-marketplace/tree/main/waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
+The plugin `waf` gives the request to [`soaig-waf`](https://github.com/soaig-org/soaig-marketplace/tree/main/plugins/waf/source), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
 
-The plugin `data-mapper` gives bodies to [`soaig-mapper`](https://github.com/soaig-org/soaig-marketplace/tree/main/mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the program of the installed package, through [`internal/jq`](../internal/jq).
+The plugin `data-mapper` gives bodies to [`soaig-mapper`](https://github.com/soaig-org/soaig-marketplace/tree/main/plugins/data-mapper/source), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the program of the installed package, through [`internal/jq`](../internal/jq).
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
