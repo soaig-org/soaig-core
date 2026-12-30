@@ -236,7 +236,7 @@ To replace the signing key without an interruption, first update every gateway t
 A gateway that did not learn the new key before step 3, because it was away or older than 0.13.0, says `the signature is not valid` and keeps the configuration that it has, even once it is updated. Give it the new key:
 
 - With files, replace `signing.pub` in its `SOAIG_TLS_DIR`, then restart it.
-- With a token, empty the folder of its snapshot, and start it with a new token. It serves nothing until it has joined.
+- With a token, stop it and empty the folder of its snapshot. A minute later, the control plane gives a new token for its name: start it with this one. It serves nothing until it has joined.
 
 Between two restarts, an instance that does not have the new key yet cannot read what another one publishes. It says so in its logs, and its gateways keep the configuration that they have.
 
