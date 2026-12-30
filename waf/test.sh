@@ -3,7 +3,7 @@
 # answers of Coraza:
 #
 #   waf/rules.sh waf/crs
-#   go run ./waf/reference > waf/reference.jsonl
+#   go -C waf/reference run . > waf/reference.jsonl
 set -eu
 cd "$(dirname "$0")"
 minimum=97
