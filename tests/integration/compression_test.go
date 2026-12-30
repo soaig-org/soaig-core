@@ -22,8 +22,8 @@ routes:
   - {name: cached, service: api, hosts: [HOST], paths: [/cached]}
   - {name: open, service: api, hosts: [HOST], paths: [/open]}
 plugins:
-  - {name: any, plugin: compression, route: any, config: {types: [application/json, text/event-stream]}}
-  - {name: brotli, plugin: compression, route: brotli, config: {encodings: [br], with_cookies: true}}
+  - {name: any, plugin: compression, route: any, config: {min_bytes: 1, types: [application/json, text/event-stream]}}
+  - {name: brotli, plugin: compression, route: brotli, config: {min_bytes: 1, encodings: [br], with_cookies: true}}
   - {name: mapped, plugin: compression, route: mapped}
   - {name: map, plugin: data-mapper, route: mapped, config: {response: {filter: "{numbers: [range(500)]}"}}}
   - {name: cached, plugin: compression, route: cached, config: {min_bytes: 1}}
