@@ -26,7 +26,6 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | [Natural Earth](https://www.naturalearthdata.com), map of the portal | Control plane | Public domain |
 | Standard libraries of [Go](https://go.dev) and [Rust](https://www.rust-lang.org), [musl](https://musl.libc.org) | Both | BSD-3-Clause, MIT OR Apache-2.0, MIT |
 | [Distroless](https://github.com/GoogleContainerTools/distroless), certificates and time zones of Debian | Control plane | Apache-2.0, and the ones in `/usr/share/doc` |
-| [PostgreSQL](https://www.postgresql.org), [gosu](https://github.com/tianon/gosu) | Demonstration | PostgreSQL, Apache-2.0 |
 
 ## Go: control plane, agent and soaigctl
 
@@ -227,63 +226,6 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | ssl_client | GPL-2.0-only |
 | tzdata | Public-Domain |
 | zlib | Zlib |
-
-## Alpine packages: image of the demonstration
-
-| Package | License |
-| --- | --- |
-| alpine-baselayout | GPL-2.0-only |
-| alpine-baselayout-data | GPL-2.0-only |
-| alpine-keys | MIT |
-| alpine-release | MIT |
-| apk-tools | GPL-2.0-only |
-| bash | GPL-3.0-or-later |
-| brotli-libs | MIT |
-| busybox | GPL-2.0-only |
-| busybox-binsh | GPL-2.0-only |
-| c-ares | MIT |
-| ca-certificates-bundle | MPL-2.0 AND MIT |
-| gdbm | GPL-3.0-or-later |
-| icu-data-full | ICU |
-| icu-libs | ICU |
-| keyutils-libs | GPL-2.0-or-later AND LGPL-2.0-or-later |
-| krb5-conf | MIT |
-| krb5-libs | MIT |
-| libapk | GPL-2.0-only |
-| libcom_err | GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT |
-| libcrypto3 | Apache-2.0 |
-| libcurl | curl |
-| libedit | BSD-3-Clause |
-| libffi | MIT |
-| libgcc | GPL-2.0-or-later AND LGPL-2.1-or-later |
-| libidn2 | GPL-2.0-or-later OR LGPL-3.0-or-later |
-| libldap | OLDAP-2.8 |
-| libncursesw | X11 |
-| libpsl | MIT |
-| libsasl | BSD-3-Clause-Attribution AND BSD-4-Clause |
-| libssl3 | Apache-2.0 |
-| libstdc++ | GPL-2.0-or-later AND LGPL-2.1-or-later |
-| libunistring | GPL-2.0-or-later OR LGPL-3.0-or-later |
-| liburing | LGPL-2.1-or-later OR MIT |
-| libuuid | BSD-3-Clause |
-| libverto | MIT |
-| libxml2 | MIT |
-| libxslt | X11 |
-| llvm22-libs | Apache-2.0 |
-| lz4-libs | BSD-2-Clause AND GPL-2.0-or-later |
-| musl | MIT |
-| musl-utils | MIT AND BSD-2-Clause AND GPL-2.0-or-later |
-| ncurses-terminfo-base | X11 |
-| nghttp2-libs | MIT |
-| nss_wrapper | BSD-3-Clause |
-| readline | GPL-3.0-or-later |
-| scanelf | GPL-2.0-only |
-| ssl_client | GPL-2.0-only |
-| tzdata | Public-Domain |
-| xz-libs | GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later |
-| zlib | Zlib |
-| zstd | BSD-3-Clause OR GPL-2.0-or-later |
-| zstd-libs | BSD-3-Clause OR GPL-2.0-or-later |
 
 ## Tools that Soaig does not distribute
 
