@@ -2157,11 +2157,20 @@ paths:
                 type: object
                 required:
                 - items
+                - missing
                 properties:
                   items:
                     type: array
                     items:
                       $ref: '#/components/schemas/InstalledPlugin'
+                  missing:
+                    type: array
+                    description: Names of the plugins that a configuration uses and that nothing brings any more, after
+                      an update of Soaig that took them out of the image. Until they are all installed, the gateways keep
+                      the configuration that they have, and no other one is published. The caller only sees those of the
+                      workspaces that they may read.
+                    items:
+                      type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
@@ -2273,7 +2282,8 @@ paths:
       description: The control plane downloads the packages, checks their signature, and gives them to the gateways,
         which check it again. An installed plugin replaces the one of the image with the same name. Refused when a
         configuration of the plugin is not valid with this version, or when the plugin has no package for a platform
-        of the gateway image. The defaults of the options that this version does not have are removed.
+        of the gateway image. The defaults of the options that this version does not have are removed. When the
+        configurations miss other plugins too, they are published with the last one.
       requestBody:
         required: true
         content:

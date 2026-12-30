@@ -15,8 +15,10 @@ import (
 // Official is the address of the catalog of Soaig.
 const Official = "https://raw.githubusercontent.com/soaig-org/soaig-marketplace/main/marketplace.json"
 
+// CatalogName is the file of the catalog in a folder.
+const CatalogName = "marketplace.json"
+
 const (
-	catalogName    = "marketplace.json"
 	maxCatalogSize = 8 << 20
 	maxPackageSize = 128 << 20
 	timeout        = 2 * time.Minute
@@ -30,7 +32,7 @@ func (s Source) isAddress() bool { return strings.Contains(string(s), "://") }
 
 // Catalog reads the catalog.
 func (s Source) Catalog(ctx context.Context) (*Catalog, error) {
-	content, err := s.read(ctx, string(s), catalogName, maxCatalogSize)
+	content, err := s.read(ctx, string(s), CatalogName, maxCatalogSize)
 	if err != nil {
 		return nil, err
 	}

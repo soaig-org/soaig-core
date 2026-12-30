@@ -1,9 +1,11 @@
 package adminapi_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path"
@@ -218,4 +220,33 @@ func TestPluginsWithoutDatabase(t *testing.T) {
 	} {
 		c.do(method, path, `{"name":"x"}`, http.StatusInternalServerError)
 	}
+	c.handler = handlerWith(t, fakeStore{missingError: lost}, m.options)
+	c.do("GET", "/v1/installed-plugins", "", http.StatusInternalServerError)
+}
+
+func TestMissingPlugins(t *testing.T) {
+	c, s := newClient(t)
+	missing := map[string][]string{"default": {"waves", "sand"}, "shop": {"sand", "shell"}}
+	c.do("POST", "/v1/workspaces", `{"name":"shop"}`, http.StatusCreated)
+	c.handler = handlerWith(t, missingStore{Store: s, missing: missing}, func(*adminapi.Options) {})
+	names := func(c client) string {
+		return fmt.Sprint(c.do("GET", "/v1/installed-plugins", "", http.StatusOK)["missing"])
+	}
+	if got := names(c); got != "[sand shell waves]" {
+		t.Errorf("got %s", got)
+	}
+	// A user only learns what the workspaces that they read use.
+	if got := names(c.signIn("ada", `"roles":{"shop":"viewer"}`)); got != "[sand shell]" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// missingStore is a database after an update that took plugins away.
+type missingStore struct {
+	adminapi.Store
+	missing map[string][]string
+}
+
+func (s missingStore) MissingPlugins(context.Context) (map[string][]string, error) {
+	return s.missing, nil
 }

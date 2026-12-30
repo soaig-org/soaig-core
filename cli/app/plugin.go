@@ -17,10 +17,15 @@ import (
 	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
-var errNoKey = errors.New("--key is required")
+var (
+	errNoKey    = errors.New("--key is required")
+	errNoOutput = errors.New("--output is required")
+)
 
 func plugin(ctx context.Context, args []string, env Env) error {
-	commands := map[string]func(context.Context, []string, Env) error{"install": pluginInstall, "pack": pluginPack}
+	commands := map[string]func(context.Context, []string, Env) error{
+		"install": pluginInstall, "pack": pluginPack, "missing": pluginMissing, "download": pluginDownload,
+	}
 	if len(args) > 0 {
 		if command, ok := commands[args[0]]; ok {
 			return command(ctx, args[1:], env)
@@ -36,14 +41,10 @@ func pluginInstall(ctx context.Context, args []string, env Env) error {
 	keyFile := flags.String("key", "", "public key of another marketplace than the one of Soaig")
 	dir := flags.String("dir", "/etc/soaig/plugins", "folder of the plugins")
 	platform := flags.String("platform", "linux/"+runtime.GOARCH, "platform of the gateway")
-	if err := parse(flags, args, env, 1, 1); err != nil {
+	if err := parse(flags, args, env, 1, -1); err != nil {
 		return err
 	}
-	var files []string
-	if *keyFile != "" {
-		files = append(files, *keyFile)
-	}
-	keys, err := marketplace.TrustedKeys(files...)
+	keys, err := trustedKeys(*keyFile)
 	if err != nil {
 		return err
 	}
@@ -52,23 +53,34 @@ func pluginInstall(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	name, version, _ := strings.Cut(flags.Arg(0), "@")
-	release, err := catalog.Find(name, version, internal.Version, *platform)
-	if err != nil {
-		return err
+	for _, wanted := range flags.Args() {
+		name, version, _ := strings.Cut(wanted, "@")
+		release, err := catalog.Find(name, version, internal.Version, *platform)
+		if err != nil {
+			return err
+		}
+		if release.ThirdParty() {
+			_, _ = fmt.Fprintln(env.Stderr, "warning: "+marketplace.ThirdPartyWarning)
+		}
+		content, err := from.Package(ctx, release)
+		if err != nil {
+			return err
+		}
+		if err := release.Install(content, keys, internal.Version, *dir); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(env.Stdout, "installed: %s %s in %s\n", release.Name, release.Version, filepath.Join(*dir, release.Name)); err != nil {
+			return err
+		}
 	}
-	if release.ThirdParty() {
-		_, _ = fmt.Fprintln(env.Stderr, "warning: "+marketplace.ThirdPartyWarning)
+	return nil
+}
+
+func trustedKeys(file string) (marketplace.Keys, error) {
+	if file == "" {
+		return marketplace.TrustedKeys()
 	}
-	content, err := from.Package(ctx, release)
-	if err != nil {
-		return err
-	}
-	if err := release.Install(content, keys, internal.Version, *dir); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(env.Stdout, "installed: %s %s in %s\n", release.Name, release.Version, filepath.Join(*dir, release.Name))
-	return err
+	return marketplace.TrustedKeys(file)
 }
 
 // pluginPack writes the package of a plugin, and prints its entry in the catalog.
