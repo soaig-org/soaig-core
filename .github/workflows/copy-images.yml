@@ -1,0 +1,33 @@
+# Runs once, from its branch, and is not made for main: it copies the images of
+# 0.11.0 to the registry of GitHub, with their digests and their signatures.
+name: Copy images
+
+on:
+  push:
+    branches: ["ci/332-copy-images"]
+
+permissions: {}
+
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      packages: write
+    strategy:
+      matrix:
+        image: [gateway, control-plane]
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      - name: Copy
+        run: |
+          oras copy --recursive "docker.io/ltoinel/soaig-$IMAGE:0.11.0" \
+            "ghcr.io/soaig-org/soaig-$IMAGE:0.11.0,0.11,latest"
+        env:
+          IMAGE: ${{ matrix.image }}
