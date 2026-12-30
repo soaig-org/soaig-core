@@ -104,10 +104,12 @@ func New(options Options) *Server {
 func (s *Server) Run(ctx context.Context) {
 	// After a panic, Run starts again with new ones.
 	ctx, stop := context.WithCancel(ctx)
+	tasks := guard.Group{Logger: s.Logger}
+	defer tasks.Wait()
 	defer stop()
 	wake := make(chan struct{}, 1)
-	go guard.Keep(ctx, s.Logger, "notifications of the database", func(ctx context.Context) { s.listen(ctx, wake) })
-	go guard.Keep(ctx, s.Logger, "revoked certificates", s.followRevocations)
+	tasks.Go(ctx, "notifications of the database", func(ctx context.Context) { s.listen(ctx, wake) })
+	tasks.Go(ctx, "revoked certificates", s.followRevocations)
 	ticker := time.NewTicker(s.refreshPeriod)
 	defer ticker.Stop()
 	for {

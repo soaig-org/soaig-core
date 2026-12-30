@@ -35,11 +35,13 @@ func TestATaskThatPanicsStartsAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		starts := 0
 		begin := time.Now()
-		guard.Keep(t.Context(), slog.New(slog.DiscardHandler), "emails", func(context.Context) {
+		tasks := guard.Group{Logger: slog.New(slog.DiscardHandler)}
+		tasks.Go(t.Context(), "emails", func(context.Context) {
 			if starts++; starts < 3 {
 				panic("a mistake")
 			}
 		})
+		tasks.Wait()
 		if waited := time.Since(begin); starts != 3 || waited != 20*time.Second {
 			t.Errorf("%d starts in %v", starts, waited)
 		}
@@ -50,13 +52,32 @@ func TestATaskThatPanicsStopsWithItsContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		starts := 0
-		guard.Keep(ctx, slog.New(slog.DiscardHandler), "emails", func(context.Context) {
+		tasks := guard.Group{Logger: slog.New(slog.DiscardHandler)}
+		tasks.Go(ctx, "emails", func(context.Context) {
 			starts++
 			stop()
 			panic("a mistake")
 		})
+		tasks.Wait()
 		if starts != 1 {
 			t.Errorf("%d starts", starts)
+		}
+	})
+}
+
+func TestWaitForTheTasks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		tasks := guard.Group{Logger: slog.New(slog.DiscardHandler)}
+		ended := false
+		tasks.Go(ctx, "emails", func(ctx context.Context) {
+			<-ctx.Done()
+			time.Sleep(time.Second) // it finishes its work
+			ended = true
+		})
+		stop()
+		if tasks.Wait(); !ended {
+			t.Error("the task still runs")
 		}
 	})
 }

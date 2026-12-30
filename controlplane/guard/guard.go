@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sync"
 	"time"
 )
 
@@ -28,10 +29,23 @@ func Call(logger *slog.Logger, name string, run func() error) (err error) {
 	return run()
 }
 
-// Keep runs a task that lasts until ctx ends, and starts it again when it panics.
-func Keep(ctx context.Context, logger *slog.Logger, name string, task func(context.Context)) {
+// Group holds the tasks that run beside the requests.
+type Group struct {
+	Logger *slog.Logger
+	tasks  sync.WaitGroup
+}
+
+// Go starts a task that lasts until ctx ends, and starts it again when it panics.
+func (g *Group) Go(ctx context.Context, name string, task func(context.Context)) {
+	g.tasks.Go(func() { g.keep(ctx, name, task) })
+}
+
+// Wait returns once every task has ended.
+func (g *Group) Wait() { g.tasks.Wait() }
+
+func (g *Group) keep(ctx context.Context, name string, task func(context.Context)) {
 	for ctx.Err() == nil {
-		err := Call(logger, name, func() error {
+		err := Call(g.Logger, name, func() error {
 			task(ctx)
 			return nil
 		})

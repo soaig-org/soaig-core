@@ -86,11 +86,12 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	// The first server that fails stops the others.
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go guard.Keep(ctx, logger, "configuration sync", configSync.Run)
+	tasks := &guard.Group{Logger: logger}
+	tasks.Go(ctx, "configuration sync", configSync.Run)
 	if c.UpdateCheck {
-		go guard.Keep(ctx, logger, "search of a new release", updates.Run)
+		tasks.Go(ctx, "search of a new release", updates.Run)
 	}
-	watch(ctx, c, options, deps)
+	watch(ctx, c, options, deps, tasks)
 	go func() { cancel(admin.Serve(listeners.admin)) }()
 	if listeners.adminTLS != nil {
 		go func() { cancel(admin.ServeTLS(listeners.adminTLS, "", "")) }()
@@ -103,7 +104,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 
 	<-ctx.Done()
 	logger.Info("control plane stopping")
-	stop(ctx, admin, rpc)
+	stop(ctx, admin, rpc, tasks)
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
 		return cause
 	}
@@ -124,12 +125,21 @@ func refresh(ctx context.Context, s *store.Store, logger *slog.Logger) error {
 	return nil
 }
 
-func stop(ctx context.Context, admin *http.Server, rpc *grpc.Server) {
+func stop(ctx context.Context, admin *http.Server, rpc *grpc.Server, tasks *guard.Group) {
 	stopping, done := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer done()
 	_ = admin.Shutdown(stopping)
 	// Data planes keep streams open forever: they reconnect to another instance.
 	rpc.Stop()
+	ended := make(chan struct{})
+	go func() {
+		tasks.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-stopping.Done(): // a server of emails that is slow does not hold the control plane
+	}
 }
 
 // observe prepares what notes the problems and the sign-ins, when somebody receives them.
@@ -257,26 +267,26 @@ func (l *listeners) close() {
 
 // watch looks for problems, tells them, obtains the certificates and lets the gateways of
 // this machine join, until ctx ends.
-func watch(ctx context.Context, c Config, options adminapi.Options, deps *dependencies) {
+func watch(ctx context.Context, c Config, options adminapi.Options, deps *dependencies, tasks *guard.Group) {
 	s, logger := deps.store, options.Logger
 	if c.JoinTokenFile != "" {
 		tokens := localTokens{Config: c, authority: deps.certificates, store: s, logger: logger}
-		go guard.Keep(ctx, logger, "join token", tokens.write)
+		tasks.Go(ctx, "join token", tokens.write)
 	}
 	if s.KeepsCertificates() {
-		go guard.Keep(ctx, logger, "automatic certificates", issuer.New(s, c.CertificateAuthority, internal.Version, logger).Run)
+		tasks.Go(ctx, "automatic certificates", issuer.New(s, c.CertificateAuthority, internal.Version, logger).Run)
 	}
 	if c.Monitoring {
 		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: s, Logger: logger}
-		go guard.Keep(ctx, logger, "monitoring", monitor.Run)
+		tasks.Go(ctx, "monitoring", monitor.Run)
 	}
 	if c.SMTP != nil {
 		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: logger}
-		go guard.Keep(ctx, logger, "emails", sender.Run)
+		tasks.Go(ctx, "emails", sender.Run)
 	}
 	if c.SIEM != nil {
 		sender := siem.Sender{Store: s, SignIns: options.SignIns, Receiver: c.SIEM, Logger: logger}
-		go guard.Keep(ctx, logger, "SIEM", sender.Run)
+		tasks.Go(ctx, "SIEM", sender.Run)
 	}
 }
 
