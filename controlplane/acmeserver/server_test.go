@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
@@ -44,7 +45,7 @@ func open(t *testing.T) place {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(t.Context(), testdb.New(t), catalog, pki.SigningKeys{make([]byte, 64)})
+	s, err := store.Open(t.Context(), testdb.New(t), catalog, pki.SigningKeys{ed25519.NewKeyFromSeed(make([]byte, 32))})
 	if err != nil {
 		t.Fatal(err)
 	}
