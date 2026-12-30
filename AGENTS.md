@@ -11,6 +11,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `dataplane/soaig/` | Gateway: phases (`runtime.lua`), router, balancer, plugin engine, SDK (`init.lua`) |
 | `dataplane/nginx/` | nginx configuration |
 | `plugins/<name>/` | Official plugins: `README.md`, `plugin.yaml`, `schema.json`, `handler.lua`, `spec/` |
+| `marketplace/plugins/<name>/` | Official plugins that are not in the image, only in the marketplace |
 | `controlplane/` | `adminapi` (REST), `store` (PostgreSQL), `syncserver` (gRPC), `portal` (files of the portal), `app` (startup) |
 | `waf/` | `soaig-waf`, engine of the plugin `waf`, in Rust: zentinel-modsec and the OWASP rules. `reference/` compares it with Coraza |
 | `mapper/` | `soaig-mapper`, engine of the plugin `data-mapper`, in Rust: filters of jq, on jaq |
@@ -30,7 +31,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 ./start.sh test lua       # or go, waf, mapper, stack
 ./start.sh test chaos     # everything breaks at random, before a release
 go test ./...             # Go without Docker, database tests are skipped
-golangci-lint run --build-tags=integration
+golangci-lint run --build-tags=integration,installed
 ```
 
 ## Rules of this repository
@@ -53,6 +54,7 @@ golangci-lint run --build-tags=integration
 - **Hooks**: run `lefthook install` once. Do not bypass them with `--no-verify`.
 - **Clean code**: small functions with one purpose, names that explain, no dead code. A comment says why, not what.
 - **Tests** come with the code, and a bug fix comes with a test that fails without it.
+- **Original work**: never start from the code, the schemas or the documentation of a competing product. Start from the need, from a standard or from the documentation of the tools that we use. A table or an algorithm that comes from a standard names it in a comment.
 - **Minimalism**: prefer less code, and add a dependency only when there is no reasonable way without it.
 - **Security**: never commit a secret, not even for tests. Certificates and development tokens are generated on the machine, and [gitleaks](https://github.com/gitleaks/gitleaks) checks every commit. GitHub Actions are pinned by commit SHA, with the smallest permissions.
 - **Documentation** is in simple English, changes with the code, and never announces what does not exist or a number that was not measured.

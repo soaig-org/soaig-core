@@ -13,15 +13,20 @@ set_version() {
   rm "$1"/*.bak
 }
 for version in 9.0.0 9.1.0; do
-  cp -r plugins/mock "$market/$version"
+  cp -R plugins/mock "$market/$version"
   set_version "$market/$version" "$version"
 done
 # This one comes with its program, in the same version as the one of the image.
 docker build --quiet --file docker/gateway.Dockerfile --target package-waf --output "$market/waf" .
 # Another content for the other platform: the control plane finds a package by its hash, and
 # its signature is only valid for one platform.
-cp -r "$market/waf" "$market/waf-arm64"
+cp -R "$market/waf" "$market/waf-arm64"
 echo "arm64" > "$market/waf-arm64/licenses.txt"
+# The image does not have this one, which comes with its libraries.
+docker build --quiet --file docker/gateway.Dockerfile --target package-compression --output "$market/compression" .
+cp -R "$market/compression" "$market/compression-arm64"
+echo "arm64" > "$market/compression-arm64/licenses.txt"
+compression=$(sed -n 's/^version: //p' marketplace/plugins/compression/plugin.yaml)
 waf=$(sed -n 's/^version: //p' plugins/waf/plugin.yaml)
 # And this one with its database.
 docker build --quiet --file docker/gateway.Dockerfile --target package-geoip --output "$market/geoip" .
@@ -43,7 +48,9 @@ cat > "$market/marketplace.json" <<EOF
   {"name": "waf", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "$waf", "soaig": ">=0.6.0",
     "packages": [$(pack waf linux/amd64), $(pack waf-arm64 linux/arm64)]}]},
   {"name": "geoip", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
-    "packages": [$(pack geoip)]}]}]}
+    "packages": [$(pack geoip)]}]},
+  {"name": "compression", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "$compression",
+    "soaig": ">=0.6.0", "packages": [$(pack compression linux/amd64), $(pack compression-arm64 linux/arm64)]}]}]}
 EOF
 
 runs() {
@@ -167,6 +174,11 @@ done
 loads_countries '/var/lib/soaig/[^,]*geoip-9.0.0/'
 admin_call DELETE /v1/installed-plugins/geoip '' > /dev/null
 echo "ok: the gateway reads the countries of an installed package"
+
+install compression "$compression"
+compose run --rm --use-aliases test-integration -tags=integration,installed -run '^TestCompression$'
+admin_call DELETE /v1/installed-plugins/compression '' | grep -q ' 204 ' || { echo "FAILED: compression stays" >&2; exit 1; }
+echo "ok: the answers are compressed with the libraries of a package"
 
 # An administrator sends a plugin that nobody signed.
 # send_own <answer>

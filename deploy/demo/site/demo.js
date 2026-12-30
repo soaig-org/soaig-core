@@ -7,3 +7,6 @@ fetch("/visitor")
     document.getElementById("address").textContent = address;
   })
   .catch(() => {});
+
+// Plays the clients of the bookshop, until this page is closed.
+new Worker("/traffic.js");

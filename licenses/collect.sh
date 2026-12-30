@@ -5,6 +5,7 @@
 #   licenses/collect.sh go PACKAGE...
 #   licenses/collect.sh rust FOLDER...    the folders of the crates
 #   licenses/collect.sh pod FOLDER        the documentation of OpenResty
+#   licenses/collect.sh texts NAME...     the files of licenses/texts
 set -eu
 texts=$(cd "$(dirname "$0")" && pwd)/texts
 
@@ -79,5 +80,6 @@ case $language in
   go) go_modules "$@" ;;
   rust) crates "$@" ;;
   pod) pods "$@" ;;
-  *) echo "Usage: licenses/collect.sh go|rust|pod ..." >&2; exit 2 ;;
+  texts) for name in "$@"; do text "$name" "$texts/$name.txt"; done ;;
+  *) echo "Usage: licenses/collect.sh go|rust|pod|texts ..." >&2; exit 2 ;;
 esac

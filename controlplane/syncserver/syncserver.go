@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/soaig-org/soaig-core/controlplane/guard"
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/settings"
@@ -103,9 +104,14 @@ func New(options Options) *Server {
 
 // Run follows publications until ctx ends.
 func (s *Server) Run(ctx context.Context) {
+	// After a panic, Run starts again with new ones.
+	ctx, stop := context.WithCancel(ctx)
+	tasks := guard.Group{Logger: s.Logger}
+	defer tasks.Wait()
+	defer stop()
 	wake := make(chan struct{}, 1)
-	go s.listen(ctx, wake)
-	go s.followRevocations(ctx)
+	tasks.Go(ctx, "notifications of the database", func(ctx context.Context) { s.listen(ctx, wake) })
+	tasks.Go(ctx, "revoked certificates", s.followRevocations)
 	ticker := time.NewTicker(s.refreshPeriod)
 	defer ticker.Stop()
 	for {
@@ -264,7 +270,9 @@ func (s *Server) serve(stream stream) error {
 	node.CertificateLine = identity.line()
 	node.Settings = readSettings(hello, logger)
 	node.ReportPeriod = reportPeriod(hello)
-	go func() { received <- s.receive(stream, node, logger) }()
+	go func() {
+		received <- recovered(logger, "reports of a data plane", func() error { return s.receive(stream, node, logger) })
+	}()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
 }
 

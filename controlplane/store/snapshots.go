@@ -70,19 +70,29 @@ func (s *Store) Refresh(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		same, err := isPublished(ctx, tx, *snapshot)
-		if err != nil || same {
-			return err
-		}
-		return s.publish(ctx, tx, snapshot)
+		return s.publishDifference(ctx, tx, snapshot)
 	})
+}
+
+// publishDifference publishes the snapshot, unless the gateways would read the same as in
+// the last one: the notes of an object, for example, are not for them.
+func (s *Store) publishDifference(ctx context.Context, tx pgx.Tx, snapshot *config.Snapshot) error {
+	same, err := isPublished(ctx, tx, *snapshot)
+	if err != nil || same {
+		return err
+	}
+	return s.publish(ctx, tx, snapshot)
 }
 
 // isPublished tells whether the last snapshot says the same, whatever its version. The
 // order of the keys does not count: the database does not keep the one of a plugin.
 func isPublished(ctx context.Context, tx pgx.Tx, snapshot config.Snapshot) (bool, error) {
 	var last []byte
-	if err := tx.QueryRow(ctx, "SELECT version, body FROM snapshots ORDER BY version DESC LIMIT 1").Scan(&snapshot.Version, &last); err != nil {
+	err := tx.QueryRow(ctx, "SELECT version, body FROM snapshots ORDER BY version DESC LIMIT 1").Scan(&snapshot.Version, &last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
 	body, err := json.Marshal(snapshot)

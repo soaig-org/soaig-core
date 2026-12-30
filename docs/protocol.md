@@ -27,7 +27,7 @@ sequenceDiagram
     loop Every SOAIG_REPORT_PERIOD
         A->>C: Report
     end
-    C->>A: Snapshot, after each change
+    C->>A: Snapshot, after each change that concerns the gateways
 ```
 
 Between the agent and nginx, everything goes through a file and a Unix socket private to the container.

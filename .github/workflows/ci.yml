@@ -47,7 +47,7 @@ jobs:
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
-          args: --build-tags=integration
+          args: --build-tags=integration,installed
       - name: Shell scripts
         run: shellcheck -x start.sh deploy/*.sh deploy/demo/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh licenses/*.sh
       - name: go.mod is tidy
@@ -222,6 +222,8 @@ jobs:
           docker pull --quiet "$SOAIG_GATEWAY_IMAGE"
           docker pull --quiet "$SOAIG_CONTROL_PLANE_IMAGE"
           docker pull --quiet "$SOAIG_DEMO_IMAGE"
+      - name: Size of the images
+        run: tests/image-size.sh "$SOAIG_GATEWAY_IMAGE" "$SOAIG_CONTROL_PLANE_IMAGE" "$SOAIG_DEMO_IMAGE"
       - name: Integration tests on the production images
         run: ./start.sh test images
       - name: Public demonstration

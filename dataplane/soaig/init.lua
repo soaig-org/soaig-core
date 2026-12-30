@@ -7,6 +7,7 @@ local balancer = require "soaig.balancer"
 local budgets = require "soaig.budgets"
 local cache = require "soaig.cache"
 local cjson = require "cjson.safe"
+local client_headers = require "soaig.client_headers"
 local consumption = require "soaig.consumption"
 local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
@@ -208,11 +209,19 @@ end
 
 --- Changes a header of the request sent to the upstream.
 function soaig.request.set_header(name, value)
+  client_headers.keep(context(), name)
   ngx.req.set_header(name, value)
 end
 
 function soaig.request.clear_header(name)
+  client_headers.keep(context(), name)
   ngx.req.clear_header(name)
+end
+
+--- Value that the client sent in Accept-Encoding, Authorization or Cookie, even when a
+-- plugin changed it for the service. Never to be shown.
+function soaig.request.client_header(name)
+  return client_headers.get(context(), name)
 end
 
 --- Removes query parameters, then adds or replaces others.

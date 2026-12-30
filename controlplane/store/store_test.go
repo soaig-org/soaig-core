@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -284,6 +285,46 @@ func TestApply(t *testing.T) {
 	}
 	if again, _ := latest(t, s); again.Version != applied.Version {
 		t.Error("applying the same state twice must not publish")
+	}
+}
+
+// The gateways only receive what changes something for them.
+func TestNotesPublishNothing(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	documents := map[config.Kind]string{
+		config.KindService:  `{"name":"orders","host":"orders.test"%s}`,
+		config.KindRoute:    `{"name":"orders","service":"orders","paths":["/orders"]%s}`,
+		config.KindConsumer: `{"name":"orders"%s}`,
+	}
+	kinds := []config.Kind{config.KindService, config.KindRoute, config.KindConsumer}
+	put := func(kind config.Kind, more string) {
+		t.Helper()
+		if _, err := s.Put(ctx, entity(t, "default", kind, fmt.Sprintf(documents[kind], more))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, kind := range kinds {
+		put(kind, "")
+	}
+	before, _ := latest(t, s)
+	for _, kind := range kinds {
+		put(kind, `,"notes":"Ask Ada.\nThen Grace."`)
+		if saved, err := s.Get(ctx, "default", kind, "orders"); err != nil || !strings.Contains(string(saved.Spec), "Then Grace.") {
+			t.Errorf("%s: %s, %v", kind, saved.Spec, err)
+		}
+	}
+	after, _ := latest(t, s)
+	if after.Version != before.Version {
+		t.Errorf("version %d after %d: the gateways do not read the notes", after.Version, before.Version)
+	}
+	if entries, err := s.Audit(ctx, store.AuditFilter{Limit: 10}); err != nil || len(entries) != 2*len(kinds) {
+		t.Errorf("%d changes in the audit log, %v", len(entries), err)
+	}
+
+	put(config.KindRoute, `,"notes":"Ask Ada.","priority":1`)
+	changed, _ := latest(t, s)
+	if changed.Version == before.Version || strings.Contains(string(changed.Body), "Ada") {
+		t.Errorf("version %d: %s", changed.Version, changed.Body)
 	}
 }
 
