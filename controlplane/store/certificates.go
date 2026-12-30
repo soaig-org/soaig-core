@@ -75,6 +75,10 @@ type HostCertificate struct {
 	Failing bool
 	// Client is the name of a certificate for services, which has no host.
 	Client string
+	// Issued is true when Client is a client of the workspace instead, whose certificate comes
+	// from its authority. NotBefore is only known for these.
+	Issued    bool
+	NotBefore time.Time
 }
 
 // savedCertificate is a row, with the hosts that its workspace serves.
@@ -121,6 +125,7 @@ var sealedTables = []struct{ name, owner, lost string }{
 	{"automatic_certificates", "'automatic/' || host", "UPDATE automatic_certificates SET chain = NULL, private_key = NULL, next_at = now()"},
 	{"authenticators", "'authenticator/' || user_name", ""},
 	{"acme_accounts", "'acme/' || directory", "DELETE FROM acme_accounts"},
+	{"client_issuers", "'client-issuer/' || workspace", ""},
 }
 
 // UseKeys gives the keys that encrypt the private keys of the certificates and the secrets of
@@ -133,7 +138,7 @@ func (s *Store) UseKeys(ctx context.Context, keys *keyring.Keyring) error {
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Another instance may replace a certificate now.
-		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators, client_issuers IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
 		for _, table := range sealedTables {
@@ -299,14 +304,34 @@ func (s *Store) addAutomatic(ctx context.Context, served *Served) error {
 	return nil
 }
 
-// HostCertificates tells, by workspace and by host, until when each host has a certificate.
-// It reads no private key.
+// HostCertificates tells, by workspace and by host, until when each host has a certificate,
+// then the same by client. It reads no private key.
 func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error) {
-	saved, err := listCertificates(ctx, s.pool, "")
+	given, err := s.givenExpiries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	automatic, err := listAutomatic(ctx, s.pool)
+	automatic, err := s.automaticExpiries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	issued, err := clientExpiries(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Concat(given, automatic)
+	// The gateways choose the one that lasts the longest.
+	slices.SortStableFunc(all, func(a, b HostCertificate) int {
+		return cmp.Or(cmp.Compare(a.Workspace, b.Workspace), cmp.Compare(a.Host, b.Host), cmp.Compare(a.Client, b.Client), b.NotAfter.Compare(a.NotAfter))
+	})
+	all = slices.CompactFunc(all, func(a, b HostCertificate) bool {
+		return a.Workspace == b.Workspace && a.Host == b.Host && a.Client == b.Client
+	})
+	return append(all, issued...), nil
+}
+
+func (s *Store) givenExpiries(ctx context.Context) ([]HostCertificate, error) {
+	saved, err := listCertificates(ctx, s.pool, "")
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +349,16 @@ func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error)
 			all = append(all, HostCertificate{Workspace: c.Workspace, Host: host, NotAfter: parsed.Describe().NotAfter})
 		}
 	}
-	for _, row := range automatic {
+	return all, nil
+}
+
+func (s *Store) automaticExpiries(ctx context.Context) ([]HostCertificate, error) {
+	rows, err := listAutomatic(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	all := make([]HostCertificate, 0, len(rows))
+	for _, row := range rows {
 		described, err := row.describe()
 		if err != nil {
 			return nil, err
@@ -335,13 +369,7 @@ func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error)
 		}
 		all = append(all, found)
 	}
-	// The gateways choose the one that lasts the longest.
-	slices.SortStableFunc(all, func(a, b HostCertificate) int {
-		return cmp.Or(cmp.Compare(a.Workspace, b.Workspace), cmp.Compare(a.Host, b.Host), cmp.Compare(a.Client, b.Client), b.NotAfter.Compare(a.NotAfter))
-	})
-	return slices.CompactFunc(all, func(a, b HostCertificate) bool {
-		return a.Workspace == b.Workspace && a.Host == b.Host && a.Client == b.Client
-	}), nil
+	return all, nil
 }
 
 // NewCertificate is what a workspace gives: a certificate with its chain, in PEM, and its

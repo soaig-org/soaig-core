@@ -121,6 +121,10 @@ type Certificate struct {
 	Failing   bool
 	// Client is the name of a certificate that the gateways show to services. It has no host.
 	Client string
+	// Issued is true when Client is a client of the workspace instead, whose certificate comes
+	// from its authority. NotBefore is only known for these.
+	Issued    bool
+	NotBefore time.Time
 }
 
 // FileCertificate is one that the gateways of a cluster read from their disk.
@@ -346,9 +350,13 @@ func certificates(o Observation) []store.FoundProblem {
 }
 
 func clientCertificate(now time.Time, c Certificate) []store.FoundProblem {
-	kind, says := expiry(now, Lifetime{End: c.NotAfter})
+	kind, says := expiry(now, Lifetime{Start: c.NotBefore, End: c.NotAfter})
 	if kind == "" {
 		return nil
+	}
+	if c.Issued {
+		return []store.FoundProblem{found(store.ProblemKey{Kind: kind, Workspace: c.Workspace, Object: "certificate of the client " + c.Client},
+			fmt.Sprintf("The certificate given to the client %s %s. The gateways refuse it after this date: create another one, or delete it if the client left.", c.Client, says))}
 	}
 	// The object is apart from the hosts: a certificate may have the name of one.
 	return []store.FoundProblem{found(store.ProblemKey{Kind: kind, Workspace: c.Workspace, Object: "client certificate " + c.Client},

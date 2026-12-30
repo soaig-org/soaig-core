@@ -55,6 +55,10 @@ var (
 	ErrTooManyEmails = errors.New("too many codes were sent")
 	// ErrCertificateInUse is returned when a service still names the certificate.
 	ErrCertificateInUse = errors.New("a service shows this certificate")
+	// ErrAuthorityInUse is returned when the clients of a workspace need this authority.
+	ErrAuthorityInUse = errors.New("the workspace asks for the certificates of this authority")
+	// ErrUnreadableAuthority is returned when another encryption key sealed the authority.
+	ErrUnreadableAuthority = errors.New("the key of the authority cannot be read")
 	// ErrNoEncryptionKey is returned when a private key cannot be encrypted, or read.
 	ErrNoEncryptionKey = errors.New("the control plane has no encryption key")
 )

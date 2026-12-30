@@ -96,6 +96,9 @@ func (s *Store) Workspace(ctx context.Context, name string) (Workspace, error) {
 // CreateWorkspace adds an empty workspace, with its settings.
 func (s *Store) CreateWorkspace(ctx context.Context, name string, settings Settings) (Workspace, error) {
 	created, err := s.changeWorkspace(ctx, func(tx pgx.Tx) (Workspace, AuditEntry, error) {
+		if err := refuseRetired(ctx, tx, settings.ClientAuthorities); err != nil {
+			return Workspace{}, AuditEntry{}, err
+		}
 		workspace, err := insertWorkspace(ctx, tx, name, settings)
 		return workspace, AuditEntry{Action: config.ActionCreate}, err
 	})
@@ -123,6 +126,9 @@ func (s *Store) UpdateWorkspace(ctx context.Context, name string, change func(*S
 		former := describeWorkspace(before) // change may write in the memory of these settings
 		settings := before.Settings
 		change(&settings)
+		if err := refuseRetired(ctx, tx, settings.ClientAuthorities); err != nil {
+			return Workspace{}, AuditEntry{}, err
+		}
 		after, err := queryWorkspace(ctx, tx,
 			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5, client_authorities = $6, client_revocations = $7, type = $8 WHERE name = $1 RETURNING *) "+
 				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates,
@@ -202,7 +208,7 @@ func limitsOf(ctx context.Context, tx pgx.Tx) (limits, error) {
 			l.clients.Revocations[workspace.Name] = *workspace.ClientRevocations
 		}
 	}
-	return l, nil
+	return l, addRevocations(ctx, tx, l.clients.Revocations)
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {
@@ -215,6 +221,9 @@ func describeWorkspace(w Workspace) json.RawMessage {
 // inherit them.
 func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := releaseIssuer(ctx, tx, name); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, "DELETE FROM workspaces WHERE name = $1", name)
 		if err != nil {
 			return err

@@ -113,6 +113,13 @@ type Store interface {
 	AutomaticCertificates(ctx context.Context, workspace string) ([]store.AutomaticCertificate, error)
 	HostCertificates(context.Context) ([]store.HostCertificate, error)
 
+	ClientAuthority(ctx context.Context, workspace string) (*store.ClientAuthority, error)
+	CreateClientAuthority(ctx context.Context, workspace string, replace bool) (store.ClientAuthority, error)
+	DeleteClientAuthority(ctx context.Context, workspace string) error
+	ClientCertificates(ctx context.Context, workspace string) ([]store.ClientCertificate, error)
+	IssueClientCertificate(ctx context.Context, workspace string, wanted store.WantedClientCertificate) (store.ClientCertificate, string, error)
+	RevokeClientCertificate(ctx context.Context, workspace, serial string) error
+
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
 	LastProblemEvent(context.Context) (int64, error)
@@ -284,6 +291,12 @@ func (s *server) workspaceRoutes() []route {
 		{"GET /v1/workspaces/{workspace}/certificates", viewer, s.listCertificates},
 		{"PUT /v1/workspaces/{workspace}/certificates/{name}", certifier, s.putCertificate},
 		{"DELETE /v1/workspaces/{workspace}/certificates/{name}", certifier, s.deleteCertificate},
+
+		{"POST /v1/workspaces/{workspace}/client-authority", administrator, s.createClientAuthority},
+		{"DELETE /v1/workspaces/{workspace}/client-authority", administrator, s.deleteClientAuthority},
+		{"GET /v1/workspaces/{workspace}/client-certificates", viewer, s.listClientCertificates},
+		{"POST /v1/workspaces/{workspace}/client-certificates", editor, s.createClientCertificate},
+		{"DELETE /v1/workspaces/{workspace}/client-certificates/{serial}", editor, s.revokeClientCertificate},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
