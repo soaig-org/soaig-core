@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 httparse = "1.10"
 # The allocator of Alpine is slow when several threads use it.
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "3.7", default-features = false }
 # The version of zentinel-modsec: both have to read a document in the same way.
 quick-xml = "0.41"
 regex = "1.13"
