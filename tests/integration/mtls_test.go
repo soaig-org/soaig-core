@@ -248,7 +248,15 @@ func TestCertificateOfTheClients(t *testing.T) {
 	}
 	before := newVisitor(t, host, nil, member)
 	expect("before", before.get(host), "200")
+	returning := newVisitor(t, host, tls.NewLRUClientSessionCache(8), member)
+	expect("before, with a session", returning.get(host), "200")
 	require(root.PEM)
+
+	// Who resumes this session is not asked for a certificate. It only happens once.
+	returning.client.CloseIdleConnections()
+	expect("the session of before", returning.get(host), "421 misdirected_request")
+	returning.client.CloseIdleConnections()
+	expect("the next connection", returning.get(host), "200")
 
 	accepted := newVisitor(t, host, tls.NewLRUClientSessionCache(8), member)
 	expect("a member", accepted.get(host), "200")

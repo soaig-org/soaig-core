@@ -16,6 +16,8 @@ local sub = string.sub
 ffi.cdef [[
   int SSL_SESSION_set1_id_context(SSL_SESSION *s, const unsigned char *sid_ctx, unsigned int sid_ctx_len);
   const unsigned char *SSL_SESSION_get0_id_context(const SSL_SESSION *s, unsigned int *len);
+  SSL_CTX *SSL_get_SSL_CTX(const SSL *ssl);
+  int SSL_CTX_remove_session(SSL_CTX *ctx, SSL_SESSION *session);
 ]]
 
 local _M = {}
@@ -108,6 +110,12 @@ local function is_marked(rule)
   return ffi.string(context, context_size[0]) == rule.context
 end
 
+--- Removes the session of the request from the cache that the workers share. The client
+-- would otherwise resume it for the next connection, without the question for a certificate.
+local function forget_session()
+  C.SSL_CTX_remove_session(C.SSL_get_SSL_CTX(assert(ssl.get_req_ssl_pointer())), session())
+end
+
 --- Status, code and message for a client that did not prove who it is. Nothing for the others.
 function _M.refuse(rule)
   local result = ngx.var.ssl_client_verify
@@ -115,6 +123,7 @@ function _M.refuse(rule)
     return 403, "client_certificate_required", "This host only answers in HTTPS, to clients that have a certificate."
   end
   if not is_marked(rule) then
+    forget_session()
     return 421, "misdirected_request", "This connection was opened for another host, or before a change. Open a new one."
   end
   if result == "NONE" then

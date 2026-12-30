@@ -10,7 +10,7 @@ Banks, partners and internal networks ask for mutual TLS: the client shows a cer
 
 - It needs a list of hosts: the handshake only knows the name that the client asks for. The gateway asks for a certificate on these names, and on no other.
 - The handshake goes on without a certificate, or with a bad one, and the gateway answers `403` with words. A broken handshake says nothing to the person who looks for the problem.
-- What counts is the route, not the name in the handshake. The session of TLS carries the mark of the authorities that it was checked with. A request on a connection opened for another host, or before the authorities changed, gets `421`, which tells the client to open a new one. Without TLS, it gets `403`.
+- What counts is the route, not the name in the handshake. The session of TLS carries the mark of the authorities that it was checked with. A request on a connection opened for another host, or before the authorities changed, gets `421`, which tells the client to open a new one. The gateway then forgets its session: a client that resumes one from before the check gets this answer once, not each time. Without TLS, it gets `403`.
 - No session with a mark is resumed: each connection checks the certificate again, and an expired one is refused.
 
 **Services.** A service names the certificate that the gateway shows, `client_certificate`, and may list the only `authorities` that can sign its own.

@@ -8,7 +8,12 @@ ffi.cdef [[
   const SSL_METHOD *TLS_method(void);
   SSL_CTX *SSL_CTX_new(const SSL_METHOD *method);
   SSL *SSL_new(SSL_CTX *ctx);
+  int SSL_SESSION_set1_id(SSL_SESSION *session, const unsigned char *id, unsigned int length);
+  int SSL_CTX_add_session(SSL_CTX *ctx, SSL_SESSION *session);
+  long SSL_CTX_ctrl(SSL_CTX *ctx, int command, long number, void *pointer);
 ]]
+
+local SSL_CTRL_SESS_NUMBER = 20
 
 --- A connection of OpenSSL with a session, as after a handshake.
 local function connection()
@@ -142,6 +147,16 @@ describe("mutual TLS", function()
       assert.same({ 403, "client_certificate_required" }, { unpack(refuse("NONE"), 1, 2) })
       assert.same({ 403, "client_certificate_refused" }, { unpack(refuse("FAILED:expired"), 1, 2) })
     end)
+  end)
+
+  it("does not let a client resume a session that began without the question", function()
+    local rule = { context = "a" }
+    local session, cache = ffi.C.SSL_get_session(state.connection), ffi.C.SSL_get_SSL_CTX(state.connection)
+    assert(ffi.C.SSL_SESSION_set1_id(session, ("x"):rep(32), 32) == 1)
+    assert(ffi.C.SSL_CTX_add_session(cache, session) == 1)
+    ngx.var.ssl_client_verify = "NONE"
+    assert.equal(421, (mtls.refuse(rule)))
+    assert.equal(0, tonumber(ffi.C.SSL_CTX_ctrl(cache, SSL_CTRL_SESS_NUMBER, 0, nil)))
   end)
 
   describe("certificate for a service", function()
