@@ -42,14 +42,27 @@
               "required": ["field", "operator", "values"],
               "properties": {
                 "field": {
-                  "description": "Where to look: `REQUEST_FILENAME` for the path, `ARGS:page` for a parameter of the URL, `REQUEST_HEADERS:accept` for a header or `REQUEST_COOKIES:session` for a cookie. Without a name, any of them.",
+                  "description": "Where to look. Without a name, any parameter, header or cookie counts.",
                   "type": "string",
                   "maxLength": 200,
-                  "pattern": "^(REQUEST_FILENAME|(ARGS|REQUEST_COOKIES|REQUEST_HEADERS)(:[^\\x00-\\x1f\\x7f]+)?)$"
+                  "pattern": "^(REQUEST_FILENAME|(ARGS|REQUEST_COOKIES|REQUEST_HEADERS)(:[^\\x00-\\x1f\\x7f]+)?)$",
+                  "x-soaig-choices": [
+                    { "value": "REQUEST_FILENAME", "label": "Path" },
+                    { "value": "ARGS", "label": "URL parameter", "name": "Name of the parameter" },
+                    { "value": "REQUEST_HEADERS", "label": "Request header", "name": "Name of the header" },
+                    { "value": "REQUEST_COOKIES", "label": "Cookie", "name": "Name of the cookie" }
+                  ]
                 },
                 "operator": {
-                  "description": "How to compare the field with the values. Capital letters count. With `wildcard`, a * stands for any text, such as `/products/*/image`.",
-                  "enum": ["equals", "contains", "starts_with", "ends_with", "wildcard"]
+                  "description": "How to compare the field with the values. Capital letters count. In a pattern, a * stands for any text, such as `/products/*/image`.",
+                  "enum": ["equals", "contains", "starts_with", "ends_with", "wildcard"],
+                  "x-soaig-choices": [
+                    { "value": "equals", "label": "is" },
+                    { "value": "contains", "label": "contains" },
+                    { "value": "starts_with", "label": "starts with" },
+                    { "value": "ends_with", "label": "ends with" },
+                    { "value": "wildcard", "label": "follows a pattern with *" }
+                  ]
                 },
                 "values": {
                   "description": "What to compare with. One of the values is enough.",

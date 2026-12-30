@@ -728,14 +728,40 @@ func TestOptionsHaveADescription(t *testing.T) {
 		for _, name := range schema.undescribed(info.Name) {
 			t.Errorf("%s has no description", name)
 		}
+		for _, name := range schema.unlabeled(info.Name) {
+			t.Errorf("%s: x-soaig-choices does not follow enum, or has no label", name)
+		}
 	}
 }
 
 type option struct {
 	Description string
 	Const       any
+	Enum        []any
+	Choices     []struct{ Value, Label string } `json:"x-soaig-choices"`
 	Properties  map[string]option
 	Items       *option
+}
+
+// unlabeled lists the options whose choices in plain words are not the values that they accept.
+func (o option) unlabeled(path string) []string {
+	var names []string
+	var values []any
+	for _, choice := range o.Choices {
+		if choice.Label != "" {
+			values = append(values, choice.Value)
+		}
+	}
+	if len(o.Choices) != len(values) || len(o.Choices) > 0 && o.Enum != nil && !slices.Equal(values, o.Enum) {
+		names = append(names, path)
+	}
+	for name, child := range o.Properties {
+		names = append(names, child.unlabeled(path+"."+name)...)
+	}
+	if o.Items != nil {
+		names = append(names, o.Items.unlabeled(path+"[]")...)
+	}
+	return names
 }
 
 // undescribed lists the options under this one, at every level, that say nothing.

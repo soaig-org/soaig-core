@@ -163,6 +163,8 @@ Each branch belongs to an issue of the repository, and is named after its type a
 | Counters or answers in common between gateways | `shared` |
 | Share of the requests, from 0 to 1 | `sampling_ratio` |
 
+When the values of an option do not speak for themselves, `x-soaig-choices` gives each one a `label` in plain words, and the portal shows them as a list. A choice with a `name` can be followed by one, as in `ARGS:page`.
+
 Once a version of Soaig has an option, its name and its values stay: a saved configuration must still be accepted. To give one up, set `deprecated` in its schema, start its description with what replaces it, and remove it in the next major version.
 
 **Let a plugin work apart from the requests.** Give its handler `init(folder)` to read a file before it serves, `every_second()` to work in each worker, and `report()` to tell the control plane. Counts that the workers share go in `soaig.memory("my-plugin")`. The plugin `geoip` uses the four, see [ADR 0054](adr/0054-geoip-outside-the-core.md).
