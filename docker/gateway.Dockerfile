@@ -95,6 +95,22 @@ RUN apk upgrade --no-cache \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
 
+# Folder of the plugin compression with its libraries, for the marketplace: the image does
+# not have them, see docs/adr/0079-compressed-answers.md. Brotli has two libraries: the
+# first one looks for the other in its own folder.
+FROM system AS encoders
+RUN apk add --no-cache brotli-libs patchelf zstd-libs \
+ && mkdir /lib-compression \
+ && cp -L /usr/lib/libbrotlicommon.so.1 /usr/lib/libbrotlienc.so.1 /usr/lib/libzstd.so.1 /lib-compression/ \
+ && patchelf --set-rpath '$ORIGIN' /lib-compression/libbrotlienc.so.1
+COPY licenses licenses
+RUN licenses/collect.sh texts brotli zstd > /licenses.txt
+
+FROM scratch AS package-compression
+COPY marketplace/plugins/compression /
+COPY --from=encoders /lib-compression /lib
+COPY --from=encoders /licenses.txt /
+
 FROM system AS gateway
 ENV PATH=$PATH:/usr/local/openresty/nginx/sbin:/usr/local/openresty/bin
 COPY --from=openresty /usr/local/openresty /usr/local/openresty

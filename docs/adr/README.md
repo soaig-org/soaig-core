@@ -81,3 +81,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0075](0075-revoked-clients.md) | Refuse a revoked client with the lists of its authority |
 | [0076](0076-memory-allocator.md) | Give jemalloc to nginx, in place of the allocator of musl |
 | [0078](0078-cache-rules.md) | Choose what the cache keeps with the conditions of the plugin waf, without regular expressions |
+| [0079](0079-compressed-answers.md) | Compress the answers in a plugin of the marketplace, which brings its libraries |
