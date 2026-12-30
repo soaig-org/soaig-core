@@ -25,6 +25,13 @@ const (
 // ask sends a request to the demonstration, and checks the status of the answer.
 func ask(t *testing.T, method, path, body string, headers map[string]string, status int) string {
 	t.Helper()
+	content, _ := exchange(t, method, path, body, headers, status)
+	return content
+}
+
+// exchange is ask, with the headers of the answer.
+func exchange(t *testing.T, method, path, body string, headers map[string]string, status int) (string, http.Header) {
+	t.Helper()
 	base := os.Getenv("SOAIG_DEMO_URL")
 	if base == "" {
 		base = "http://127.0.0.1:8080"
@@ -48,7 +55,7 @@ func ask(t *testing.T, method, path, body string, headers map[string]string, sta
 	if response.StatusCode != status {
 		t.Fatalf("%s %s: status %d instead of %d: %s", method, path, response.StatusCode, status, content)
 	}
-	return string(content)
+	return string(content), response.Header
 }
 
 func read(t *testing.T, path string, document any) {
@@ -158,6 +165,19 @@ func TestSampleAPI(t *testing.T) {
 	headers := map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 	if answer := ask(t, "POST", "/catalog/mcp", tool, headers, 200); !strings.Contains(answer, "Eighty Days") {
 		t.Errorf("unexpected answer of the tool: %s", answer)
+	}
+}
+
+// The weights send three requests out of four to the first server.
+func TestUpstream(t *testing.T) {
+	key := map[string]string{"X-API-Key": visitorKey}
+	served := map[string]int{}
+	for range 8 {
+		_, headers := exchange(t, "GET", "/books/1", "", key, 200)
+		served[headers.Get("X-Served-By")]++
+	}
+	if len(served) != 2 || served["9001"] <= served["9002"] || served["9002"] == 0 {
+		t.Errorf("the servers of the books answered %v", served)
 	}
 }
 
