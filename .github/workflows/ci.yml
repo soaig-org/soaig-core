@@ -48,10 +48,14 @@ jobs:
         with:
           version: v2.16.0
           args: --build-tags=integration,installed
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+          working-directory: waf/reference
       - name: Shell scripts
         run: shellcheck -x start.sh deploy/*.sh deploy/demo/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh licenses/*.sh
       - name: go.mod is tidy
-        run: go mod tidy -diff
+        run: go mod tidy -diff && go -C waf/reference mod tidy -diff
       - name: Licenses of the dependencies
         run: licenses/list.sh --check
 
