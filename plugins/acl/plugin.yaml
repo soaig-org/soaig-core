@@ -1,9 +1,9 @@
 name: acl
-version: 0.2.0
+version: 0.2.1
 author: Soaig
 summary: Allows or denies consumers according to their groups.
 category: authorization
-priority: 950
+priority: 955
 phases: [access]
 scopes: [global, service, route]
 protocols: [http, grpc]
