@@ -75,6 +75,7 @@ func TestWaitForTheTasks(t *testing.T) {
 			time.Sleep(time.Second) // it finishes its work
 			ended = true
 		})
+		synctest.Wait() // the task has begun
 		stop()
 		if tasks.Wait(); !ended {
 			t.Error("the task still runs")
