@@ -109,12 +109,13 @@ func (s *Store) UpdateWorkspace(ctx context.Context, name string, change func(*S
 		if err != nil {
 			return Workspace{}, AuditEntry{}, err
 		}
+		former := describeWorkspace(before) // change may write in the memory of these settings
 		settings := before.Settings
 		change(&settings)
 		after, err := queryWorkspace(ctx, tx,
 			"WITH saved AS (UPDATE workspaces SET hosts = $2, plugins = $3, manager = $4, automatic_certificates = $5, client_authorities = $6 WHERE name = $1 RETURNING *) "+
 				selectWorkspaces("saved"), name, settings.Hosts, settings.Plugins, settings.Manager, settings.AutomaticCertificates, settings.ClientAuthorities)
-		return after, AuditEntry{Action: config.ActionUpdate, Before: describeWorkspace(before)}, err
+		return after, AuditEntry{Action: config.ActionUpdate, Before: former}, err
 	})
 }
 
