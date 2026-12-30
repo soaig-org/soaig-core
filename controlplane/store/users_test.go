@@ -67,6 +67,14 @@ func TestUsers(t *testing.T) {
 	if hash, err := s.Credentials(ctx, "ada"); err != nil || hash.PasswordHash != "hash" {
 		t.Errorf("the password changed: %q, %v", hash, err)
 	}
+	for _, former := range []string{"hash", "changed meanwhile"} {
+		if err := s.RenewPasswordHash(ctx, store.Credentials{Name: "ada", PasswordHash: former}, "renewed from "+former); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hash, err := s.Credentials(ctx, "ada"); err != nil || hash.PasswordHash != "renewed from hash" {
+		t.Errorf("the hash was not renewed once: %q, %v", hash, err)
+	}
 	if got, err := s.User(ctx, "ada"); err != nil || got.In("default") != store.RoleViewer {
 		t.Errorf("%+v, %v", got, err)
 	}

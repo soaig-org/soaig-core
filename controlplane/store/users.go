@@ -239,6 +239,14 @@ func (s *Store) ChangePassword(ctx context.Context, name, passwordHash, session 
 	})
 }
 
+// RenewPasswordHash replaces the hash of a password that stays the same: the sessions stay
+// open, and the audit log has nothing to say. A password changed meanwhile wins.
+func (s *Store) RenewPasswordHash(ctx context.Context, former Credentials, passwordHash string) error {
+	_, err := s.pool.Exec(ctx, "UPDATE users SET password_hash = $3 WHERE name = $1 AND password_hash = $2",
+		former.Name, former.PasswordHash, passwordHash)
+	return err
+}
+
 // DeleteUser removes a user with their sessions and tokens.
 func (s *Store) DeleteUser(ctx context.Context, name string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
