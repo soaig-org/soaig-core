@@ -233,6 +233,11 @@ To replace the signing key without an interruption, first update every gateway t
 2. Wait until the portal shows every gateway online, without error: they have the new key. Also replace `signing.pub` in the `SOAIG_TLS_DIR` of the gateways that have this file. They need it if they lose the folder of their snapshot.
 3. Run `soaigctl rotate-signing-key --finish signing.key`, which removes the previous keys. Copy the file and restart the instances again.
 
+A gateway that did not learn the new key before step 3, because it was away or older than 0.13.0, says `the signature is not valid` and keeps the configuration that it has, even once it is updated. Give it the new key:
+
+- With files, replace `signing.pub` in its `SOAIG_TLS_DIR`, then restart it.
+- With a token, empty the folder of its snapshot, and start it with a new token. It serves nothing until it has joined.
+
 Between two restarts, an instance that does not have the new key yet cannot read what another one publishes. It says so in its logs, and its gateways keep the configuration that they have.
 
 With `soaigctl certs`, change `authority/signing.key`, then run `soaigctl certs` again with the same options: it writes the files of the control plane and of the gateways. In Kubernetes, put the new `signing.key` in the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run, with the keys that the pods trust. Then restart the control plane.

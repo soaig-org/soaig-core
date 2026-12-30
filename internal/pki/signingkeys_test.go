@@ -123,6 +123,34 @@ func TestRotationOfAGatewayThatJoined(t *testing.T) {
 	}
 }
 
+// See "To replace the signing key" in docs/protocol.md.
+func TestAGatewayThatMissedARotation(t *testing.T) {
+	misses := func(r rotation) pki.SigningKeys {
+		t.Helper()
+		r.change(t, pki.RotateSigningKey)
+		last := r.change(t, pki.RetireSigningKeys)
+		if _, err := r.gateway.Trust(last.Announce()); !errors.Is(err, pki.ErrSignature) || accepts(r.gateway, last) {
+			t.Fatalf("got %v", err)
+		}
+		return last
+	}
+	withFiles := newRotation(t)
+	last := misses(withFiles)
+	if err := os.WriteFile(filepath.Join(withFiles.gateway.Dir, pki.VerifyingFile), last.Verifying().Encode(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := withFiles.gateway.Trust(last.Announce()); err != nil || changed || !accepts(withFiles.gateway, last) {
+		t.Errorf("with its new file: %v, %v", changed, err)
+	}
+
+	c, dir := newControlPlane(t)
+	joined := rotation{file: filepath.Join(dir, pki.SigningFile), gateway: member(t, c, dir, "edge", false)}
+	last = misses(joined)
+	if again := member(t, c, dir, "edge", false); !accepts(again, last) {
+		t.Error("a gateway that joins again does not trust the new key")
+	}
+}
+
 func TestRefusedSigningKeys(t *testing.T) {
 	r := newRotation(t)
 	stranger := newRotation(t).keys()
