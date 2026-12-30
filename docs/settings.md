@@ -52,7 +52,7 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_OIDC_NAME` | `SSO` | Name of the provider on the button of the portal |
 | `SOAIG_OIDC_GROUPS_CLAIM` | `groups` | Field of the identity token that lists the groups |
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins. Give it the same plugins as the gateways |
-| `SOAIG_MARKETPLACE` | the one of Soaig | Where administrators install plugins from: address of a catalog, or folder that holds it with the packages, for a network without access to the Internet. `off` installs nothing |
+| `SOAIG_MARKETPLACE` | the one of Soaig | Where administrators install plugins from: address of a catalog, or folder that holds it with the packages, for a network without access to the Internet. `off` installs nothing. `soaigctl plugin download` fills such a folder |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 | `SOAIG_ACME_DIRECTORY` | the one of Let's Encrypt | Address, in HTTPS, of the authority that signs the automatic certificates of the workspaces, with ACME. Never called when no workspace asks for them |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |

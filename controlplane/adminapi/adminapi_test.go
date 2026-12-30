@@ -339,6 +339,8 @@ type fakeStore struct {
 
 	catalogError, installedError error
 
+	missingError error
+
 	costs  []store.Cost
 	months []store.CostMonth
 
@@ -370,6 +372,10 @@ func (f fakeStore) ServedHosts(context.Context, string) ([]string, error) { retu
 
 func (f fakeStore) InstalledPlugins(context.Context) ([]store.InstalledPlugin, error) {
 	return nil, f.installedError
+}
+
+func (f fakeStore) MissingPlugins(context.Context) (map[string][]string, error) {
+	return nil, f.missingError
 }
 
 func (f fakeStore) DataPlanes(context.Context) ([]store.DataPlane, error) {

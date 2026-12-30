@@ -38,10 +38,18 @@ Usage:
   soaigctl ingress [--class NAME] [--gateway-controller NAME] [--workspace NAME] [--publish-service NAMESPACE/NAME] [--cluster-domain DOMAIN] [--token-file FILE] [--ca-file FILE]
                                             serve the Ingress objects of a cluster and its
                                             Gateway API, run by the Helm chart
-  soaigctl plugin install [--key FILE] [--from SOURCE] [--dir DIR] NAME[@VERSION]
-                                            install a plugin of a marketplace for a
+  soaigctl plugin install [--key FILE] [--from SOURCE] [--dir DIR] NAME[@VERSION]...
+                                            install plugins of a marketplace for a
                                             standalone gateway. SOURCE is the address of
                                             a catalog, or a folder with its packages
+  soaigctl plugin missing [--install]       list the plugins that a control plane uses and
+                                            that the image of this version does not have,
+                                            before or after an update, or install them
+  soaigctl plugin download --output DIR [--key FILE] [--from SOURCE] [--soaig VERSION] [NAME[@VERSION]...]
+                                            copy plugins, or all of them, in a folder that
+                                            a network without access to the Internet uses as
+                                            its marketplace. VERSION is the one of the Soaig
+                                            that installs them
   soaigctl plugin pack --key FILE [--platform PLATFORM] [--output DIR] [--url URL] DIR
                                             make the signed package of a plugin
   soaigctl version
