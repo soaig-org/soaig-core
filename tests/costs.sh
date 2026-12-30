@@ -3,6 +3,8 @@
 # in the costs of the month. Then checks that a budget stops the calls. Sourced by "./start.sh test", which defines compose.
 
 priced_calls() {
+  # The container expands the variable.
+  # shellcheck disable=SC2016
   compose exec -T -e SOAIG_ADMIN_TOKEN gateway sh -c \
     'wget -qO - --header "Authorization: Bearer $SOAIG_ADMIN_TOKEN" "http://control-plane:8001/v1/costs?workspace=default"' |
     grep -o '"calls":[0-9]*' | awk -F : '{ total += $2 } END { print total + 0 }'
@@ -56,13 +58,28 @@ order 5
 compose up --detach --wait control-plane > /dev/null 2>&1
 costs $((before + 35)) "the calls made without control plane are counted later"
 
+# The gateway may wait several seconds before it calls again a control plane that stopped.
+follows() {
+  # The container expands the variable.
+  # shellcheck disable=SC2016
+  states=$(compose exec -T -e SOAIG_ADMIN_TOKEN gateway sh -c \
+    'wget -qO - --header "Authorization: Bearer $SOAIG_ADMIN_TOKEN" http://control-plane:8001/v1/data-planes' | grep -o '"state":"[a-z]*"')
+  echo "$states" | grep -q healthy && ! echo "$states" | grep -q outdated
+}
+
 # budget <calls that it pays for>. Every call so far had the same price.
 budget() {
   {
     cat examples/orders.yaml
     echo "  - { name: price, plugin: pricing, route: orders, config: { price: 0.002, over_budget: block, budget: $(awk "BEGIN { print $1 * 0.002 }") } }"
   } | soaigctl apply - > /dev/null
-  sleep 3 # the gateway applies it, and learns what is already spent
+  attempts=30
+  until follows; do
+    attempts=$((attempts - 1))
+    [ "$attempts" -gt 0 ] || { echo "FAILED: the gateway does not follow the configuration" >&2; exit 1; }
+    sleep 1
+  done
+  sleep 3 # it learns what is already spent
 }
 
 # This gateway restarted: only the control plane knows what the calls before cost.
