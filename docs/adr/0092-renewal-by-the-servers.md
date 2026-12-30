@@ -10,11 +10,11 @@ ACME proves who asks with a challenge: the authority calls the name of the certi
 
 - The control plane is an ACME server, on the ports of the Admin API, under `/acme/`. It only speaks HTTPS.
 - An editor turns the renewal on for a service, and receives the path of a directory, an identifier and a secret, shown once. The client gives them when it creates its account: ACME calls it external account binding. The secret takes the place of the challenge. An order is ready at once, and the control plane never calls the server.
-- The secret only opens one thing: certificates of 90 days for the host that the service has now. An order for another name is refused.
+- The secret only opens one thing: certificates of 90 days for the host that the service has now. An order for another name is refused. When an editor changes the host, the same secret opens the new name: withdraw it first if the new host is another server.
 - One directory for each service, and not one for all: some clients keep a single account for each address, and one machine may serve several services.
 - The secret works until someone withdraws it, for several clients if the service has several servers. To withdraw it refuses the accounts that it opened. What was signed is revoked like the rest, by an editor: a client cannot revoke, nor change its key.
 - Any instance of the control plane answers any request. A nonce is a date that `encryption.key` encrypts, and the database only keeps the ones that came back with a right signature: a stranger writes nothing there.
-- A service may begin 50 orders a day. A client that restarts without end, and forgets its certificate each time, then receives an error that says so.
+- A service may begin 50 orders a day, the refused ones not counted. A client that restarts without end, and forgets its certificate each time, then receives an error that says so.
 - `go-jose`, that the sign in with OpenID Connect already brings, reads the signatures. The rest of the protocol is a few hundred lines.
 
 ## Consequences

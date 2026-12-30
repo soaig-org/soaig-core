@@ -3,6 +3,7 @@ package acmeserver
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -26,6 +27,14 @@ func identify(host string) identifier {
 	return identifier{"dns", host}
 }
 
+// hostOf returns the only name that a client wants, or nothing: a service has one host.
+func hostOf(wanted []identifier) string {
+	if len(wanted) == 1 && wanted[0] == identify(wanted[0].Value) {
+		return wanted[0].Value
+	}
+	return ""
+}
+
 func (s *server) createOrder(w http.ResponseWriter, r *http.Request, c call) error {
 	var wanted struct {
 		Identifiers []identifier `json:"identifiers"`
@@ -33,12 +42,12 @@ func (s *server) createOrder(w http.ResponseWriter, r *http.Request, c call) err
 	if json.Unmarshal(c.payload, &wanted) != nil || len(wanted.Identifiers) == 0 {
 		return malformed("The payload is not an order.")
 	}
-	order, err := s.store.CreateRenewalOrder(r.Context(), c.account)
+	order, err := s.store.CreateRenewalOrder(r.Context(), c.account, hostOf(wanted.Identifiers))
+	if errors.Is(err, store.ErrOtherHost) {
+		return &problem{http.StatusForbidden, "rejectedIdentifier", "This service only gets a certificate for its host, " + order.Host + "."}
+	}
 	if err != nil {
 		return err
-	}
-	if !slices.Equal(wanted.Identifiers, []identifier{identify(order.Host)}) {
-		return &problem{http.StatusForbidden, "rejectedIdentifier", "This service only gets a certificate for its host, " + order.Host + "."}
 	}
 	replyOrder(w, r, http.StatusCreated, order)
 	return nil

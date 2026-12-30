@@ -306,6 +306,19 @@ func TestSignatures(t *testing.T) {
 	}
 }
 
+func TestWithoutEncryptionKey(t *testing.T) {
+	p := open(t)
+	if err := p.store.UseKeys(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	answer := httptest.NewRecorder()
+	acmeserver.New(p.store, slog.New(slog.NewTextHandler(&logs, nil))).ServeHTTP(answer, httptest.NewRequest(http.MethodGet, acmeserver.Directory("default", "orders"), nil))
+	if answer.Code != http.StatusServiceUnavailable || logs.Len() > 0 {
+		t.Errorf("got %d %s, and a stranger writes in the logs: %s", answer.Code, answer.Body, &logs)
+	}
+}
+
 func finalize(t *testing.T, names ...string) string {
 	t.Helper()
 	request, err := acmez.NewCSR(newKey(t), names)
@@ -368,10 +381,28 @@ func TestTooManyOrders(t *testing.T) {
 	c := p.caller(t, "orders")
 	c.register(p.eab["orders"])
 	account := store.RenewalAccount{Workspace: "default", Service: "orders", Thumbprint: c.account[strings.LastIndex(c.account, "/")+1:]}
-	for range 50 {
-		if _, err := p.store.CreateRenewalOrder(t.Context(), account); err != nil {
-			t.Fatal(err)
+	for range 50 { // a mistake in the configuration of the client, once corrected, must not count
+		if _, err := p.store.CreateRenewalOrder(t.Context(), account, "other.internal"); !errors.Is(err, store.ErrOtherHost) {
+			t.Fatalf("got %v", err)
 		}
+	}
+	results := make(chan error)
+	for range 60 {
+		go func() {
+			_, err := p.store.CreateRenewalOrder(t.Context(), account, "orders.internal")
+			results <- err
+		}()
+	}
+	accepted := 0
+	for range 60 {
+		if err := <-results; err == nil {
+			accepted++
+		} else if !errors.Is(err, store.ErrTooManyOrders) {
+			t.Error(err)
+		}
+	}
+	if accepted != 50 {
+		t.Errorf("%d orders at the same time were accepted", accepted)
 	}
 	c.expect("one more", "/orders", `{"identifiers":[{"type":"dns","value":"orders.internal"}]}`, "429 rateLimited")
 }
@@ -405,11 +436,11 @@ func (b broken) RenewalSecret(ctx context.Context, workspace, service, keyID str
 	return b.Store.RenewalSecret(ctx, workspace, service, keyID)
 }
 
-func (b broken) CreateRenewalOrder(ctx context.Context, a store.RenewalAccount) (store.RenewalOrder, error) {
+func (b broken) CreateRenewalOrder(ctx context.Context, a store.RenewalAccount, host string) (store.RenewalOrder, error) {
 	if b.order {
 		return store.RenewalOrder{}, errBroken
 	}
-	return b.Store.CreateRenewalOrder(ctx, a)
+	return b.Store.CreateRenewalOrder(ctx, a, host)
 }
 
 func TestTheStoreIsNeeded(t *testing.T) {

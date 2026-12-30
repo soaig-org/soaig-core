@@ -182,18 +182,26 @@ func (s *Store) isFresh(nonce string) bool {
 	return err == nil && time.Since(time.Unix(int64(binary.BigEndian.Uint64(drawn)), 0)) < nonceLifetime // #nosec G115 -- from NewRenewalNonce
 }
 
-// CreateRenewalOrder prepares the certificate of the service of a client, for its host.
-func (s *Store) CreateRenewalOrder(ctx context.Context, account RenewalAccount) (RenewalOrder, error) {
+// CreateRenewalOrder prepares the certificate of the service of a client. It returns
+// ErrOtherHost, with an order that holds the right host, when the client wants another one.
+func (s *Store) CreateRenewalOrder(ctx context.Context, account RenewalAccount, host string) (RenewalOrder, error) {
 	order := RenewalOrder{ID: rand.Text(), ExpiresAt: time.Now().Add(orderLifetime).Truncate(time.Second)}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM renewal_orders WHERE expires_at <= now()"); err != nil {
 			return err
 		}
-		var recent int
-		err := tx.QueryRow(ctx, `SELECT e.spec->>'host', (SELECT count(*) FROM renewal_orders o WHERE o.renewal = r.key_id)
-			FROM entities e JOIN server_renewals r ON r.service = e.id WHERE e.workspace = $1 AND e.name = $2`,
-			account.Workspace, account.Service).Scan(&order.Host, &recent)
+		// The orders of a service come one after the other, or several would pass the limit.
+		var keyID string
+		err := tx.QueryRow(ctx, `SELECT e.spec->>'host', r.key_id FROM entities e JOIN server_renewals r ON r.service = e.id
+			WHERE e.workspace = $1 AND e.name = $2 FOR UPDATE OF r`, account.Workspace, account.Service).Scan(&order.Host, &keyID)
 		if _, err = one(order, err); err != nil {
+			return err
+		}
+		if host != order.Host {
+			return ErrOtherHost
+		}
+		var recent int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM renewal_orders WHERE renewal = $1", keyID).Scan(&recent); err != nil {
 			return err
 		}
 		if recent >= maxOrders {
@@ -255,6 +263,8 @@ func (s *Store) FinishRenewalOrder(ctx context.Context, account RenewalAccount, 
 var (
 	// ErrTooManyOrders is returned to a client that asks for certificates without end.
 	ErrTooManyOrders = errors.New("too many orders for this service")
+	// ErrOtherHost is returned to a client that asks for a name that is not the one of its service.
+	ErrOtherHost = errors.New("this is not the host of the service")
 	// ErrHostChanged is returned for an order that began before the service changed.
 	ErrHostChanged = errors.New("the host of the service changed")
 )

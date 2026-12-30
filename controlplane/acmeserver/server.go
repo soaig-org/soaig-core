@@ -29,7 +29,7 @@ type Store interface {
 	RenewalSecret(ctx context.Context, workspace, service, keyID string) ([]byte, error)
 	SaveRenewalAccount(ctx context.Context, keyID, thumbprint string, public []byte) error
 	RenewalAccountKey(context.Context, store.RenewalAccount) ([]byte, error)
-	CreateRenewalOrder(context.Context, store.RenewalAccount) (store.RenewalOrder, error)
+	CreateRenewalOrder(ctx context.Context, account store.RenewalAccount, host string) (store.RenewalOrder, error)
 	RenewalOrder(ctx context.Context, account store.RenewalAccount, id string) (store.RenewalOrder, error)
 	FinishRenewalOrder(ctx context.Context, account store.RenewalAccount, id string, public any) (store.RenewalOrder, error)
 }
@@ -118,6 +118,8 @@ func toProblem(err error) *problem {
 		return &problem{http.StatusNotFound, "malformed", "This object does not exist, or the workspace has no authority any more."}
 	case errors.Is(err, store.ErrTooManyOrders):
 		return &problem{http.StatusTooManyRequests, "rateLimited", "This service asked for too many certificates today. Check that the client keeps the one that it receives."}
+	case errors.Is(err, store.ErrNoEncryptionKey):
+		return &problem{http.StatusServiceUnavailable, "serverInternal", "This control plane has no encryption.key, so it signs nothing."}
 	case errors.Is(err, store.ErrHostChanged):
 		return &problem{http.StatusForbidden, "orderNotReady", "The host of the service changed. Begin another order."}
 	default:

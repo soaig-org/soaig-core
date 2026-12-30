@@ -336,7 +336,7 @@ func TestServerCertificatesNeedTheDatabase(t *testing.T) {
 			return s.UseRenewalNonce(ctx, nonce)
 		},
 		"order": func(ctx context.Context, s *store.Store) error {
-			_, err := s.CreateRenewalOrder(ctx, store.RenewalAccount{Workspace: "shop", Service: "orders"})
+			_, err := s.CreateRenewalOrder(ctx, store.RenewalAccount{Workspace: "shop", Service: "orders"}, "orders.internal")
 			return err
 		},
 		"finish": func(ctx context.Context, s *store.Store) error {
