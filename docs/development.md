@@ -116,6 +116,7 @@ docker exec --interactive soaig-postgres-1 psql --quiet --username soaig < soaig
 | `./start.sh test mapper` | Engine of the plugin `data-mapper`: linter, unit tests and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
 | `./start.sh test demo` | What a visitor can do with the [public demonstration](../deploy/demo) | Docker |
+| `tests/image-size.sh` | That no image of a registry is larger than its limit, with the names of the three images. The CI runs it | Docker, jq |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 | `./start.sh test chaos` | Two gateways, while everything breaks at random. About 10 minutes | Docker |
 
