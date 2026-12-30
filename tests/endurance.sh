@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Loads the running stack without a break while its configuration keeps changing,
 # and checks that no request fails and that memory stays flat. Sourced by
 # "./start.sh test endurance [seconds]", which defines compose and soaigctl.
@@ -38,6 +39,8 @@ EOF
 
 # Private memory of the workers, in kB. Shared memory has a fixed size.
 memory() {
+  # The container expands the command.
+  # shellcheck disable=SC2016
   compose exec -T gateway sh -c 'cat $(pgrep -f "[n]ginx: worker" | sed "s|.*|/proc/&/status|")' | awk '/^RssAnon/ { total += $2 } END { print total }'
 }
 
@@ -47,10 +50,10 @@ compose exec -T gateway wget -qO /dev/null --header "Authorization: Bearer $SOAI
 endurance_config 0 | soaigctl apply - > /dev/null
 ready gateway
 sleep 2
-docker image inspect soaig-bench > /dev/null 2>&1 || docker build --quiet -f docker/bench.Dockerfile -t soaig-bench . > /dev/null
+docker image inspect soaig-load > /dev/null 2>&1 || docker build --quiet -f docker/load.Dockerfile -t soaig-load . > /dev/null
 network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$(compose ps -q gateway)")
 
-docker run --rm --network "$network" -e ROUTES="$routes" -v "$PWD/bench/load.lua:/load.lua:ro" soaig-bench \
+docker run --rm --network "$network" -e ROUTES="$routes" -v "$PWD/tests/load.lua:/load.lua:ro" soaig-load \
   wrk -t 1 -c 32 -d "${seconds}s" -s /load.lua -H "X-API-Key: $key" http://gateway:8000 > "$work/load" &
 load=$!
 

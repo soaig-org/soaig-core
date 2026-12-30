@@ -53,7 +53,7 @@ jobs:
           version: v2.16.0
           working-directory: waf/reference
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh bench/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh licenses/*.sh
+        run: shellcheck -x start.sh deploy/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh licenses/*.sh
       - name: go.mod is tidy
         run: go mod tidy -diff && go -C waf/reference mod tidy -diff
       - name: Licenses of the dependencies

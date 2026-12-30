@@ -6,3 +6,4 @@ local tests = { std = "+busted", globals = { "ngx", "helpers" }, max_line_length
 files["dataplane/spec"] = tests
 files["plugins/*/spec"] = tests
 files["marketplace/plugins/*/spec"] = tests
+files["tests/load.lua"] = { globals = { "wrk", "request", "done" } }
