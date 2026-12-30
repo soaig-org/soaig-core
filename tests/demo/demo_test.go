@@ -181,7 +181,7 @@ func TestUpstream(t *testing.T) {
 	}
 }
 
-// The page of the traffic only shows what the visitors do.
+// Nobody has the home page open yet: the demonstration sends nothing by itself.
 func TestNoInventedTraffic(t *testing.T) {
 	var activity struct{ Consumers []struct{ Name string } }
 	eventually(t, "the consumer of the visitors", func() bool {
@@ -190,6 +190,35 @@ func TestNoInventedTraffic(t *testing.T) {
 	})
 	if len(activity.Consumers) > 1 || activity.Consumers[0].Name != "visitor" {
 		t.Errorf("someone else than a visitor calls the API: %v", activity.Consumers)
+	}
+}
+
+// The home page asks for this traffic while it is open.
+func TestTraffic(t *testing.T) {
+	ask(t, "GET", "/traffic", "", nil, 403)
+	statuses := map[int]bool{}
+	for range 15 {
+		var played struct{ Status int }
+		if err := json.Unmarshal([]byte(ask(t, "POST", "/traffic", "", nil, 200)), &played); err != nil {
+			t.Fatal(err)
+		}
+		statuses[played.Status] = true
+	}
+	if !statuses[200] || !statuses[403] {
+		t.Errorf("no customer or no attack among the requests: %v", statuses)
+	}
+
+	var visitor struct{ Address string }
+	read(t, "/visitor", &visitor)
+	var findings struct{ Requests []struct{ Client string } }
+	eventually(t, "the attack that was played", func() bool {
+		read(t, "/v1/findings", &findings)
+		return len(findings.Requests) > 0
+	})
+	for _, finding := range findings.Requests {
+		if finding.Client == visitor.Address {
+			t.Error("an attack that was played carries the address of the visitor")
+		}
 	}
 }
 

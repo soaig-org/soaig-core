@@ -7,7 +7,7 @@ One image that holds a gateway, its control plane, their database and a sample A
 ./start.sh test demo   # checks what a visitor can do
 ```
 
-The home page gives visitors a button that opens the portal, and three things to try: call the API with a key, attack it, connect an AI agent to it.
+The home page gives visitors a button that opens the portal in another tab, plays the clients of the bookshop until it is closed, and gives three things to try: call the API with a key, attack it, connect an AI agent to it.
 
 ## What visitors find
 
@@ -16,13 +16,14 @@ The home page gives visitors a button that opens the portal, and three things to
 | Workspace `default` | A bookshop: keys, groups, quotas, two servers for the books behind an upstream, and a firewall with bans. See [`bookshop.yaml`](bookshop.yaml) |
 | Workspace `assistant` | A false model with a token budget for each person, and the catalog as MCP tools. See [`assistant.yaml`](assistant.yaml) |
 | Marketplace | The catalog of the plugins, as it was when the image was built. Nobody can install one |
-| Traffic | Only the one of the visitors: the demonstration sends nothing by itself |
+| Traffic | Random requests, attacks included, that the home page asks for while a visitor keeps it open. See [`traffic.lua`](traffic.lua). The demonstration sends nothing by itself |
 
 ## What protects it
 
 - [`nginx.conf`](nginx.conf) is the only way in. It refuses everything but reading, with a limit of requests for each visitor. Behind it, the visitors are the user `demo`, with the role `viewer`: the control plane refuses the writes too.
 - Every secret is new at each start. No page shows one, and the token of the administrator is lost once the demonstration is ready. The API keys in this folder open nothing else.
 - What a visitor writes does not reach the other ones: the portal shows neither their real address, replaced by one of 198.18.0.0/15, nor any text of their requests.
+- The clients that the home page plays are invented, and the browser cannot choose what they send. The attackers have addresses kept for documentation, so nobody is banned for them. A visitor gets 2 of these requests each second, and all of them together 10.
 - The container runs without any right, on a read-only disk, with limits of memory and processes. In [`compose.yaml`](compose.yaml), it has no way out to the internet and starts again as new every day.
 
 ## Put it online
