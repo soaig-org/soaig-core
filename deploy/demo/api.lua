@@ -1,4 +1,5 @@
---- The sample API: a bookshop, with the delays of a real one.
+--- The sample API: a bookshop, with the delays and the failures of a real one, and a
+-- false model that speaks like OpenAI.
 local cjson = require "cjson.safe"
 
 local _M = {}
@@ -19,6 +20,7 @@ local REVIEWS = {
   { id = 3, book = 7, stars = 3, text = "A lot of whale." },
   { id = 4, book = 3, stars = 5, text = "Patience pays." },
 }
+local FAILED_ORDERS = 0.05
 
 local function reply(status, document)
   ngx.status = status
@@ -58,9 +60,29 @@ local function collection(items)
   end
 end
 
+local function orders()
+  wait(60, 250)
+  if math.random() < FAILED_ORDERS then
+    return reply(503, { error = "The stock does not answer." })
+  end
+  return reply(201, { id = math.random(1000, 9999), state = "accepted" })
+end
+
+local function completions()
+  wait(200, 900)
+  local input, output = math.random(200, 2500), math.random(50, 900)
+  return reply(200, {
+    id = "chatcmpl-demo", object = "chat.completion", model = "demo-model",
+    choices = { { index = 0, finish_reason = "stop", message = { role = "assistant", content = "I suggest Jules Verne." } } },
+    usage = { prompt_tokens = input, completion_tokens = output, total_tokens = input + output },
+  })
+end
+
 local handlers = {
   books = collection(BOOKS),
   reviews = collection(REVIEWS),
+  orders = orders,
+  v1 = completions,
 }
 
 function _M.serve()
