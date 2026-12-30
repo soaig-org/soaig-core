@@ -9,9 +9,11 @@ local router = require "soaig.router"
 
 local _M = {}
 
--- The control plane only writes 2 when the document asks for mutual TLS: a gateway that
--- does not know it must refuse the document, rather than forget to check the clients.
-_M.FORMAT = 2
+-- The control plane writes 1 for most documents, 2 when one asks for mutual TLS, 3 when it
+-- revokes clients too: a gateway that does not know it must refuse the document, rather
+-- than forget to check the clients.
+_M.FORMAT = 3
+local READABLE = { true, true, [_M.FORMAT] = true }
 
 local function gcd(a, b)
   while b ~= 0 do
@@ -188,7 +190,7 @@ local function compile_routes(document, services, prepared, budgets)
     end
     routes[i].cost_budgets = cost_budgets.of_route(budgets, routes[i])
   end
-  local client_rules, err = mtls.compile_clients(document.client_authorities, routes)
+  local client_rules, err = mtls.compile_clients(document.client_authorities, document.client_revocations, routes)
   if err then
     return nil, err
   end
@@ -251,7 +253,7 @@ end
 
 --- Builds the runtime configuration. Returns nil and a message on error.
 function _M.build(document)
-  if type(document) ~= "table" or (document.format ~= 1 and document.format ~= _M.FORMAT) then
+  if type(document) ~= "table" or not READABLE[document.format] then
     return nil, "unsupported snapshot format"
   end
   local services, err = compile_services(document)

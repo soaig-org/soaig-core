@@ -8,10 +8,13 @@ import (
 
 // SnapshotFormat is the version of the document read by the gateway. It must
 // match FORMAT in dataplane/soaig/snapshot.lua.
-const SnapshotFormat = 2
+const SnapshotFormat = 3
 
-// firstFormat is the one of the documents without mutual TLS, which every gateway reads.
-const firstFormat = 1
+// Formats of the documents that an older gateway reads too.
+const (
+	firstFormat     = 1
+	mutualTLSFormat = 2 // without revocations
+)
 
 // DefaultWorkspace always exists. Its plugins without scope also run on requests
 // that match no route.
@@ -38,7 +41,9 @@ type Snapshot struct {
 	// does not read them, and would take them for the budget of all in CostBudgets.
 	ConsumerCostBudgets []SnapshotCostBudget `json:"consumer_cost_budgets,omitempty"`
 	// ClientAuthorities are the ones of the workspaces that check their clients.
-	ClientAuthorities ClientAuthorities `json:"client_authorities,omitempty"`
+	ClientAuthorities map[string]string `json:"client_authorities,omitempty"`
+	// ClientRevocations are the certificates that these authorities revoked.
+	ClientRevocations map[string]string `json:"client_revocations,omitempty"`
 	// Clusters tells the control plane what each cluster may receive. Restrict
 	// removes it.
 	Clusters map[string]SnapshotCluster `json:"clusters,omitempty"`
@@ -121,8 +126,10 @@ func (s *Snapshot) Restrict(cluster string) *Snapshot {
 
 		ConsumerCostBudgets: budgetsOf(s.ConsumerCostBudgets),
 		ClientAuthorities:   maps.Clone(s.ClientAuthorities),
+		ClientRevocations:   maps.Clone(s.ClientRevocations),
 	}
 	maps.DeleteFunc(restricted.ClientAuthorities, func(workspace, _ string) bool { return foreign(workspace) })
+	maps.DeleteFunc(restricted.ClientRevocations, func(workspace, _ string) bool { return foreign(workspace) })
 	restricted.chooseFormat()
 	for _, service := range restricted.Services {
 		if upstream, used := s.Upstreams[service.Upstream]; used {

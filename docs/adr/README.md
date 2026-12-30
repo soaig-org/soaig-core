@@ -78,3 +78,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0072](0072-mutual-tls.md) | Check who calls in the TLS handshake, on both sides |
 | [0073](0073-tools-by-consumer.md) | Give each consumer its own MCP tools |
 | [0074](0074-requests-against-openapi.md) | Compare the requests with the OpenAPI document of the API |
+| [0075](0075-revoked-clients.md) | Refuse a revoked client with the lists of its authority |

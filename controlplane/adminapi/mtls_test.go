@@ -54,6 +54,46 @@ func TestClientAuthorities(t *testing.T) {
 	}
 }
 
+func TestClientRevocations(t *testing.T) {
+	c, _ := newClient(t)
+	const shop, bank = "/v1/workspaces/shop", "/v1/workspaces/bank"
+	root, other := testcert.NewAuthority(t, "Root", nil), testcert.NewAuthority(t, "Other", nil)
+	document := func(fields ...any) string {
+		body := map[string]any{}
+		for i := 0; i < len(fields); i += 2 {
+			body[fields[i].(string)] = fields[i+1]
+		}
+		content, _ := json.Marshal(body)
+		return string(content)
+	}
+	list := root.Revoke(t)
+	c.do("POST", "/v1/workspaces", document("name", "shop", "hosts", []string{"shop.test"}, "client_authorities", root.PEM), http.StatusCreated)
+	c.do("POST", "/v1/workspaces", `{"name":"bank","hosts":["bank.test"]}`, http.StatusCreated)
+	if saved := c.do("PUT", shop, document("client_revocations", "# ours\n"+list), http.StatusOK); saved["client_revocations"] != list || saved["client_authorities"] != root.PEM {
+		t.Errorf("got %v", saved)
+	}
+	for _, test := range []struct{ path, body, want string }{
+		{shop, `{"client_revocations":1}`, "must be revocation lists"},
+		{shop, document("client_revocations", root.PEM), "must be revocation lists"},
+		{shop, document("client_revocations", other.Revoke(t)), "signed by the client authorities"},
+		{shop, document("client_authorities", other.PEM), "signed by the client authorities"},
+		{shop, document("client_authorities", nil, "client_revocations", list), "needs client_authorities"},
+		{bank, document("client_revocations", list), "needs client_authorities"},
+	} {
+		if got := message(c.do("PUT", test.path, test.body, http.StatusUnprocessableEntity)); !strings.Contains(got, test.want) {
+			t.Errorf("%s: got %s", test.want, got)
+		}
+	}
+	// A client that does not know the lists can still stop the check.
+	if saved := c.do("PUT", shop, `{"client_authorities":null}`, http.StatusOK); saved["client_revocations"] != nil {
+		t.Errorf("got %v", saved)
+	}
+	c.do("PUT", shop, document("client_authorities", root.PEM, "client_revocations", list), http.StatusOK)
+	if saved := c.do("PUT", shop, `{"client_revocations":null}`, http.StatusOK); saved["client_revocations"] != nil || saved["client_authorities"] != root.PEM {
+		t.Errorf("got %v", saved)
+	}
+}
+
 func TestClientCertificates(t *testing.T) {
 	c, s := newClient(t)
 	withKeys(t, s)
