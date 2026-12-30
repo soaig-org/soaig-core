@@ -29,12 +29,10 @@ compose restart gateway > /dev/null 2>&1
 check "a gateway restarted without control plane keeps its configuration" 10
 
 # shellcheck disable=SC2016 # the container expands it
-
 compose exec -T gateway sh -c 'kill $(pgrep soaig-agent)'
 check "the gateway serves without its agent"
 
 # shellcheck disable=SC2016 # the container expands it
-
 compose exec -T gateway sh -c 'kill -9 $(pgrep -f "nginx: worker" | head -n 1)'
 check "the gateway survives a crashed worker" 3
 

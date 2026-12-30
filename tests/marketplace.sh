@@ -139,7 +139,6 @@ inspects 403 "1' OR '1'='1"
 echo "ok: the program of a package starts with the first route that needs it"
 
 # shellcheck disable=SC2016 # the container expands it
-
 compose exec -T gateway sh -c 'kill -9 $(pgrep -f "[e]ngine.conf")'
 inspects 403 "1' OR '1'='1"
 echo "ok: the program starts again after a crash"

@@ -4,9 +4,8 @@ package testjq
 
 import (
 	"bytes"
-	"context"
 	"os"
-	"os/exec"
+	"syscall"
 	"testing"
 )
 
@@ -38,9 +37,8 @@ func Main(m *testing.M) {
 		os.Exit(1)
 	}
 	_, script, _ := bytes.Cut(content[bytes.LastIndex(content, []byte(separator)):], []byte(separator))
-	command := exec.CommandContext(context.Background(), "/bin/sh", "-c", string(script)) // #nosec G204 -- a test wrote it
-	command.Stdin, command.Stdout = os.Stdin, os.Stdout
-	if err := command.Run(); err != nil {
+	// In place of this process, so that who stops it also stops the script.
+	if err := syscall.Exec("/bin/sh", []string{"sh", "-c", string(script)}, os.Environ()); err != nil { // #nosec G204 -- a test wrote it
 		os.Exit(1)
 	}
 }
