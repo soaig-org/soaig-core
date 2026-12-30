@@ -145,7 +145,7 @@ func ReadRequest(der []byte) (*x509.CertificateRequest, error) {
 	if err != nil {
 		return nil, ErrNoRequest
 	}
-	if !IsStrong(request.PublicKey) {
+	if !isStrong(request.PublicKey) {
 		return nil, ErrWeakKey
 	}
 	if request.CheckSignature() != nil {
@@ -154,9 +154,9 @@ func ReadRequest(der []byte) (*x509.CertificateRequest, error) {
 	return request, nil
 }
 
-// IsStrong tells whether a public key may be signed. Call it before anything else is done with
-// a key that comes from someone else: the time to check a signature grows with the key.
-func IsStrong(public any) bool {
+// isStrong tells whether a public key may be signed. It comes before the signature of the
+// request, whose check takes longer with a larger key.
+func isStrong(public any) bool {
 	switch key := public.(type) {
 	case ed25519.PublicKey:
 		return true
