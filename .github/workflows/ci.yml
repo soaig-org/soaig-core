@@ -181,6 +181,8 @@ jobs:
           docker pull --quiet "$SOAIG_CONTROL_PLANE_IMAGE"
       - name: Size of the images
         run: tests/image-size.sh "$SOAIG_GATEWAY_IMAGE" "$SOAIG_CONTROL_PLANE_IMAGE"
+      - name: SBOM of the images
+        run: tests/sbom.sh "$SOAIG_GATEWAY_IMAGE" "$SOAIG_CONTROL_PLANE_IMAGE"
       - name: Integration tests on the production images
         run: ./start.sh test images
       - name: Known vulnerabilities, gateway

@@ -27,8 +27,12 @@ ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa09
 FROM openresty/openresty:1.31.9.1-2-alpine-slim@sha256:3497e3b9b47769ca458ec4269e9f701a6385f0171e9645214b83ad6a6ad4280c AS openresty
 WORKDIR /usr/local/openresty
 COPY licenses licenses
-# Before the documentation goes: it holds the licenses of the Lua libraries.
+# Before the documentation goes: it holds the licenses of the Lua libraries, and the
+# versions for the SBOM.
 RUN licenses/collect.sh pod pod > /licenses.txt
+COPY docker/openresty-sbom.sh /
+COPY --from=http-client /lib/resty site/lualib/resty
+RUN /openresty-sbom.sh site/lualib/resty > openresty.cdx.json
 RUN rm -r licenses pod resty.index nginx/modules luajit/bin luajit/include pcre2/include \
       openssl3/lib/cmake pcre2/lib/libpcre2-16.* pcre2/lib/libpcre2-32.* pcre2/lib/libpcre2-posix.* \
  && find . -name pkgconfig -prune -exec rm -r {} + \
@@ -49,7 +53,6 @@ FROM system AS gateway
 ENV PATH=$PATH:/usr/local/openresty/nginx/sbin:/usr/local/openresty/bin
 COPY --from=openresty /usr/local/openresty /usr/local/openresty
 COPY --from=openresty /licenses.txt /usr/share/licenses/soaig/openresty.txt
-COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=http-client /LICENSE /usr/share/licenses/soaig/lua-resty-http.txt
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=build /licenses /usr/share/licenses/soaig
