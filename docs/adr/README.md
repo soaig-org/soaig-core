@@ -79,3 +79,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0073](0073-tools-by-consumer.md) | Give each consumer its own MCP tools |
 | [0074](0074-requests-against-openapi.md) | Compare the requests with the OpenAPI document of the API |
 | [0076](0076-memory-allocator.md) | Give jemalloc to nginx, in place of the allocator of musl |
+| [0078](0078-cache-rules.md) | Choose what the cache keeps with the conditions of the plugin waf, without regular expressions |

@@ -12,7 +12,7 @@ describe("response-cache.store", function()
     options.now = function() return time end
     options.var = options.var or { http_host = "api.com" }
     local request = helpers.context(options)
-    local entry = store.open(options.scope or "p1", options.client)
+    local entry = store.open(options.scope or "p1", options.client, function(query) return query end)
     store.watch(entry)
     return entry, request
   end

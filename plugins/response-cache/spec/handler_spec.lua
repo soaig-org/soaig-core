@@ -6,7 +6,11 @@ describe("response-cache", function()
   local conf
 
   before_each(function()
-    conf = { _id = "p1", ttl = 60, per_client = true, vary_headers = {}, max_bytes = 1000, generation = 1 }
+    conf = {
+      _id = "p1", ttl = 60, per_client = true, vary_headers = {}, max_bytes = 1000, generation = 1, rules = {},
+      ignore_query_names = {},
+    }
+    plugin.prepare(conf)
   end)
   after_each(helpers.reset)
 
@@ -14,7 +18,7 @@ describe("response-cache", function()
   -- as headers. Returns the body that the client receives, and the request.
   local function ask(options)
     options = options or {}
-    options.var = { http_host = "api.com", http_content_length = options.content_length }
+    options.var = { http_host = "api.com", http_content_length = options.content_length, args = options.query }
     local request = helpers.context(options)
     local ctx = request.ctx.soaig
     ctx.credential = options.credential
@@ -128,6 +132,58 @@ describe("response-cache", function()
     conf.force_ttl = true
     ask({ gives = gives, answer = "kept" })
     assert.equal("kept", (ask({ gives = gives })))
+  end)
+
+  local function rules(list)
+    conf.rules = list
+    plugin.prepare(conf)
+  end
+
+  local ACCOUNT = { { field = "REQUEST_FILENAME", operator = "starts_with", values = { "/account" } } }
+
+  it("goes around the cache when a rule says so", function()
+    ask({ path = "/account", answer = "kept before the rule" })
+    rules({ { name = "private", conditions = ACCOUNT, cache = false } })
+    for _ = 1, 2 do
+      local body, request = ask({ path = "/account" })
+      assert.equal("fresh", body)
+      assert.equal("Soaig; fwd=bypass", request.header["Cache-Status"])
+      assert.same({ cache_rule = "private" }, request.ctx.soaig.annotations)
+    end
+    ask({ path = "/other", answer = "first" })
+    assert.equal("first", (ask({ path = "/other" })))
+  end)
+
+  it("still forgets what a client changed where a rule goes around the cache", function()
+    ask({ path = "/account", answer = "old" })
+    rules({ { name = "private", conditions = ACCOUNT, cache = false } })
+    ask({ path = "/account", method = "PUT", gives_status = 204 })
+    rules({})
+    assert.equal("fresh", (ask({ path = "/account" })))
+  end)
+
+  it("follows the duration of the rule", function()
+    rules({ { name = "never", conditions = ACCOUNT, cache = true, ttl = 0 }, { name = "rest", conditions = {}, cache = true } })
+    local _, request = ask({ path = "/account" })
+    assert.equal("Soaig; fwd=miss", request.header["Cache-Status"])
+    _, request = ask({ path = "/other" })
+    assert.equal("Soaig; fwd=miss; stored", request.header["Cache-Status"])
+    assert.equal("rest", request.ctx.soaig.annotations.cache_rule)
+  end)
+
+  it("never keeps what the service forbids, whatever the rule", function()
+    rules({ { name = "all", conditions = {}, cache = true, ttl = 600 } })
+    ask({ gives = { ["cache-control"] = "private" } })
+    assert.equal("fresh", (ask()))
+  end)
+
+  it("ignores the parameters that do not change the answer", function()
+    conf.ignore_query_names = { "utm_*" }
+    plugin.prepare(conf)
+    ask({ query = "page=1&utm_source=a", answer = "page 1" })
+    assert.equal("page 1", (ask({ query = "utm_campaign=b&page=1" })))
+    assert.equal("page 1", (ask({ query = "page=1" })))
+    assert.equal("fresh", (ask({ query = "page=2" })))
   end)
 
   it("forces the duration, never the right to keep", function()
