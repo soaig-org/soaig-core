@@ -202,7 +202,7 @@ func limitsOf(ctx context.Context, tx pgx.Tx) (limits, error) {
 			l.clients.Revocations[workspace.Name] = *workspace.ClientRevocations
 		}
 	}
-	return l, nil
+	return l, addRevocations(ctx, tx, l.clients.Revocations)
 }
 
 func describeWorkspace(w Workspace) json.RawMessage {
@@ -214,7 +214,14 @@ func describeWorkspace(w Workspace) json.RawMessage {
 // and its right to the uploaded plugins: a new workspace with the same name must not
 // inherit them.
 func (s *Store) DeleteWorkspace(ctx context.Context, name string) error {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	lent, err := isLent(ctx, s.pool, name)
+	if err != nil {
+		return err
+	}
+	if lent {
+		return ErrAuthorityInUse // what it revoked would go too
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM workspaces WHERE name = $1", name)
 		if err != nil {
 			return err

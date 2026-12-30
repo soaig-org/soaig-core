@@ -1913,6 +1913,208 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1/workspaces/{workspace}/client-authority:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    post:
+      tags:
+      - Workspaces
+      operationId: createClientAuthority
+      summary: Create the authority that signs the certificates of the clients
+      description: Only an administrator may do this. The control plane keeps the private key of the authority, encrypted,
+        and never shows it. The gateways ask the clients for a certificate once `client_authorities` of the workspace
+        holds the one of the authority.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                replace:
+                  type: boolean
+                  default: false
+                  description: Replaces the authority that the workspace has, also in every `client_authorities`. The gateways
+                    refuse every certificate that it signed within seconds.
+            example: {}
+      responses:
+        '201':
+          description: The authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientAuthority'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The workspace has an authority, or the control plane has no `encryption.key`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Workspaces
+      operationId: deleteClientAuthority
+      summary: Delete the authority of the clients
+      description: Only an administrator may do this. The list of the certificates that it signed or revoked goes with
+        it, so never give it back to `client_authorities`. Refused while a workspace has it there.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The gateways ask the clients for a certificate of this authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/workspaces/{workspace}/client-certificates:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Workspaces
+      operationId: listClientCertificates
+      summary: List the certificates given to the clients
+      responses:
+        '200':
+          description: The authority of the workspace and what it signed, by name, then the latest first. A revoked
+            certificate leaves the list when it expires.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - available
+                - authority
+                - items
+                properties:
+                  available:
+                    type: boolean
+                    description: False when the control plane has no `encryption.key`. It then signs nothing.
+                  authority:
+                    description: Null when the workspace has none.
+                    oneOf:
+                    - $ref: '#/components/schemas/ClientAuthority'
+                    - type: 'null'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ClientCertificate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Workspaces
+      operationId: createClientCertificate
+      summary: Create the certificate of a client
+      description: The authority of the workspace signs it. Without `request`, the control plane also draws the private
+        key, and shows it in this answer only. Ask for it on HTTPS or from localhost, it is refused otherwise. To renew a
+        certificate, create another one with the same name, then delete the old one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              properties:
+                name:
+                  $ref: '#/components/schemas/Name'
+                days:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                  default: 90
+                  description: How long it lives. It never outlives the authority.
+                request:
+                  type: string
+                  description: A certificate request (CSR) in PEM, from a client that keeps its private key. Only its
+                    public key counts. ECDSA, Ed25519, or RSA of 2048 bits or more.
+            example:
+              name: partner
+              days: 90
+      responses:
+        '201':
+          description: The certificate. The private key is not kept anywhere.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewClientCertificate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The workspace does not exist, or has no authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The control plane has no `encryption.key`, or not the one that protects the authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/client-certificates/{serial}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - name: serial
+      in: path
+      required: true
+      description: Serial number of the certificate, in hexadecimal.
+      schema:
+        type: string
+      example: 4f1c0a
+    delete:
+      tags:
+      - Workspaces
+      operationId: revokeClientCertificate
+      summary: Revoke the certificate of a client
+      description: The gateways refuse it within seconds with a 403, also on the connections that are already open. This
+        cannot be undone. A certificate that has expired only leaves the list.
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The control plane has no `encryption.key`, or not the one that protects the authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/workspaces/{workspace}/bans/{address}:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -4161,6 +4363,8 @@ components:
           - group
           - ban
           - certificate
+          - client_authority
+          - client_certificate
           - alerts
           - status_page
           - installed_plugin
@@ -4706,6 +4910,75 @@ components:
           description: False when `encryption.key` lost the key that encrypted the private key. Add the certificate again.
         updated_at:
           $ref: '#/components/schemas/Time'
+    ClientAuthority:
+      type: object
+      additionalProperties: false
+      required:
+      - certificate
+      - not_after
+      - used
+      properties:
+        certificate:
+          type: string
+          description: In PEM, for `client_authorities`.
+        not_after:
+          $ref: '#/components/schemas/Time'
+        used:
+          type: boolean
+          description: True when `client_authorities` of a workspace holds it. The gateways then ask its clients for a certificate.
+    ClientCertificate:
+      type: object
+      additionalProperties: false
+      required:
+      - serial
+      - name
+      - not_before
+      - not_after
+      - created_by
+      properties:
+        serial:
+          type: string
+          description: Serial number, in hexadecimal.
+        name:
+          $ref: '#/components/schemas/Name'
+        not_before:
+          $ref: '#/components/schemas/Time'
+        not_after:
+          $ref: '#/components/schemas/Time'
+        created_by:
+          type: string
+          description: The user who asked for it.
+        revoked_at:
+          $ref: '#/components/schemas/Time'
+    NewClientCertificate:
+      type: object
+      additionalProperties: false
+      required:
+      - serial
+      - name
+      - not_before
+      - not_after
+      - created_by
+      - certificate
+      properties:
+        serial:
+          type: string
+          description: Serial number, in hexadecimal.
+        name:
+          $ref: '#/components/schemas/Name'
+        not_before:
+          $ref: '#/components/schemas/Time'
+        not_after:
+          $ref: '#/components/schemas/Time'
+        created_by:
+          type: string
+          description: The user who asked for it.
+        certificate:
+          type: string
+          description: In PEM.
+        private_key:
+          type: string
+          description: In PEM. Absent when the client sent a request.
     Declaration:
       type: object
       additionalProperties: false

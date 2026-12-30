@@ -292,3 +292,64 @@ func TestRevokedClients(t *testing.T) {
 	revoke(nil)
 	expect("without a list again", welcome, welcome, welcome)
 }
+
+// The control plane signs the certificates of the clients itself, and revokes them.
+func TestIssuedClients(t *testing.T) {
+	host := workspace(t, "services: [{name: echo, host: echo, port: 8080}]\nroutes: [{name: all, service: echo, hosts: [HOST]}]\n")
+	path := "/v1/workspaces/" + strings.TrimSuffix(host, ".test")
+	own := testcert.NewAuthority(t, "Own", nil)
+	require := func(authorities any) {
+		manage(t, "PUT", path, inJSON(t, map[string]any{"hosts": []string{host}, "client_authorities": authorities}), 200)
+		settle(t)
+	}
+	enter := func(name string) (v visitor, serial string) {
+		headers := map[string]string{"Authorization": "Bearer " + token, "Host": "localhost"}
+		response, body := call(t, "POST", admin+path+"/client-certificates", inJSON(t, map[string]string{"name": name}), headers)
+		var issued struct {
+			Serial      string `json:"serial"`
+			Certificate string `json:"certificate"`
+			PrivateKey  string `json:"private_key"`
+		}
+		if err := json.Unmarshal([]byte(body), &issued); err != nil || response.StatusCode != 201 {
+			t.Fatalf("got %d %s", response.StatusCode, body)
+		}
+		shown, err := tls.X509KeyPair([]byte(issued.Certificate), []byte(issued.PrivateKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return newVisitor(t, host, nil, shown), issued.Serial
+	}
+	expect := func(what string, v visitor, want string) {
+		t.Helper()
+		if got := v.get(host); got != want {
+			t.Errorf("%s: got %s, want %s", what, got, want)
+		}
+	}
+	const welcome, refused = "200", "403 client_certificate_refused"
+	authority := manage(t, "POST", path+"/client-authority", "{}", 201)["certificate"].(string)
+	expect("no certificate, before the check", newVisitor(t, host, nil, tls.Certificate{}), welcome)
+	require(own.PEM + authority)
+
+	first, serial := enter("first")
+	second, _ := enter("second")
+	outside := newVisitor(t, host, nil, pair(t, own, "outside", x509.ExtKeyUsageClientAuth))
+	expect("no certificate", newVisitor(t, host, nil, tls.Certificate{}), "403 client_certificate_required")
+	expect("a client", first, welcome)
+	expect("another client", second, welcome)
+	expect("a client of the own authority", outside, welcome)
+
+	manage(t, "DELETE", path+"/client-certificates/"+serial, "", 204)
+	settle(t)
+	expect("a revoked client", first, refused)
+	expect("the other client", second, welcome)
+	expect("the client of the own authority", outside, welcome)
+
+	manage(t, "POST", path+"/client-authority", `{"replace":true}`, 201)
+	settle(t)
+	second.client.CloseIdleConnections()
+	expect("a client of the former authority", second, refused)
+	third, _ := enter("third")
+	expect("a client of the next one", third, welcome)
+	require(nil)
+	manage(t, "DELETE", path+"/client-authority", "", 204)
+}

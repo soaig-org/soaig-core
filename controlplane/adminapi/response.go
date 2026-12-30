@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -62,17 +63,10 @@ func toAPIError(err error) *apiError {
 		return &apiError{http.StatusConflict, "already_exists", "An object with this name already exists."}
 	case errors.Is(err, store.ErrNotEmpty):
 		return &apiError{http.StatusConflict, "not_empty", "The workspace has content, or a cluster serves it."}
-	case errors.Is(err, store.ErrCertificateInUse):
-		return &apiError{http.StatusConflict, "in_use", "A service of the workspace shows this certificate. Change the service first."}
-	case errors.Is(err, store.ErrNoEncryptionKey):
-		return &apiError{http.StatusConflict, "no_encryption_key", "The control plane has no encryption.key to protect a private key. Run soaigctl certs again, and restart it."}
 	case errors.Is(err, store.ErrExternal):
 		return &apiError{http.StatusConflict, "external", "The identity provider manages this user. Change the rights of their groups."}
 	default:
-		if waiting := tooMany(err); waiting != nil {
-			return waiting
-		}
-		return toGatewayError(err)
+		return cmp.Or(tooMany(err), toCertificateError(err), toGatewayError(err))
 	}
 }
 
@@ -85,6 +79,22 @@ func tooMany(err error) *apiError {
 		return &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many wrong codes. Wait before you try again, an hour at most."}
 	case errors.Is(err, store.ErrTooManyEmails):
 		return &apiError{http.StatusTooManyRequests, "too_many_codes", "Too many codes were sent. Use the last one, or try again in ten minutes."}
+	default:
+		return nil
+	}
+}
+
+// toCertificateError is about the private keys that the control plane keeps.
+func toCertificateError(err error) *apiError {
+	switch {
+	case errors.Is(err, store.ErrCertificateInUse):
+		return &apiError{http.StatusConflict, "in_use", "A service of the workspace shows this certificate. Change the service first."}
+	case errors.Is(err, store.ErrAuthorityInUse):
+		return &apiError{http.StatusConflict, "in_use", "A workspace asks its clients for a certificate of this authority. Remove it from client_authorities first."}
+	case errors.Is(err, store.ErrUnreadableAuthority):
+		return &apiError{http.StatusConflict, "unreadable_authority", "The encryption.key of the control plane does not open the key of this authority. Give the file back, or replace the authority."}
+	case errors.Is(err, store.ErrNoEncryptionKey):
+		return &apiError{http.StatusConflict, "no_encryption_key", "The control plane has no encryption.key to protect a private key. Run soaigctl certs again, and restart it."}
 	default:
 		return nil
 	}
