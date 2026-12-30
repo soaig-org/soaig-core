@@ -101,6 +101,8 @@ func (r *Release) read(content []byte) (config.PluginFiles, *config.Manifest, er
 			files.Manifest, err = io.ReadAll(archive)
 		case r.Name + "/schema.json":
 			files.Schema, err = io.ReadAll(archive)
+		case r.Name + "/" + config.LogoFile:
+			files.Logo, err = io.ReadAll(archive)
 		}
 		return err
 	})
@@ -108,7 +110,26 @@ func (r *Release) read(content []byte) (config.PluginFiles, *config.Manifest, er
 		return files, nil, err
 	}
 	manifest, err := parseManifest(files.Manifest)
-	return files, manifest, err
+	if err != nil {
+		return files, nil, err
+	}
+	return files, manifest, checkPresentation(manifest, files.Logo)
+}
+
+// File returns a file of the folder of the plugin, nil when the archive does not have it.
+// It checks the archive first: what a database holds may have changed.
+func (r *Release) File(content []byte, keys Keys, name string) ([]byte, error) {
+	if err := r.Verify(content, keys); err != nil {
+		return nil, err
+	}
+	var found []byte
+	err := walkPlugin(content, r.Name, func(file string, _ *tar.Header, archive io.Reader) (err error) {
+		if file == r.Name+"/"+name {
+			found, err = io.ReadAll(archive)
+		}
+		return err
+	})
+	return found, err
 }
 
 func (r *Release) matches(manifest *config.Manifest, soaig string) error {

@@ -2,6 +2,11 @@ name: key-auth
 version: 0.2.2
 author: Soaig
 summary: Identifies the consumer from an API key.
+description: >-
+  Identifies the consumer from an API key, the simplest way to know who calls. The configuration
+  only holds the hash of a key, never the key itself, and the service does not receive it. Add
+  acl to choose who may use a route, and rate-limiting to give each consumer a quota.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: authentication
 priority: 998
 phases: [access]

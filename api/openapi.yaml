@@ -5658,6 +5658,17 @@ components:
           type: string
         summary:
           type: string
+        description:
+          type: string
+          description: What the plugin does, for whom, and what to know before turning it on. Plain text. Absent when the
+            plugin does not tell.
+        issues:
+          type: string
+          description: Address where to report a problem, in `https`. Absent when the plugin does not tell.
+        logo:
+          type: string
+          description: SVG image. Absent when the plugin has none. Someone else may have drawn it - only show it as an
+            image, never inside a page, where it could run a script.
         category:
           type: string
         author:
@@ -5709,6 +5720,17 @@ components:
           description: Who maintains the plugin. Absent when its manifest does not tell.
         summary:
           type: string
+        description:
+          type: string
+          description: What the plugin does, for whom, and what to know before turning it on. Plain text. Absent when the
+            plugin does not tell.
+        issues:
+          type: string
+          description: Address where to report a problem, in `https`. Absent when the plugin does not tell.
+        logo:
+          type: string
+          description: SVG image. Absent when the plugin has none. Someone else may have drawn it - only show it as an
+            image, never inside a page, where it could run a script.
         category:
           type: string
         priority:

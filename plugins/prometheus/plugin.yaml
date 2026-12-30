@@ -2,6 +2,12 @@ name: prometheus
 version: 0.3.0
 author: Soaig
 summary: Exposes request metrics to Prometheus.
+description: >-
+  Gives Prometheus the number of requests, their status and their duration, by workspace,
+  service and route. It also counts the tokens of the models that llm-proxy calls. Prometheus
+  reads these metrics on the status port of the gateway, which has no authentication: do not
+  open it to the internet.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: observability
 priority: 10
 phases: [log]

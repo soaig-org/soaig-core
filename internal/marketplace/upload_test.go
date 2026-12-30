@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/soaig-org/soaig-core/internal/marketplace"
@@ -18,13 +19,16 @@ func pack(t *testing.T, name string, files map[string]string) []byte {
 	return content
 }
 
+const logo = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`
+
 func TestUpload(t *testing.T) {
-	content := pack(t, "hello", map[string]string{"plugin.yaml": manifest})
+	described := manifest + "description: Greets.\nissues: https://example.com/issues\n"
+	content := pack(t, "hello", map[string]string{"plugin.yaml": described, "logo.svg": logo})
 	release, files, err := marketplace.ReadUpload(content, "0.5.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if release.Name != "hello" || release.Version != "0.1.0" || string(files.Manifest) != manifest {
+	if release.Name != "hello" || release.Version != "0.1.0" || string(files.Manifest) != described || string(files.Logo) != logo {
 		t.Errorf("got %+v, %s", release, files.Manifest)
 	}
 	dir := t.TempDir()
@@ -55,6 +59,11 @@ func TestRefusedUploads(t *testing.T) {
 		"broken manifest": {pack(t, "hello", map[string]string{"plugin.yaml": "["}), "plugin.yaml"},
 		"no version":      {pack(t, "hello", map[string]string{"plugin.yaml": "name: hello"}), "is not a version"},
 		"long version":    {pack(t, "hello", map[string]string{"plugin.yaml": "name: hello\nversion: 1.0.0+a"}), "is not a version"},
+		"issues":          {pack(t, "hello", map[string]string{"plugin.yaml": manifest + "issues: javascript:alert(1)"}), "starts with https://"},
+		"issues nowhere":  {pack(t, "hello", map[string]string{"plugin.yaml": manifest + "issues: https:///issues"}), "starts with https://"},
+		"large logo":      {pack(t, "hello", map[string]string{"plugin.yaml": manifest, "logo.svg": logo + strings.Repeat(" ", 16<<10)}), "larger than 16 KiB"},
+		"other image":     {pack(t, "hello", map[string]string{"plugin.yaml": manifest, "logo.svg": "PNG"}), "not an SVG image"},
+		"no namespace":    {pack(t, "hello", map[string]string{"plugin.yaml": manifest, "logo.svg": "<svg/>"}), "not an SVG image"},
 		"later Soaig":     {pack(t, "hello", map[string]string{"plugin.yaml": "name: hello\nversion: 0.1.0\nsoaig: '>=9.0.0'"}), "it works with"},
 	} {
 		t.Run(name, func(t *testing.T) {

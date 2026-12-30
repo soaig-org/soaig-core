@@ -2,6 +2,12 @@ name: acl
 version: 0.2.1
 author: Soaig
 summary: Allows or denies consumers according to their groups.
+description: >-
+  Put your consumers in groups, then choose which groups may use an API and which may not. Use
+  it when some clients have more rights than others, such as partners or an internal team. It
+  needs a plugin that tells who the client is, such as key-auth, jwt or oidc: a request without
+  consumer is refused.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: authorization
 priority: 955
 phases: [access]

@@ -2,6 +2,12 @@ name: rate-limiting
 version: 0.2.1
 author: Soaig
 summary: Limits requests per second, minute, hour or day.
+description: >-
+  Limits how many requests each consumer sends per second, minute, hour or day, and tells the
+  client when to come back. You can also count by address, by header or for the whole route.
+  Gateways count alone, or together through Redis. Behind a load balancer, set
+  SOAIG_TRUSTED_PROXIES to count by address.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: traffic
 priority: 900
 phases: [access, header_filter]

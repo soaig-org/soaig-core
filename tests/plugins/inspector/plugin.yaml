@@ -1,0 +1,9 @@
+name: inspector
+version: 1.0.0
+author: Soaig
+summary: Stands in for the plugins that have a program, in the tests.
+category: security
+priority: 800
+phases: [access]
+scopes: [route]
+soaig: ">=0.6.0"

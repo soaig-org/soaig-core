@@ -6,7 +6,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/internal/config"
-	"github.com/soaig-org/soaig-core/plugins"
+	"github.com/soaig-org/soaig-core/internal/testplugins"
 )
 
 // Whatever a file holds, it is refused with an error or it compiles: nothing panics, and
@@ -18,7 +18,7 @@ func FuzzParseFile(f *testing.F) {
 	}
 	f.Add(example)
 	f.Add([]byte("format: soaig/v1\n" + complete))
-	c, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	c, err := config.NewCatalog(api.Schemas, testplugins.Folders()...)
 	if err != nil {
 		f.Fatal(err)
 	}

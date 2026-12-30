@@ -45,4 +45,4 @@ pre-push:
       run: go test ./...
     - name: go modules
       glob: "{go.mod,go.sum,**/go.mod,**/go.sum,*.go}"
-      run: go mod tidy -diff && go -C waf/reference mod tidy -diff
+      run: go mod tidy -diff

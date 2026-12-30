@@ -24,7 +24,6 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -140,6 +139,33 @@ func send(t *testing.T, host, method, path, body string, headers map[string]stri
 	return call(t, method, gateway+path, body, all)
 }
 
+// secret gives a random secret to a workspace of the gateway, and returns it.
+func secret(t *testing.T, workspace, name string) string {
+	t.Helper()
+	folder := filepath.Join(os.Getenv("SOAIG_SECRETS_DIR"), workspace)
+	if err := os.MkdirAll(folder, 0o755); err != nil { // #nosec G301 -- the gateway is another user
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(folder) })
+	value := rand.Text()
+	if err := os.WriteFile(filepath.Join(folder, name), []byte(value+"\n"), 0o644); err != nil { // #nosec G306 -- the same
+		t.Fatal(err)
+	}
+	return value
+}
+
+// eventually waits until check returns what the test wants.
+func eventually(t *testing.T, want string, check func() string) {
+	t.Helper()
+	got := check()
+	for deadline := time.Now().Add(20 * time.Second); got != want; got = check() {
+		if time.Now().After(deadline) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
 type echo struct {
 	Method, URI, Host, Body string
 	Headers                 map[string]string
@@ -158,148 +184,6 @@ const plain = `
 services: [{name: echo, host: echo, port: 8080}]
 routes: [{name: all, service: echo, hosts: [HOST]}]
 `
-
-// An API described with OpenAPI becomes a server of tools for agents.
-func TestMCP(t *testing.T) {
-	const document = `
-openapi: 3.0.3
-paths:
-  /orders/{id}:
-    get:
-      operationId: getOrder
-      parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
-      - {name: tag, in: query, schema: {type: array, items: {type: string}}}
-    delete: {operationId: deleteOrder}
-  /status/{code}:
-    get: {operationId: getStatus}
-  /admin:
-    get: {operationId: getAdmin}
-`
-	proposed := manage(t, "POST", "/v1/mcp/tools", document, 200)["tools"].([]any)
-	proposed[0].(map[string]any)["view"] = "data"
-	tools, err := json.Marshal(proposed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := workspace(t, `
-services: [{name: echo, host: echo, port: 8080}]
-routes:
-  - {name: api, service: echo, hosts: [HOST], paths: [/api]}
-  - {name: admin, service: echo, hosts: [HOST], paths: [/api/admin]}
-plugins:
-  - {name: tools, plugin: mcp, route: api, config: {tools: `+string(tools)+`}}
-`)
-	ask := func(method, params string, headers map[string]string) string {
-		t.Helper()
-		body := `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":` + params + `}`
-		response, answer := send(t, host, "POST", "/api/mcp", body, headers)
-		if response.StatusCode != 200 {
-			t.Errorf("%s: got %d: %s", method, response.StatusCode, answer)
-		}
-		return answer
-	}
-	result := func(answer string) (text string, failed bool) {
-		t.Helper()
-		var message struct {
-			Result struct {
-				Content []struct{ Text string }
-				IsError bool
-			}
-		}
-		if err := json.Unmarshal([]byte(answer), &message); err != nil || len(message.Result.Content) != 1 {
-			t.Fatalf("%v: %s", err, answer)
-		}
-		return message.Result.Content[0].Text, message.Result.IsError
-	}
-
-	if got := ask("initialize", `{"protocolVersion":"2025-11-25"}`, nil); !strings.Contains(got, `"protocolVersion":"2025-11-25"`) {
-		t.Errorf("got %s", got)
-	}
-	// Neither the tools that write, nor what belongs to another route.
-	got := ask("tools/list", "{}", nil)
-	if !strings.Contains(got, "getOrder") || strings.Contains(got, "deleteOrder") || strings.Contains(got, "getAdmin") {
-		t.Errorf("got %s", got)
-	}
-
-	if got := ask("resources/read", `{"uri":"ui://soaig/data"}`, nil); !strings.Contains(got, "<!doctype html>") {
-		t.Errorf("got %s", got)
-	}
-
-	modern := map[string]string{"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "getOrder"}
-	text, failed := result(ask("tools/call", `{"name":"getOrder","arguments":{"id":"a/b","tag":["x","y"]},"_meta":{
-		"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}`, modern))
-	if e := decode(t, text); failed || e.Method != "GET" || e.URI != "/orders/a%2Fb?tag=x&tag=y" || e.Body != "" {
-		t.Errorf("got %s", text)
-	}
-	for _, code := range []string{"204", "404", "503"} {
-		text, failed := result(ask("tools/call", `{"name":"getStatus","arguments":{"code":"`+code+`"}}`, nil))
-		if !strings.Contains(text, code) || failed != (code != "204") {
-			t.Errorf("%s: got %v %s", code, failed, text)
-		}
-	}
-	if _, failed := result(ask("tools/call", `{"name":"getAdmin"}`, nil)); !failed {
-		t.Error("a tool reached another route")
-	}
-}
-
-// Each consumer sees and calls its own tools, and nobody goes around them.
-func TestToolsByConsumer(t *testing.T) {
-	digest := func(key string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(key))) }
-	host := workspace(t, `
-services: [{name: echo, host: echo, port: 8080}]
-routes: [{name: api, service: echo, hosts: [HOST], paths: [/api]}]
-consumers: [{name: reader}, {name: boss, groups: [admins]}]
-keys:
-  - {name: reader, consumer: reader, sha256: `+digest("tool-acl-reader")+`}
-  - {name: boss, consumer: boss, sha256: `+digest("tool-acl-boss")+`}
-plugins:
-  - {name: key, plugin: key-auth, route: api}
-  - name: rights
-    plugin: tool-acl
-    route: api
-    config: {everyone: [get_*], rules: [{groups: [admins], tools: [delete_order]}]}
-  - name: tools
-    plugin: mcp
-    route: api
-    config:
-      tools:
-        - {name: get_order, description: Reads an order., path: "/orders/{id}"}
-        - {name: delete_order, description: Deletes an order., method: DELETE, path: "/orders/{id}"}
-        - {name: export_orders, description: Exports the orders., path: /export}
-`)
-	for key, want := range map[string]struct {
-		tools   string
-		deletes bool
-	}{
-		"tool-acl-reader": {"[get_order]", false},
-		"tool-acl-boss":   {"[get_order delete_order]", true},
-	} {
-		headers := map[string]string{"X-API-Key": key}
-		_, answer := send(t, host, "POST", "/api/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, headers)
-		var list struct {
-			Result struct{ Tools []struct{ Name string } }
-		}
-		if err := json.Unmarshal([]byte(answer), &list); err != nil {
-			t.Fatalf("%v: %s", err, answer)
-		}
-		var names []string
-		for _, tool := range list.Result.Tools {
-			names = append(names, tool.Name)
-		}
-		if got := fmt.Sprint(names); got != want.tools {
-			t.Errorf("%s: got %s", key, got)
-		}
-		_, answer = send(t, host, "POST", "/api/mcp",
-			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_order","arguments":{"id":"42"}}}`, headers)
-		if got := strings.Contains(answer, `\"DELETE\"`); got != want.deletes || !got && !strings.Contains(answer, "Unknown tool: delete_order") {
-			t.Errorf("%s: got %s", key, answer)
-		}
-		if response, _ := send(t, host, "DELETE", "/api/orders/42", "", headers); response.StatusCode != http.StatusForbidden {
-			t.Errorf("%s: a direct call got %d", key, response.StatusCode)
-		}
-	}
-}
 
 func TestPortal(t *testing.T) {
 	response, page := call(t, http.MethodGet, admin+"/portal/", "", nil)
@@ -908,14 +792,7 @@ routes:
   - {name: closed, service: echo, hosts: [HOST], paths: [/closed]}
   - {name: small, service: echo, hosts: [HOST], paths: [/small]}
   - {name: changed, service: echo, hosts: [HOST], paths: [/changed]}
-  - {name: private, service: echo, hosts: [HOST], paths: [/private]}
-  - {name: french, service: echo, hosts: [HOST], paths: [/french]}
-  - {name: partner, service: echo, hosts: [HOST], paths: [/partner]}
 plugins:
-  # The tests run on a private network: tests/proxies.sh tries real countries.
-  - {name: private, plugin: geoip, route: private, config: {allow: [XX], header_name: X-Country}}
-  - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
-  - {name: partner, plugin: geoip, route: partner, config: {allow: [FR], never: [0.0.0.0/0]}}
   - {name: closed, plugin: ip-restriction, route: closed, config: {allow: [192.0.2.0/24]}}
   - {name: small, plugin: request-size-limiting, route: small, config: {max_bytes: 100000}}
   - name: request
@@ -928,17 +805,6 @@ plugins:
 `)
 	if response, body := send(t, host, "GET", "/closed", "", nil); response.StatusCode != 403 {
 		t.Errorf("got %d, %s", response.StatusCode, body)
-	}
-
-	if response, body := send(t, host, "GET", "/french", "", nil); response.StatusCode != 403 {
-		t.Errorf("got %d, %s", response.StatusCode, body)
-	}
-	if response, body := send(t, host, "GET", "/partner", "", nil); response.StatusCode != 200 {
-		t.Errorf("got %d, %s", response.StatusCode, body)
-	}
-	_, private := send(t, host, "GET", "/private", "", map[string]string{"X-Country": "FR"})
-	if country := decode(t, private).Headers["x-country"]; country != "XX" {
-		t.Errorf("got the country %q", country)
 	}
 
 	for size, want := range map[int]int{100000: 200, 100001: 413} {
@@ -958,38 +824,6 @@ plugins:
 	if response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Content-Type") != "" {
 		t.Errorf("%v", response.Header)
 	}
-}
-
-// The gateways tell the control plane where the requests come from.
-func TestTrafficByCountry(t *testing.T) {
-	host := workspace(t, `
-services: [{name: echo, host: echo, port: 8080}]
-routes:
-  - {name: open, service: echo, hosts: [HOST], paths: [/open]}
-  - {name: french, service: echo, hosts: [HOST], paths: [/french]}
-  - {name: silent, service: echo, hosts: [HOST], paths: [/silent]}
-plugins:
-  - {name: open, plugin: geoip, route: open}
-  - {name: french, plugin: geoip, route: french, config: {allow: [FR]}}
-`)
-	for _, path := range []string{"/open", "/french", "/silent"} {
-		send(t, host, "GET", path, "", nil)
-	}
-	var got []any
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		for _, item := range manage(t, "GET", "/v1/traffic/countries", "", 200)["items"].([]any) {
-			traffic := item.(map[string]any)
-			if traffic["workspace"] != "testtrafficbycountry" {
-				continue
-			}
-			got = append(got, traffic)
-			// The private network of the tests has no country.
-			if traffic["country"] == "XX" && traffic["requests"] == 2.0 {
-				return
-			}
-		}
-	}
-	t.Errorf("got %v", got)
 }
 
 func TestMock(t *testing.T) {
@@ -1128,44 +962,30 @@ routes: [{name: all, service: pair, hosts: [HOST]}]
 	eventually(true)
 }
 
-func TestLogsAndTraces(t *testing.T) {
+func TestLogs(t *testing.T) {
 	received := make(chan string, 100)
 	receiver := serve(t, func(_ http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		received <- r.URL.Path + " " + string(body)
+		received <- string(body)
 	})
 	host := workspace(t, `
 services: [{name: echo, host: echo, port: 8080}]
 routes: [{name: all, service: echo, hosts: [HOST]}]
-plugins:
-  - {name: logs, plugin: http-log, config: {url: "`+receiver+`/logs"}}
-  - {name: traces, plugin: opentelemetry, config: {endpoint: "`+receiver+`/v1/traces"}}
+plugins: [{name: logs, plugin: http-log, config: {url: "`+receiver+`/logs"}}]
 `)
-	const trace = "4bf92f3577b34da6a3ce929d0e0e4736"
-	_, body := send(t, host, "GET", "/a?token=secret", "", map[string]string{"Traceparent": "00-" + trace + "-00f067aa0ba902b7-01"})
-	if parent := decode(t, body).Headers["traceparent"]; !strings.HasPrefix(parent, "00-"+trace+"-") || strings.Contains(parent, "00f067aa0ba902b7") {
-		t.Errorf("the upstream got traceparent %q", parent)
-	}
-	missing := map[string][]string{
-		"/logs":      {`"path":"\/a"`, `"route":"all"`, `"status":200`, `"upstream":"`},
-		"/v1/traces": {`"traceId":"` + trace + `"`, `"parentSpanId":"00f067aa0ba902b7"`, `"name":"GET all"`},
-	}
-	for len(missing) > 0 {
-		select {
-		case message := <-received:
-			path, document, _ := strings.Cut(message, " ")
-			for _, want := range missing[path] {
-				if !strings.Contains(document, want) {
-					t.Errorf("%s: %s is missing in %s", path, want, document)
-				}
+	send(t, host, "GET", "/a?token=secret", "", nil)
+	select {
+	case document := <-received:
+		for _, want := range []string{`"path":"\/a"`, `"route":"all"`, `"status":200`, `"upstream":"`} {
+			if !strings.Contains(document, want) {
+				t.Errorf("%s is missing in %s", want, document)
 			}
-			if strings.Contains(document, "secret") {
-				t.Errorf("%s: the query must stay private: %s", path, document)
-			}
-			delete(missing, path)
-		case <-time.After(10 * time.Second):
-			t.Fatalf("nothing received on %v", missing)
 		}
+		if strings.Contains(document, "secret") {
+			t.Errorf("the query must stay private: %s", document)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing received")
 	}
 }
 
@@ -1203,92 +1023,6 @@ plugins:
 				t.Fatalf("%s: no entry came with the token", product.path)
 			}
 		}
-	}
-}
-
-func TestExchangesToFluentBit(t *testing.T) {
-	type message struct {
-		Headers   map[string]any `json:"headers"`
-		Query     map[string]any `json:"query"`
-		Body      string         `json:"body"`
-		Encoding  string         `json:"body_encoding"`
-		Truncated bool           `json:"body_truncated"`
-	}
-	type exchange struct {
-		Path     string  `json:"path"`
-		Status   int     `json:"status"`
-		Request  message `json:"request"`
-		Response message `json:"response"`
-	}
-	received := make(chan exchange, 100)
-	receiver := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		var exchanges []exchange
-		if err := json.NewDecoder(r.Body).Decode(&exchanges); err != nil {
-			t.Errorf("not a JSON array: %v", err)
-		}
-		for _, e := range exchanges {
-			received <- e
-		}
-		w.WriteHeader(http.StatusCreated)
-	})
-	answer := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("Set-Cookie", "session=secret")
-		_, _ = w.Write([]byte("first,"))
-		w.(http.Flusher).Flush()
-		_, _ = w.Write([]byte("last"))
-	})
-	target, err := url.Parse(answer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := workspace(t, `
-services: [{name: answer, host: `+target.Hostname()+`, port: `+target.Port()+`, max_body_size: 200000}]
-routes: [{name: all, service: answer, hosts: [HOST]}]
-plugins:
-  - {name: exchanges, plugin: fluent-bit, config: {url: "`+receiver+`/soaig", max_body_bytes: 50000}}
-`)
-	exchangeOf := func(path, body string) exchange {
-		t.Helper()
-		send(t, host, "POST", path, body, map[string]string{"Authorization": "Bearer secret", "X-Trace": "visible"})
-		select {
-		case e := <-received:
-			return e
-		case <-time.After(10 * time.Second):
-			t.Fatal("nothing received")
-			return exchange{}
-		}
-	}
-
-	got := exchangeOf("/a?token=secret&page=2", `{"id":1}`)
-	if got.Path != "/a" || got.Status != 200 || got.Request.Body != `{"id":1}` || got.Response.Body != "first,last" {
-		t.Errorf("got %+v", got)
-	}
-	if got.Request.Headers["x-trace"] != "visible" || got.Request.Query["page"] != "2" {
-		t.Errorf("the request is incomplete: %+v", got.Request)
-	}
-	for name, value := range map[string]any{
-		"authorization": got.Request.Headers["authorization"],
-		"token":         got.Request.Query["token"],
-		"set-cookie":    got.Response.Headers["set-cookie"],
-	} {
-		if value != "[hidden]" {
-			t.Errorf("%s must be hidden, got %v", name, value)
-		}
-	}
-
-	// nginx writes a body of this size to a file.
-	got = exchangeOf("/large", strings.Repeat("x", 100000))
-	if len(got.Request.Body) != 50000 || !got.Request.Truncated {
-		t.Errorf("got %d bytes, truncated: %v", len(got.Request.Body), got.Request.Truncated)
-	}
-	got = exchangeOf("/refused", strings.Repeat("x", 200001))
-	if got.Status != 413 || got.Request.Body != "" {
-		t.Errorf("got status %d and %d bytes", got.Status, len(got.Request.Body))
-	}
-	got = exchangeOf("/binary", "\xff\x00")
-	if got.Request.Body != "/wA=" || got.Request.Encoding != "base64" {
-		t.Errorf("got %+v", got.Request)
 	}
 }
 
@@ -1593,31 +1327,4 @@ plugins: [{name: key, plugin: key-auth}]
 		}
 	}
 	t.Errorf("got %s", got)
-}
-
-// Each answer of a service has its price, by consumer. A failure has none.
-func TestCosts(t *testing.T) {
-	host := workspace(t, `
-services: [{name: echo, host: echo, port: 8080}, {name: closed, host: echo, port: 1}]
-routes:
-  - {name: echo, service: echo, hosts: [HOST], paths: [/echo]}
-  - {name: closed, service: closed, hosts: [HOST], paths: [/closed]}
-consumers: [{name: mobile}, {name: partner}]
-plugins:
-  - {name: key, plugin: key-auth}
-  - {name: price, plugin: pricing, config: {price: 0.1}}
-  - {name: partner, plugin: pricing, consumer: partner, config: {price: 0.00001, currency: USD}}
-`)
-	name := strings.TrimSuffix(host, ".test")
-	for consumer, calls := range map[string]int{"mobile": 3, "partner": 2} {
-		key := manage(t, "POST", "/v1/workspaces/"+name+"/keys", `{"name":"`+consumer+`","consumer":"`+consumer+`"}`, 201)["key"].(string)
-		settle(t)
-		for range calls {
-			send(t, host, "GET", "/echo", "", map[string]string{"X-API-Key": key})
-			send(t, host, "GET", "/closed", "", map[string]string{"X-API-Key": key})
-			send(t, host, "GET", "/echo", "", nil)
-		}
-	}
-	const want = "echo,echo,mobile,0.1,EUR,3,0.3,,,,0\n" + "echo,echo,partner,0.00001,USD,2,0.00002,,,,0\n"
-	waitForCosts(t, name, want)
 }

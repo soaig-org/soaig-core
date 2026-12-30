@@ -3,11 +3,8 @@
 # go with each copy. The builds put them next to the programs.
 #
 #   licenses/collect.sh go PACKAGE...
-#   licenses/collect.sh rust FOLDER...    the folders of the crates
 #   licenses/collect.sh pod FOLDER        the documentation of OpenResty
-#   licenses/collect.sh texts NAME...     the files of licenses/texts
 set -eu
-texts=$(cd "$(dirname "$0")" && pwd)/texts
 
 # text NAME FILE: one text, below the name of what it covers.
 text() {
@@ -28,7 +25,7 @@ folder() {
 }
 
 missing() {
-  echo "$1 has no text of its license: add it in licenses/texts" >&2
+  echo "$1 has no text of its license" >&2
   exit 1
 }
 
@@ -37,28 +34,6 @@ go_modules() {
   modules=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' "$@")
   printf '%s\n' "$modules" | LC_ALL=C sort -u | while read -r name version path; do
     folder "$name $version" "$path" || missing "$name"
-  done
-}
-
-crates() {
-  # Without its tags, the list that comes with the compiler is a text like the others.
-  printf '\n================ The Rust standard library\n\n'
-  sed -e 's/<[^>]*>//g' -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e 's/&amp;/\&/g' \
-    "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" | grep -v '^[[:space:]]*$'
-  text "musl, the C library of the programs in Rust" "$texts/musl.txt"
-  trees=$(for crate in "$@"; do
-    (cd "$crate" && cargo tree --locked --edges normal --prefix none --format '{p}') || exit 1
-  done)
-  printf '%s\n' "$trees" | sed 's/ (.*//' | LC_ALL=C sort -u | while read -r name version; do
-    case $name in soaig-*) continue ;; esac
-    path=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -mindepth 2 -maxdepth 2 -name "$name-${version#v}")
-    case $name in
-      # Their packages do not hold the text of their repository.
-      jaq-*) text "$name $version" "$texts/jaq.txt" ;;
-      *) folder "$name $version" "$path" || missing "$name" ;;
-    esac
-    # Its detection of injections is a port of this library.
-    [ "$name" != zentinel-modsec ] || text "libinjection, in $name" "$texts/libinjection.txt"
   done
 }
 
@@ -78,8 +53,6 @@ language=$1
 shift
 case $language in
   go) go_modules "$@" ;;
-  rust) crates "$@" ;;
   pod) pods "$@" ;;
-  texts) for name in "$@"; do text "$name" "$texts/$name.txt"; done ;;
-  *) echo "Usage: licenses/collect.sh go|rust|pod|texts ..." >&2; exit 2 ;;
+  *) echo "Usage: licenses/collect.sh go|pod ..." >&2; exit 2 ;;
 esac

@@ -13,13 +13,16 @@ import (
 
 // offeredPlugin is a plugin of the marketplace, seen from this control plane.
 type offeredPlugin struct {
-	Name       string `json:"name"`
-	Summary    string `json:"summary"`
-	Category   string `json:"category"`
-	Author     string `json:"author"`
-	License    string `json:"license"`
-	Repository string `json:"repository"`
-	ThirdParty bool   `json:"third_party"`
+	Name        string `json:"name"`
+	Summary     string `json:"summary"`
+	Description string `json:"description,omitempty"`
+	Issues      string `json:"issues,omitempty"`
+	Logo        string `json:"logo,omitempty"`
+	Category    string `json:"category"`
+	Author      string `json:"author"`
+	License     string `json:"license"`
+	Repository  string `json:"repository"`
+	ThirdParty  bool   `json:"third_party"`
 	// Installed is the version that the gateways receive, if any.
 	Installed *string          `json:"installed"`
 	Versions  []offeredVersion `json:"versions"`
@@ -113,7 +116,7 @@ func (s *server) listMarketplace(w http.ResponseWriter, r *http.Request) error {
 	items := make([]offeredPlugin, 0, len(catalog.Plugins))
 	for _, p := range catalog.Plugins {
 		items = append(items, offeredPlugin{
-			Name: p.Name, Summary: p.Summary, Category: p.Category, Author: p.Author, License: p.License,
+			Name: p.Name, Summary: p.Summary, Description: p.Description, Issues: p.Issues, Logo: p.Logo, Category: p.Category, Author: p.Author, License: p.License,
 			Repository: p.Repository, ThirdParty: marketplace.ThirdParty(p.Repository),
 			Installed: versions[p.Name], Versions: s.offer(p.Versions),
 		})

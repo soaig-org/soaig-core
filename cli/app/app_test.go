@@ -65,7 +65,8 @@ func TestTools(t *testing.T) {
 	got.want(t, 0, "skipped GET /x y: its path")
 
 	const service = "format: soaig/v1\nservices: [{name: orders, host: orders.local}]\n"
-	run(t, nil, service+got.stdout, "validate", "-").want(t, 0, "valid: 1 services")
+	environment := map[string]string{"SOAIG_PLUGINS_DIR": "../../internal/testplugins"}
+	run(t, environment, service+got.stdout, "validate", "-").want(t, 0, "valid: 1 services")
 
 	run(t, nil, "swagger: 2", "tools", "orders", "-").want(t, 1, "-: this is a Swagger 2 document")
 	run(t, nil, "", "tools", "a b", "-").want(t, 1, "is not the name of a service")
@@ -114,7 +115,6 @@ func TestAdditionalPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(t, environment, file, "validate", "-").want(t, 1, "schema.json")
-	run(t, environment, file, "apply", "-").want(t, 1, "schema.json")
 }
 
 func TestCerts(t *testing.T) {
@@ -156,6 +156,11 @@ func TestApply(t *testing.T) {
 	status, answer = 200, `{"changes":[{"action":"create","kind":"service","name":"orders"}]}`
 	run(t, environment, "", "apply", example).want(t, 0, "create service/orders\n1 changes applied")
 	if query != "PUT /v1/workspaces/default/config Bearer secret" {
+		t.Error(query)
+	}
+	const installed = "format: soaig/v1\nworkspace: shop\nplugins: [{name: w, plugin: installed-on-the-control-plane}]"
+	run(t, environment, installed, "apply", "-").want(t, 0, "1 changes applied")
+	if !strings.HasPrefix(query, "PUT /v1/workspaces/shop/config ") {
 		t.Error(query)
 	}
 	run(t, environment, "", "apply", "--dry-run", example).want(t, 0, "1 changes to apply")

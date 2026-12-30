@@ -124,25 +124,23 @@ func lost(c container, codes []int, calls ...string) func(result) bool {
 }
 
 func gatewayFaults(c container) []fault {
-	const agent, firewall, mapper = "pgrep -x soaig-agent", "pgrep -x soaig-waf", "pgrep -x soaig-mapper"
+	const agent, engine = "pgrep -x soaig-agent", "pgrep -f '[e]ngine.conf'"
 	of := func(what, fails string) string { return what + " of " + c.service + " " + fails }
 	unavailable := []int{http.StatusServiceUnavailable}
 	// Time also stops for the timeouts: they have all passed when the gateway wakes up.
 	asleep := lost(c, []int{broken, late, http.StatusServiceUnavailable, http.StatusGatewayTimeout})
 	crash := stopped(c)
-	// A gateway that starts serves before its engines do: they refuse for an instant.
-	gone, starting := lost(c, []int{broken, late}), lost(c, unavailable, "inspected", "attack", "mapped")
-	crash.excuse = func(r result) bool { return gone(r) || starting(r) }
+	// A gateway that starts serves before its engine does: the plugin refuses for an instant.
+	gone, checks := lost(c, []int{broken, late}), lost(c, unavailable, "inspected", "attack", "mapped")
+	crash.excuse = func(r result) bool { return gone(r) || checks(r) }
 	return []fault{
 		crash,
 		{name: c.service + " freezes", place: c.service, begin: func() error { return c.do("pause") }, end: func() error { return c.do("unpause") }, excuse: asleep},
 		{name: of("a worker", "crashes"), place: c.service, begin: signal(c, "KILL", "pgrep -f 'nginx: worker' | head -n 1"), end: nothing, excuse: lost(c, []int{broken})},
 		{name: of("the agent", "crashes"), place: c.service, begin: signal(c, "KILL", agent), end: nothing},
 		{name: of("the agent", "freezes"), place: c.service, begin: signal(c, "STOP", agent), end: signal(c, "CONT", agent)},
-		{name: of("the engine of the firewall", "crashes"), place: c.service, begin: signal(c, "KILL", firewall), end: nothing, excuse: lost(c, unavailable, "inspected", "attack")},
-		{name: of("the engine of the firewall", "freezes"), place: c.service, begin: signal(c, "STOP", firewall), end: signal(c, "CONT", firewall), excuse: lost(c, unavailable, "inspected", "attack")},
-		{name: of("the engine of the filters", "crashes"), place: c.service, begin: signal(c, "KILL", mapper), end: nothing, excuse: lost(c, unavailable, "mapped")},
-		{name: of("the engine of the filters", "freezes"), place: c.service, begin: signal(c, "STOP", mapper), end: signal(c, "CONT", mapper), excuse: lost(c, unavailable, "mapped")},
+		{name: of("the engine", "crashes"), place: c.service, begin: signal(c, "KILL", engine), end: nothing, excuse: checks},
+		{name: of("the engine", "freezes"), place: c.service, begin: signal(c, "STOP", engine), end: signal(c, "CONT", engine), excuse: checks},
 	}
 }
 
@@ -152,7 +150,7 @@ func (w *world) loadFaults(c container, filling string) []fault {
 	small := &flood{gateway: c.service, clients: 1000, run: post("/inspected/", `{"note":"two apples"}`)}
 	large := &flood{gateway: c.service, clients: 300, run: post("/inspected/", `{"note":"`+strings.Repeat("two apples ", 10_000)+`"}`)}
 	uploads := &flood{gateway: c.service, clients: 20, run: post("/plain/", strings.Repeat("0123456789", 500_000))}
-	busy := lost(c, []int{http.StatusServiceUnavailable}, "inspected", "attack")
+	busy := lost(c, []int{http.StatusServiceUnavailable}, "inspected", "attack", "mapped")
 	return []fault{
 		{
 			name: "the disk of " + c.service + " is full", place: c.service,

@@ -3,6 +3,7 @@ package store_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 func pluginFiles(version, schema string) config.PluginFiles {
 	return config.PluginFiles{
 		Manifest: []byte("name: hello\nversion: " + version + "\nscopes: [global]\n"), Schema: []byte(schema),
+		Logo: []byte("<svg/>"),
 	}
 }
 
@@ -48,6 +50,9 @@ func TestInstalledPluginsArePublished(t *testing.T) {
 	known, err := other.Catalog(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(known.Plugins(), func(p config.PluginInfo) bool { return p.Name == "hello" }); known.Plugins()[i].Logo != "<svg/>" {
+		t.Errorf("the logo is %q", known.Plugins()[i].Logo)
 	}
 	name, spec, err := known.Normalize(config.KindPlugin, []byte(`{"name":"greet","plugin":"hello"}`))
 	if err != nil {

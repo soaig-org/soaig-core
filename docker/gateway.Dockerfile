@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Data plane: OpenResty, the Lua gateway, the official plugins, the agent that
-# receives the configuration and the engines of the plugins waf and data-mapper.
+# Data plane: OpenResty, the Lua gateway, its plugins and the agent that receives the
+# configuration. The other plugins are in https://github.com/soaig-org/soaig-marketplace
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
@@ -12,63 +12,13 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/soaig-agent ./cmd/gateway-commands \
  && ln -s soaig-agent /out/soaigctl
-RUN waf/rules.sh /waf-rules
 RUN mkdir /licenses \
  && cp LICENSE THIRD_PARTY.md /licenses/ \
  && licenses/collect.sh go ./cmd/gateway-commands > /licenses/go.txt
 
-# cargo-auditable writes the list of the crates in the programs, which the scans of the
-# image read. Not Rust 1.99 or later: its LLVM 23 compiles is_ascii_alphanumeric() to
-# slower code, and the engine of the plugin waf inspects 4% fewer requests. Measure again
-# before an update, and remove the limit from .github/dependabot.yml.
-FROM rust:1.98.1-alpine@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS rust
-RUN apk add --no-cache build-base \
- && cargo install --locked --version 0.7.8 cargo-auditable
-WORKDIR /src
-
-# Engine of the plugin waf.
-FROM rust AS waf
-COPY waf/Cargo.toml waf/Cargo.lock waf/rules.conf ./
-COPY waf/src src
-RUN cargo auditable build --release --locked
-COPY licenses licenses
-RUN licenses/collect.sh rust . > /licenses.txt
-
-# Engine of the plugin data-mapper. The same lines are in control-plane.Dockerfile.
-FROM rust AS mapper
-COPY mapper/Cargo.toml mapper/Cargo.lock ./
-COPY mapper/src src
-RUN cargo auditable build --release --locked
-COPY licenses licenses
-RUN licenses/collect.sh rust . > /licenses.txt
-
-# Folders of the plugins that have a program, for the packages of the marketplace. The
-# image does not hold them: docker build --target package-waf --output FOLDER .
-FROM scratch AS package-waf
-COPY plugins/waf /
-COPY --from=waf /src/target/release/soaig-waf /bin/
-COPY --from=waf /licenses.txt /
-COPY --from=build /waf-rules /rules
-
-FROM scratch AS package-data-mapper
-COPY plugins/data-mapper /
-COPY --from=mapper /src/target/release/soaig-mapper /bin/
-COPY --from=mapper /licenses.txt /
-
 # HTTP client of the gateway, v0.18.0.
 FROM scratch AS http-client
 ADD https://github.com/ledgetech/lua-resty-http.git#03995ff9a08194d48d446ed2fa099cd6de38fbef /
-
-# Countries of the addresses, for the plugin geoip. In the public domain (PDDL), see
-# docs/adr/0027-countries.md. It changes every day under the same name: this is the
-# only download without a fixed version.
-FROM scratch AS countries
-ADD --chmod=644 https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb /country.mmdb
-
-# Folder of the plugin geoip with its database, for the marketplace.
-FROM scratch AS package-geoip
-COPY plugins/geoip /
-COPY --from=countries /country.mmdb /
 
 # OpenResty without what the gateway never loads: three modules of nginx for images, XSLT
 # and GeoIP, which bring most of the libraries, the documentation and the tools. The rest
@@ -95,22 +45,6 @@ RUN apk upgrade --no-cache \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
 
-# Folder of the plugin compression with its libraries, for the marketplace: the image does
-# not have them, see docs/adr/0079-compressed-answers.md. Brotli has two libraries: the
-# first one looks for the other in its own folder.
-FROM system AS encoders
-RUN apk add --no-cache brotli-libs patchelf zstd-libs \
- && mkdir /lib-compression \
- && cp -L /usr/lib/libbrotlicommon.so.1 /usr/lib/libbrotlienc.so.1 /usr/lib/libzstd.so.1 /lib-compression/ \
- && patchelf --set-rpath '$ORIGIN' /lib-compression/libbrotlienc.so.1
-COPY licenses licenses
-RUN licenses/collect.sh texts brotli zstd > /licenses.txt
-
-FROM scratch AS package-compression
-COPY marketplace/plugins/compression /
-COPY --from=encoders /lib-compression /lib
-COPY --from=encoders /licenses.txt /
-
 FROM system AS gateway
 ENV PATH=$PATH:/usr/local/openresty/nginx/sbin:/usr/local/openresty/bin
 COPY --from=openresty /usr/local/openresty /usr/local/openresty
@@ -118,13 +52,7 @@ COPY --from=openresty /licenses.txt /usr/share/licenses/soaig/openresty.txt
 COPY --from=http-client /lib/resty /usr/local/openresty/site/lualib/resty
 COPY --from=http-client /LICENSE /usr/share/licenses/soaig/lua-resty-http.txt
 COPY --from=build /out/ /usr/local/bin/
-COPY --from=waf /src/target/release/soaig-waf /usr/local/bin/
-COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 COPY --from=build /licenses /usr/share/licenses/soaig
-COPY --from=waf /licenses.txt /usr/share/licenses/soaig/waf.txt
-COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt
-COPY --from=build /waf-rules /opt/soaig/waf-rules
-COPY --from=countries /country.mmdb /opt/soaig/geoip/country.mmdb
 COPY deploy/gateway-entrypoint.sh /usr/local/bin/soaig-gateway
 COPY deploy/gateway-engines.sh /usr/local/bin/soaig-engines
 COPY dataplane /opt/soaig/dataplane

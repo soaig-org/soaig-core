@@ -2,6 +2,11 @@ name: response-transformer
 version: 0.2.0
 author: Soaig
 summary: Changes the headers of responses.
+description: >-
+  Adds, replaces or removes headers in the answers. Use it to hide what a server says about
+  itself, or to add a security header to every answer, the ones of the gateway included. The
+  values are fixed. To change a JSON body, use data-mapper.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: transformation
 priority: 750
 phases: [header_filter]

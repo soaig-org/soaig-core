@@ -9,8 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +22,8 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/testdb"
-	"github.com/soaig-org/soaig-core/plugins"
+	"github.com/soaig-org/soaig-core/internal/testjq"
+	"github.com/soaig-org/soaig-core/internal/testplugins"
 )
 
 const token = "test-token-test-token-test-token"
@@ -53,7 +52,7 @@ func newHandler(t *testing.T, s adminapi.Store, now func() time.Time, addresses 
 
 func newCatalog(t *testing.T) *config.Catalog {
 	t.Helper()
-	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	catalog, err := config.NewCatalog(api.Schemas, testplugins.Folders()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,21 +313,21 @@ func TestConvertOpenAPI(t *testing.T) {
 	c.do("POST", "/v1/mcp/tools", "swagger: '2.0'", http.StatusUnprocessableEntity)
 }
 
+func TestMain(m *testing.M) { testjq.Main(m) }
+
 func TestTryFilter(t *testing.T) {
-	c := client{t: t, handler: handler(t, nil, nil)}
-	directory := t.TempDir()
-	t.Setenv("PATH", directory)
+	c := client{t: t, handler: handler(t, fakeStore{}, nil)}
 	const trial = `{"filter":".a","input":"{}"}`
 	c.do("POST", "/v1/filters/preview", trial, http.StatusServiceUnavailable)
 	for script, status := range map[string]int{`echo '{"output":"null"}'`: http.StatusOK, "echo no": http.StatusInternalServerError} {
-		if err := os.WriteFile(filepath.Join(directory, "soaig-mapper"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		c.handler = handler(t, fakeStore{filters: testjq.Program(t, script)}, nil)
 		if got := c.do("POST", "/v1/filters/preview", trial, status); status == http.StatusOK && got["output"] != "null" {
 			t.Errorf("got %v", got)
 		}
 	}
 	c.do("POST", "/v1/filters/preview", `{"code":"."}`, http.StatusUnprocessableEntity)
+	c.handler = handler(t, fakeStore{catalogError: errors.New("connection reset")}, nil)
+	c.do("POST", "/v1/filters/preview", trial, http.StatusInternalServerError)
 }
 
 // fakeStore has a fixed fleet, and fails on demand.
@@ -340,6 +339,9 @@ type fakeStore struct {
 	catalogError, installedError error
 
 	missingError error
+
+	// filters is the program of the plugin data-mapper, which is not installed without it.
+	filters []byte
 
 	costs  []store.Cost
 	months []store.CostMonth
@@ -365,7 +367,13 @@ func (f fakeStore) Catalog(context.Context) (*config.Catalog, error) {
 	if f.catalogError != nil {
 		return nil, f.catalogError
 	}
-	return config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	catalog, err := config.NewCatalog(api.Schemas, testplugins.Folders()...)
+	if err != nil || f.filters == nil {
+		return catalog, err
+	}
+	return catalog.With(map[string]config.PluginFiles{
+		"data-mapper": {Manifest: []byte("name: data-mapper"), Schema: []byte("{}"), Filters: f.filters},
+	})
 }
 
 func (f fakeStore) ServedHosts(context.Context, string) ([]string, error) { return nil, nil }

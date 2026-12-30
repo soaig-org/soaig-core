@@ -2,6 +2,12 @@ name: redirect
 version: 0.1.0
 author: Soaig
 summary: Sends the clients to another scheme, host or port.
+description: >-
+  Sends the clients to the same path at another scheme, host or port, for instance from HTTP to
+  HTTPS or from a former domain to the new one. Browsers remember a permanent redirect for a
+  long time: try a temporary one first. Behind a load balancer that ends HTTPS, set
+  SOAIG_TRUSTED_PROXIES to avoid an endless redirect.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: traffic
 priority: 1850
 phases: [access]

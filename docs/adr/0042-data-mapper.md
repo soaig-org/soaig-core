@@ -12,7 +12,7 @@ A prototype ran the same engine in two ways: inside nginx, as a library, and in 
 
 - The language is jq. It is public, documented and known, and people can try a filter without Soaig.
 - The filters run on [jaq](https://github.com/01mf02/jaq), a version of jq in Rust under the MIT license, whose security was audited twice. Its version is fixed: another one can give other results.
-- `soaig-mapper`, in [`mapper/`](../../mapper), keeps one process for each processor. A process runs one filter at a time. It ends when the filter goes past its deadline or takes more than 256 MiB, and its parent starts another one. There is no other way to stop a filter, and no need for unsafe code.
+- `soaig-mapper`, in [`plugins/data-mapper/source/`](https://github.com/soaig-org/soaig-marketplace/tree/main/plugins/data-mapper/source), keeps one process for each processor. A process runs one filter at a time. It ends when the filter goes past its deadline or takes more than 256 MiB, and its parent starts another one. There is no other way to stop a filter, and no need for unsafe code.
 - As `soaig-waf`, it starts with the first configuration that uses the plugin. The entrypoint and the SDK have one function for both.
 - A filter reads its document and nothing else. The functions of jq that read the environment or other documents, or that stop the process, are removed.
 - Documents are read and written by serde_json, not by jaq, which accepts and writes texts that are not JSON.

@@ -28,13 +28,17 @@ type Catalog struct {
 
 // Plugin is a plugin with its versions, the newest first.
 type Plugin struct {
-	Name       string    `json:"name"`
-	Summary    string    `json:"summary"`
-	Category   string    `json:"category"`
-	Author     string    `json:"author"`
-	License    string    `json:"license"`
-	Repository string    `json:"repository"`
-	Versions   []Version `json:"versions"`
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+	// A plugin whose versions are all older than these fields has none of the three.
+	Description string    `json:"description,omitempty"`
+	Issues      string    `json:"issues,omitempty"`
+	Logo        string    `json:"logo,omitempty"`
+	Category    string    `json:"category"`
+	Author      string    `json:"author"`
+	License     string    `json:"license"`
+	Repository  string    `json:"repository"`
+	Versions    []Version `json:"versions"`
 }
 
 // Version is a published version of a plugin.
