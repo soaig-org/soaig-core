@@ -20,6 +20,7 @@ A workspace can ask its clients for a certificate ([0072](0072-mutual-tls.md)) a
 - The gateways, their protocol and the format of the snapshots do not change.
 - Whoever has the database and `encryption.key` can sign clients of every workspace. Without `encryption.key`, nobody can sign or revoke, but the gateways keep serving. The way out is to replace the authority.
 - Whoever goes back to a version of the control plane without this feature loses what these authorities revoked, at the first change of the configuration.
-- An authority that is deleted takes the list of what it revoked with it. Its certificate must not come back in `client_authorities`, and nothing deletes it while a workspace uses it.
+- An authority that is deleted takes the list of what it revoked with it. Nothing deletes it while a workspace uses it, and `client_authorities` refuses for good an authority that was replaced or deleted. The clients that it revoked would come back otherwise, for instance from a page of the portal that was open before.
+- Whoever edits a workspace whose authority other workspaces use can let clients in there too.
 - The gateway does not tie a certificate to a consumer. A certificate opens the workspace, and an API key still tells who calls.
 - Not done, until someone needs them: renewal by the client itself (ACME, EST), and files in PKCS #12.

@@ -137,8 +137,46 @@ func forgetIssuer(ctx context.Context, tx pgx.Tx, workspace, former, next string
 	if _, err := tx.Exec(ctx, "UPDATE workspaces SET client_authorities = replace(client_authorities, $1, $2) WHERE strpos(client_authorities, $1) > 0", former, next); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "DELETE FROM client_issuers WHERE workspace = $1", workspace)
+	return retireIssuer(ctx, tx, workspace)
+}
+
+// retireIssuer removes the authority of a workspace, if any, with what it signed. Only its
+// certificate is kept, to refuse it for good.
+func retireIssuer(ctx context.Context, tx pgx.Tx, workspace string) error {
+	_, err := tx.Exec(ctx, `WITH retired AS (DELETE FROM client_issuers WHERE workspace = $1 RETURNING certificate)
+		INSERT INTO retired_client_issuers (certificate) SELECT certificate FROM retired`, workspace)
 	return err
+}
+
+// releaseIssuer retires the authority of a workspace that goes away, unless another
+// workspace needs it.
+func releaseIssuer(ctx context.Context, tx pgx.Tx, workspace string) error {
+	if err := lock(ctx, tx, writeLock); err != nil {
+		return err
+	}
+	lent, err := isLent(ctx, tx, workspace)
+	if err != nil {
+		return err
+	}
+	if lent {
+		return ErrAuthorityInUse
+	}
+	return retireIssuer(ctx, tx, workspace)
+}
+
+// refuseRetired refuses the authorities of a workspace when one was replaced or deleted: the
+// clients that it revoked would come back.
+func refuseRetired(ctx context.Context, q querier, authorities *string) error {
+	var retired bool
+	if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT FROM retired_client_issuers WHERE strpos($1, certificate) > 0)", authorities).Scan(&retired); err != nil {
+		return err
+	}
+	if retired {
+		return &config.ValidationError{Problems: []config.Problem{{
+			Path: "client_authorities", Message: "holds an authority of Soaig that was replaced or deleted: read the current one again",
+		}}}
+	}
+	return nil
 }
 
 // DeleteClientAuthority removes the authority of a workspace, with what it signed. It
@@ -155,7 +193,7 @@ func (s *Store) DeleteClientAuthority(ctx context.Context, workspace string) err
 		if before.Used {
 			return ErrAuthorityInUse
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM client_issuers WHERE workspace = $1", workspace); err != nil {
+		if err := retireIssuer(ctx, tx, workspace); err != nil {
 			return err
 		}
 		return record(ctx, tx, AuditEntry{

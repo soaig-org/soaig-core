@@ -13,6 +13,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/certificates"
+	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/keyring"
 	"github.com/soaig-org/soaig-core/internal/testcert"
 	"github.com/soaig-org/soaig-core/internal/testdb"
@@ -232,6 +233,41 @@ func TestAuthorityOfAnotherWorkspace(t *testing.T) {
 	}
 }
 
+// A form that was open before the change, or an old script, may send it again.
+func TestRetiredAuthoritiesDoNotComeBack(t *testing.T) {
+	s, ctx := shop(t, testdb.New(t), keyring.Generate()), t.Context()
+	own, retired := testcert.NewAuthority(t, "Own", nil).PEM, map[string]string{}
+	retired["replaced"] = authority(t, s, false).Certificate
+	check(t, s, new(retired["replaced"]))
+	retired["deleted"] = authority(t, s, true).Certificate
+	check(t, s, nil)
+	if err := s.DeleteClientAuthority(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	retired["gone with its workspace"] = authority(t, s, false).Certificate
+	if err := s.DeleteWorkspace(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	var invalid *config.ValidationError
+	for name, certificate := range retired {
+		both := own + certificate
+		if _, err := s.CreateWorkspace(ctx, "shop", store.Settings{ClientAuthorities: &both}); !errors.As(err, &invalid) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if _, err := s.CreateWorkspace(ctx, "shop", store.Settings{ClientAuthorities: &own}); err != nil {
+		t.Fatal(err)
+	}
+	current := own + authority(t, s, false).Certificate
+	check(t, s, &current)
+	for name, certificate := range retired {
+		_, err := s.UpdateWorkspace(ctx, "shop", func(w *store.Settings) { w.ClientAuthorities = &certificate })
+		if !errors.As(err, &invalid) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 func TestIssuerKeys(t *testing.T) {
 	url, first, second := testdb.New(t), keyring.Generate(), keyring.Generate()
 	s, ctx := shop(t, url, first), t.Context()
@@ -302,6 +338,7 @@ func TestClientCertificatesNeedTheDatabase(t *testing.T) {
 		fails     []string
 	}{
 		{"ALTER TABLE client_issuers RENAME TO other", []string{"authority", "create", "delete", "issue", "hosts", "workspace", "removal"}},
+		{"ALTER TABLE retired_client_issuers RENAME TO other", []string{"create", "delete", "workspace", "removal"}},
 		{"ALTER TABLE client_certificates RENAME TO other", []string{"list", "issue", "revoke", "hosts"}},
 		{"ALTER TABLE client_certificates RENAME COLUMN revoked_at TO other", []string{"list", "revoke"}},
 		{"ALTER TABLE client_issuers RENAME COLUMN revocation_number TO other", []string{"revoke"}},

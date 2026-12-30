@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,9 @@ func TestIssueClientCertificates(t *testing.T) {
 	editor.do("DELETE", revoked, "", http.StatusNotFound)
 	if replaced := admin.do("POST", authority, `{"replace":true}`, http.StatusCreated); replaced["used"] != true {
 		t.Errorf("got %v", replaced)
+	}
+	if got := message(admin.do("PUT", shop, "{"+authorities(created["certificate"].(string))+"}", http.StatusUnprocessableEntity)); !strings.Contains(got, "was replaced or deleted") {
+		t.Errorf("got %s", got)
 	}
 	admin.do("PUT", shop, `{"client_authorities":null}`, http.StatusOK)
 	editor.do("DELETE", authority, "", http.StatusForbidden)

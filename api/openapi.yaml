@@ -1967,7 +1967,7 @@ paths:
       operationId: deleteClientAuthority
       summary: Delete the authority of the clients
       description: Only an administrator may do this. The list of the certificates that it signed or revoked goes with
-        it, so never give it back to `client_authorities`. Refused while a workspace has it there.
+        it, so `client_authorities` refuses it from then on. Refused while a workspace has it there.
       responses:
         '204':
           description: Deleted.

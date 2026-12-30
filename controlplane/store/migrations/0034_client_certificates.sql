@@ -25,3 +25,10 @@ CREATE TABLE client_certificates (
     revoked_at timestamptz,
     PRIMARY KEY (workspace, serial)
 );
+
+-- The certificates, in PEM, of the authorities that were replaced or deleted, with their
+-- workspace or not. Nothing knows any more what they revoked: no workspace may use them again.
+CREATE TABLE retired_client_issuers (
+    certificate text NOT NULL,
+    retired_at  timestamptz NOT NULL DEFAULT now()
+);
