@@ -1,9 +1,9 @@
 name: cors
-version: 0.2.1
+version: 0.2.2
 author: Soaig
 summary: Lets browsers call an API from another origin.
 category: traffic
-priority: 2000
+priority: 2010
 phases: [access, header_filter]
 scopes: [global, service, route]
 protocols: [http, grpc]
