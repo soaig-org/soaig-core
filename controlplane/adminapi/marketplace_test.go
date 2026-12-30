@@ -98,6 +98,9 @@ func TestInstallPlugins(t *testing.T) {
 	m.add("hello", "0.1.0", someone, `{"type":"object","additionalProperties":false,"properties":{}}`)
 	m.add("hello", "0.2.0", someone, optional)
 	m.add("mock", "9.0.0", official, `{"type":"object","additionalProperties":false,"properties":{}}`)
+	hello := &m.catalog.Plugins[0]
+	hello.Description, hello.Issues, hello.Logo = "Greets everyone.", "https://example.com/issues", "<svg/>"
+	m.save()
 	c.handler = handlerWith(t, s, m.options)
 	const binding = `{"name":"greet","plugin":"hello"}`
 
@@ -127,6 +130,9 @@ func TestInstallPlugins(t *testing.T) {
 
 	offered := c.do("GET", "/v1/marketplace", "", http.StatusOK)["items"].([]any)
 	if first := offered[0].(map[string]any); first["installed"] != "0.2.0" || len(first["versions"].([]any)) != 2 {
+		t.Errorf("got %v", first)
+	}
+	if first := offered[0].(map[string]any); first["description"] != "Greets everyone." || first["issues"] != "https://example.com/issues" || first["logo"] != "<svg/>" {
 		t.Errorf("got %v", first)
 	}
 	if second := offered[1].(map[string]any); second["installed"] != nil || second["third_party"] != false {

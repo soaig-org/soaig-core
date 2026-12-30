@@ -2,6 +2,12 @@ name: ip-restriction
 version: 0.2.0
 author: Soaig
 summary: Allows or denies clients according to their address.
+description: >-
+  Allows or refuses clients according to their IP address, one by one or by network, before the
+  authentication. Use it to keep a back office for your offices, or to close the door to an
+  address. Behind a load balancer, set SOAIG_TRUSTED_PROXIES first: without it, every client has
+  the address of the load balancer.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: security
 priority: 1900
 phases: [access]

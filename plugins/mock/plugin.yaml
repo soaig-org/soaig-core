@@ -2,6 +2,11 @@ name: mock
 version: 0.1.2
 author: Soaig
 summary: Answers with a fixed response, without calling the service.
+description: >-
+  Answers with a fixed response, without calling the service. Use it to work on an application
+  before its API exists, or to try how it reacts to an error or to a slow answer. Authentication
+  and quotas still apply. Each route has one answer, which does not depend on the request.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: traffic
 priority: 700
 phases: [access]

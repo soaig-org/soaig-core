@@ -2,6 +2,12 @@ name: jwt
 version: 0.3.4
 author: Soaig
 summary: Identifies the consumer from a signed token, such as those of an OpenID Connect provider.
+description: >-
+  Identifies the consumer from a signed token, a JSON Web Token, that your identity provider
+  issued. It checks the signature, the issuer, the audience and the dates, without calling the
+  provider for each request. Set the audiences: without them, a token made for another
+  application is accepted too.
+issues: https://github.com/soaig-org/soaig-core/issues
 category: authentication
 priority: 1010
 phases: [access]

@@ -91,3 +91,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0085](0085-types-of-workspaces.md) | Say which workspaces serve production |
 | [0086](0086-benchmark-apart.md) | Keep the benchmark in a repository of its own |
 | [0087](0087-light-image.md) | Move the other plugins to the marketplace, with their code |
+| [0088](0088-presentation-of-plugins.md) | Let a plugin carry its description, its logo and its issues page |

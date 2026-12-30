@@ -62,14 +62,14 @@ func (s *Store) readCatalog(ctx context.Context, q querier) (*config.Catalog, er
 	if known := s.extended.Load(); known != nil && known.revision == revision {
 		return known.catalog, nil
 	}
-	rows, err := q.Query(ctx, "SELECT name, manifest, schema FROM installed_plugins")
+	rows, err := q.Query(ctx, "SELECT name, manifest, schema, logo FROM installed_plugins")
 	if err != nil {
 		return nil, err
 	}
 	installed := map[string]config.PluginFiles{}
 	var name string
 	var files config.PluginFiles
-	_, err = pgx.ForEachRow(rows, []any{&name, &files.Manifest, &files.Schema}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&name, &files.Manifest, &files.Schema, &files.Logo}, func() error {
 		installed[name] = files
 		files = config.PluginFiles{}
 		return nil
@@ -234,9 +234,9 @@ func replacePlugin(ctx context.Context, tx pgx.Tx, wanted *InstalledPlugin, file
 	if _, err := tx.Exec(ctx, "DELETE FROM installed_plugins WHERE name = $1", wanted.Name); err != nil {
 		return err
 	}
-	err := tx.QueryRow(ctx, `INSERT INTO installed_plugins (name, version, repository, manifest, schema, uploaded_by, workspaces)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING installed_at`,
-		wanted.Name, wanted.Version, wanted.Repository, files.Manifest, files.Schema, wanted.UploadedBy, wanted.Workspaces).
+	err := tx.QueryRow(ctx, `INSERT INTO installed_plugins (name, version, repository, manifest, schema, logo, uploaded_by, workspaces)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING installed_at`,
+		wanted.Name, wanted.Version, wanted.Repository, files.Manifest, files.Schema, files.Logo, wanted.UploadedBy, wanted.Workspaces).
 		Scan(&wanted.InstalledAt)
 	if err != nil {
 		return err

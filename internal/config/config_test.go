@@ -620,6 +620,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 		"invalid character":         {"a/plugin.yaml": manifest, "a/schema.json": file("x")},
 		"not a JSON object":         {"a/plugin.yaml": manifest, "a/schema.json": file("[]")},
 		"schema.json":               {"a/plugin.yaml": manifest, "a/schema.json": file(`{"type":3}`)},
+		"logo.svg":                  {"a/plugin.yaml": manifest, "a/schema.json": file("{}"), "a/logo.svg/b": file("")},
 	} {
 		_, err := config.NewCatalog(api.Schemas, append(testplugins.Folders(), folder)...)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -803,6 +804,21 @@ func TestPluginsHaveReadme(t *testing.T) {
 
 // besideRequests names the functions of a handler that are not phases of a request.
 var besideRequests = []string{"prepare", "secrets", "init", "every_second", "report"}
+
+// What the portal shows of a plugin comes from its folder.
+func TestImagePluginsPresentThemselves(t *testing.T) {
+	for _, info := range imageCatalog(t).Plugins() {
+		if len(info.Description) <= len(info.Summary) || len([]rune(info.Description)) > 1000 {
+			t.Errorf("%s: the description has %d characters", info.Name, len([]rune(info.Description)))
+		}
+		if info.Issues != "https://github.com/soaig-org/soaig-core/issues" {
+			t.Errorf("%s: problems are reported at %q", info.Name, info.Issues)
+		}
+		if !strings.HasPrefix(info.Logo, "<svg ") {
+			t.Errorf("%s: the logo is %q", info.Name, info.Logo)
+		}
+	}
+}
 
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
