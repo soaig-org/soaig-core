@@ -27,6 +27,13 @@
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
       },
       "default": []
+    },
+    "notes": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "contentMediaType": "text/plain",
+      "description": "What people should know about this consumer, on several lines. Everyone who reads the workspace sees it, so write no secret there. The gateways never receive it."
     }
   }
 }

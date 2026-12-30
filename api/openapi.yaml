@@ -4252,6 +4252,8 @@ components:
           $ref: schemas/service.json#/properties/client_certificate
         authorities:
           $ref: schemas/service.json#/properties/authorities
+        notes:
+          $ref: schemas/service.json#/properties/notes
     ServiceDocument:
       $ref: schemas/service.json
     Route:
@@ -4313,6 +4315,8 @@ components:
           $ref: schemas/route.json#/properties/write_timeout
         read_timeout:
           $ref: schemas/route.json#/properties/read_timeout
+        notes:
+          $ref: schemas/route.json#/properties/notes
     RouteDocument:
       $ref: schemas/route.json
     Consumer:
@@ -4347,6 +4351,8 @@ components:
           $ref: schemas/consumer.json#/properties/custom_id
         groups:
           $ref: schemas/consumer.json#/properties/groups
+        notes:
+          $ref: schemas/consumer.json#/properties/notes
     ConsumerDocument:
       $ref: schemas/consumer.json
     Key:
