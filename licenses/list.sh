@@ -65,7 +65,6 @@ jq -r '[.packages | to_entries[] | select(.value.dev or .value.devOptional)
   | "\(map(.name) | unique | join(", ")) | \(.[0].license)"' "$work/lock" > "$work/portal-tools"
 docker build --quiet --file docker/gateway.Dockerfile --target system --iidfile "$work/system" . > /dev/null
 alpine "$(cat "$work/system")" > "$work/gateway"
-alpine "$(sed -n 's/^FROM \(postgres[^ ]*\).*/\1/p' docker/demo.Dockerfile)" > "$work/demo"
 
 for list in go waf mapper portal; do
   [ -s "$work/$list" ] || { echo "The list $list is empty" >&2; exit 1; }
@@ -84,8 +83,6 @@ done
   table Package "$work/portal"
   printf '\n## Alpine packages: image of the gateway\n'
   table Package "$work/gateway"
-  printf '\n## Alpine packages: image of the demonstration\n'
-  table Package "$work/demo"
   printf '\n## Tools that Soaig does not distribute\n\nThey build and test it. Their licenses do not reach what they produce.\n'
   table "Go modules of the comparison with Coraza" "$work/go-tests"
   table "Packages that build and test the portal" "$work/portal-tools"
