@@ -26,4 +26,3 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | [Natural Earth](https://www.naturalearthdata.com), map of the portal | Control plane | Public domain |
 | Standard libraries of [Go](https://go.dev) and [Rust](https://www.rust-lang.org), [musl](https://musl.libc.org) | Both | BSD-3-Clause, MIT OR Apache-2.0, MIT |
 | [Distroless](https://github.com/GoogleContainerTools/distroless), certificates and time zones of Debian | Control plane | Apache-2.0, and the ones in `/usr/share/doc` |
-| [PostgreSQL](https://www.postgresql.org), [gosu](https://github.com/tianon/gosu) | Demonstration | PostgreSQL, Apache-2.0 |
