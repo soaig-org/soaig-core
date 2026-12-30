@@ -20,7 +20,17 @@ Other ways that were tried or considered:
 
 ## Consequences
 
-- Less than 0.4 page fault for each new connection of TLS, whatever the start. On a virtual machine of 4 CPUs, where results vary, the gateway served 10 to 20% more requests with a new connection each, and 3 to 5% more on connections that stay open.
-- A gateway with one worker uses 6 to 8 MB more.
-- The image has two more packages: jemalloc, and libstdc++ that it needs.
+- On the reference machine (Apple M5 Pro, arm64), against 0.11.0:
+
+| | 1 CPU | 4 CPUs |
+| --- | --- | --- |
+| New connection of TLS for each request | +9.5% | +5.9% |
+| TLS, connections that stay open | +3.5% | +3.3% |
+| HTTP, connections that stay open | +16.5% | +4.7% |
+| Peak of memory at rest | 38 to 48 MB | 70 to 85 MB |
+| Peak of memory, new connections of TLS | 56 to 66 MB | 110 to 153 MB |
+
+- Almost no page fault is left: 0.03 or less for each request, against 0.1 to 5.
+- One arena, a smaller cache or a faster return of the memory to the kernel did not reduce the memory, except returning it at once, which brings the page faults back. The settings stay the default ones.
+- The image has two more packages, jemalloc and libstdc++ that it needs: 87.8 to 93.9 MB.
 - Two measures of the throughput of TLS can be compared again: the start does not decide any more.
