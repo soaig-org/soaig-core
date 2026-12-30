@@ -331,10 +331,11 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 	options := adminapi.Options{
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
+		SessionDuration: c.SessionDuration, IdleTimeout: c.IdleTimeout, HSTS: c.HSTS,
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
 		NewJoinToken:         deps.certificates.JoinToken,
-		Addresses:            c.Addresses, SessionDuration: c.SessionDuration, IdleTimeout: c.IdleTimeout, HSTS: c.HSTS, SingleSignOn: singleSignOn(c, deps.signer[0]), NewerRelease: updates.Newer,
+		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer[0]), NewerRelease: updates.Newer,
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}
