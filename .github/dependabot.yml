@@ -10,6 +10,9 @@ updates:
     directories: [/waf, /mapper]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    # The reason is in waf/Cargo.toml.
+    ignore:
+      - { dependency-name: quick-xml, versions: [">=0.42"] }
     groups:
       rust: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: github-actions
