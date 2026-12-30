@@ -139,6 +139,7 @@ The log begins with a seed. `./start.sh test chaos 1 <seed>` plays the same faul
 - A name says what a thing is, so that a comment only has to say why.
 - An error says what failed and with which value, and is handled once.
 - On the path of a request, nothing blocks and nothing is computed that could have been prepared when the configuration was loaded.
+- A task of the control plane that runs beside the requests starts with `guard.Keep`: a panic must not stop the others.
 - A new dependency is a last resort.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix: reject keys that have expired`, 72 characters at most. The types are feat, fix, docs, test, refactor, perf, build, ci and chore.

@@ -20,6 +20,7 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
+	"github.com/soaig-org/soaig-core/controlplane/guard"
 	"github.com/soaig-org/soaig-core/controlplane/issuer"
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
@@ -80,14 +81,14 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	options := adminOptions(c, deps, updates, logger)
 	admin := newAdminServer(options, deps.certificates.ServerTLS())
 	configSync := syncserver.New(syncOptions(c, deps, logger))
-	rpc := newSyncServer(deps.tls, configSync)
+	rpc := newSyncServer(deps.tls, configSync, logger)
 
 	// The first server that fails stops the others.
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go configSync.Run(ctx)
+	go guard.Keep(ctx, logger, "configuration sync", configSync.Run)
 	if c.UpdateCheck {
-		go updates.Run(ctx)
+		go guard.Keep(ctx, logger, "search of a new release", updates.Run)
 	}
 	watch(ctx, c, options, deps)
 	go func() { cancel(admin.Serve(listeners.admin)) }()
@@ -257,24 +258,25 @@ func (l *listeners) close() {
 // watch looks for problems, tells them, obtains the certificates and lets the gateways of
 // this machine join, until ctx ends.
 func watch(ctx context.Context, c Config, options adminapi.Options, deps *dependencies) {
-	s := deps.store
+	s, logger := deps.store, options.Logger
 	if c.JoinTokenFile != "" {
-		go localTokens{Config: c, authority: deps.certificates, store: s, logger: options.Logger}.write(ctx)
+		tokens := localTokens{Config: c, authority: deps.certificates, store: s, logger: logger}
+		go guard.Keep(ctx, logger, "join token", tokens.write)
 	}
 	if s.KeepsCertificates() {
-		go issuer.New(s, c.CertificateAuthority, internal.Version, options.Logger).Run(ctx)
+		go guard.Keep(ctx, logger, "automatic certificates", issuer.New(s, c.CertificateAuthority, internal.Version, logger).Run)
 	}
 	if c.Monitoring {
-		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: s, Logger: options.Logger}
-		go monitor.Run(ctx)
+		monitor := monitoring.Monitor{Observe: adminapi.NewObserver(options), Store: s, Logger: logger}
+		go guard.Keep(ctx, logger, "monitoring", monitor.Run)
 	}
 	if c.SMTP != nil {
-		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: options.Logger}
-		go sender.Run(ctx)
+		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: logger}
+		go guard.Keep(ctx, logger, "emails", sender.Run)
 	}
 	if c.SIEM != nil {
-		sender := siem.Sender{Store: s, SignIns: options.SignIns, Receiver: c.SIEM, Logger: options.Logger}
-		go sender.Run(ctx)
+		sender := siem.Sender{Store: s, SignIns: options.SignIns, Receiver: c.SIEM, Logger: logger}
+		go guard.Keep(ctx, logger, "SIEM", sender.Run)
 	}
 }
 
@@ -333,13 +335,13 @@ func openPortal(dir string, logger *slog.Logger) http.Handler {
 	return handler
 }
 
-func newSyncServer(tlsConfig *tls.Config, service syncpb.ConfigSyncServer) *grpc.Server {
-	server := grpc.NewServer(
+func newSyncServer(tlsConfig *tls.Config, service syncpb.ConfigSyncServer, logger *slog.Logger) *grpc.Server {
+	server := grpc.NewServer(append(syncserver.Recovery(logger),
 		grpc.Creds(syncserver.Credentials(tlsConfig)),
 		// Detects the nodes that vanished without closing their connection.
 		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 20 * time.Second, Timeout: 10 * time.Second}),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second, PermitWithoutStream: true}),
-	)
+	)...)
 	syncpb.RegisterConfigSyncServer(server, service)
 	return server
 }

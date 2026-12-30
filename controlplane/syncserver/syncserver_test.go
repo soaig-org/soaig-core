@@ -54,6 +54,8 @@ type fakeStore struct {
 	tokens     map[string]store.JoinToken
 	removed    []string
 	lostTokens error
+	// panicsIn is the method with a mistake, if any.
+	panicsIn string
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
 }
@@ -68,6 +70,14 @@ func (f *fakeStore) set(change func(*fakeStore)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	change(f)
+}
+
+func (f *fakeStore) mayPanic(method string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.panicsIn == method {
+		panic("a mistake in " + method)
+	}
 }
 
 func (f *fakeStore) UseJoinToken(_ context.Context, hash, _ string) (store.JoinToken, error) {
@@ -111,6 +121,7 @@ func (f *fakeStore) Listen(ctx context.Context, notify func()) error {
 }
 
 func (f *fakeStore) SaveDataPlane(_ context.Context, d store.DataPlane) error {
+	f.mayPanic("SaveDataPlane")
 	f.saved <- d
 	return errors.New("the disk is full") // logged, never fatal
 }
@@ -125,6 +136,7 @@ func (f *fakeStore) ForgetEphemeral(_ context.Context, silence time.Duration) er
 }
 
 func (f *fakeStore) SaveCosts(_ context.Context, r store.CostReport) error {
+	f.mayPanic("SaveCosts")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.costs = append(f.costs, r)
@@ -144,6 +156,7 @@ func (f *fakeStore) ForgetCostReports(context.Context) error {
 }
 
 func (f *fakeStore) RegisterCluster(_ context.Context, name string) error {
+	f.mayPanic("RegisterCluster")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.registered = append(f.registered, name)
@@ -242,7 +255,7 @@ func startIn(t *testing.T, dir string, f *fakeStore, pods syncserver.PodVerifier
 	server.SetRetryListen(time.Millisecond)
 	server.SetRefreshPeriod(10 * time.Millisecond)
 	server.SetCheckPeriod(10 * time.Millisecond)
-	rpc := grpc.NewServer(grpc.Creds(creds))
+	rpc := grpc.NewServer(append(syncserver.Recovery(slog.New(slog.DiscardHandler)), grpc.Creds(creds))...)
 	syncpb.RegisterConfigSyncServer(rpc, server)
 	go server.Run(t.Context())
 	if f.err == nil {
