@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -72,6 +73,9 @@ func NewReceiver(s Settings) (*Receiver, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
 }
+
+// Encrypted tells whether nobody on the way can read the events and the token.
+func (r *Receiver) Encrypted() bool { return strings.HasPrefix(strings.ToLower(r.url), "https://") }
 
 // token returns what goes in the header: the scheme of the format is for Authorization only.
 func (s Settings) token(header, scheme string) string {

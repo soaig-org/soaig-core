@@ -101,6 +101,27 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	}
 }
 
+func TestSignInsAreInTheLog(t *testing.T) {
+	var logs strings.Builder
+	_, s := newClient(t)
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) { o.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })}
+	c.signIn("ada", `"roles":{}`)
+	c.do("POST", "/v1/session", `{"name":"ada","password":"secret"}`, http.StatusUnauthorized)
+	c.do("POST", "/v1/session", `{"name":"secret","password":"x"}`, http.StatusUnauthorized)
+	for _, line := range []string{
+		`level=INFO msg="sign in" user=ada method=password client=192.0.2.1`,
+		`level=WARN msg="sign in refused" user=ada method=password client=192.0.2.1 reason=wrong_password`,
+		`level=WARN msg="sign in refused" user="" method=password client=192.0.2.1 reason=wrong_password`,
+	} {
+		if !strings.Contains(logs.String(), line) {
+			t.Errorf("%s is not in %s", line, &logs)
+		}
+	}
+	if strings.Contains(logs.String(), "secret") {
+		t.Errorf("what a stranger types is in %s", &logs)
+	}
+}
+
 func TestSecondFactorReachesTheSIEM(t *testing.T) {
 	var pass func() []string
 	p := newProtected(t, `["email"]`, func(o *adminapi.Options) {

@@ -62,10 +62,11 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_SMTP_FROM` | | Address that sends them. Required with a server |
 | `SOAIG_SMTP_USERNAME`, `SOAIG_SMTP_PASSWORD` | | Account on this server, if it asks for one |
 | `SOAIG_SMTP_TLS` | `on` | `off` accepts a server without TLS, and no password |
-| `SOAIG_SIEM_URL` | | Address that receives the security events: who signs in, who changes something, and the problems. Also turns `SOAIG_MONITORING` on |
+| `SOAIG_SIEM_URL` | | Address that receives the security events: who signs in, who changes something, and the problems. Also turns `SOAIG_MONITORING` on. An address in `http://` works, and the log warns at the start: the events and the token travel in clear |
 | `SOAIG_SIEM_FORMAT` | `json` | `json` for a JSON array, `splunk` or `datadog` |
 | `SOAIG_SIEM_TOKEN` | | Token of the receiver |
 | `SOAIG_SIEM_HEADER_NAME`, `SOAIG_SIEM_SCHEME` | | Header of the token and word before it, when the ones of the format do not fit. The scheme `none` is for the token alone |
+| `SOAIG_AUDIT_RETENTION_DAYS` | | Days that the audit log is kept, 7 or more, such as `365`. The older entries are deleted for good, once a day. Forever without it |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 | `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects and of the Gateway API manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
 

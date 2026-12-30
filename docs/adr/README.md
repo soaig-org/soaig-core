@@ -95,3 +95,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0089](0089-registry-of-github.md) | Publish the images on the registry of GitHub, under the organization |
 | [0090](0090-certificates-of-clients.md) | Sign the certificates of the clients of a workspace |
 | [0093](0093-passwords.md) | Ask administrators for longer passwords, refuse the easy ones, and hash with Argon2id |
+| [0094](0094-traces-of-access.md) | Log the sign-ins, and let the installation choose how long the audit log is kept |

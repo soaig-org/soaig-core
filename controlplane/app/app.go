@@ -285,7 +285,13 @@ func watch(ctx context.Context, c Config, options adminapi.Options, deps *depend
 		sender := alerts.Sender{Store: s, Send: c.SMTP.Send, Portal: portalAddress(c), Logger: logger}
 		tasks.Go(ctx, "emails", sender.Run)
 	}
+	if c.AuditRetention > 0 {
+		tasks.Go(ctx, "audit log", retention{store: s, age: c.AuditRetention, logger: logger}.run)
+	}
 	if c.SIEM != nil {
+		if !c.SIEM.Encrypted() {
+			logger.Warn("the SIEM is reached without TLS: anybody on the way reads the events and the token", "setting", "SOAIG_SIEM_URL")
+		}
 		sender := siem.Sender{Store: s, SignIns: options.SignIns, Receiver: c.SIEM, Logger: logger}
 		tasks.Go(ctx, "SIEM", sender.Run)
 	}
