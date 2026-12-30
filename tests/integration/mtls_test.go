@@ -248,7 +248,15 @@ func TestCertificateOfTheClients(t *testing.T) {
 	}
 	before := newVisitor(t, host, nil, member)
 	expect("before", before.get(host), "200")
+	returning := newVisitor(t, host, tls.NewLRUClientSessionCache(8), member)
+	expect("before, with a session", returning.get(host), "200")
 	require(root.PEM)
+
+	// Who resumes this session would not be asked for a certificate. Each worker learns it once.
+	eventually(t, "200", func() string {
+		returning.client.CloseIdleConnections()
+		return returning.get(host)
+	})
 
 	accepted := newVisitor(t, host, tls.NewLRUClientSessionCache(8), member)
 	expect("a member", accepted.get(host), "200")

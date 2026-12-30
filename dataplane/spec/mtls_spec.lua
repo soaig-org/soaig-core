@@ -1,5 +1,6 @@
 local ffi = require "ffi"
 local real_ssl = require "ngx.ssl"
+require "resty.openssl.ssl" -- declares SSL_SESSION
 
 ffi.cdef [[
   SSL_SESSION *SSL_SESSION_new(void);
@@ -8,7 +9,47 @@ ffi.cdef [[
   const SSL_METHOD *TLS_method(void);
   SSL_CTX *SSL_CTX_new(const SSL_METHOD *method);
   SSL *SSL_new(SSL_CTX *ctx);
+  int SSL_CTX_use_certificate(SSL_CTX *ctx, X509 *x);
+  int SSL_CTX_use_PrivateKey(SSL_CTX *ctx, EVP_PKEY *key);
+  long SSL_CTX_ctrl(SSL_CTX *ctx, int command, long number, void *pointer);
+  int BIO_new_bio_pair(BIO **one, size_t size, BIO **other, size_t other_size);
+  void SSL_set_bio(SSL *ssl, BIO *read, BIO *write);
+  void SSL_set_accept_state(SSL *ssl);
+  void SSL_set_connect_state(SSL *ssl);
+  int SSL_do_handshake(SSL *ssl);
+  SSL_SESSION *SSL_get1_session(SSL *ssl);
 ]]
+
+local SSL_CTRL_SET_MAX_PROTO_VERSION, TLS1_2 = 124, 0x0303
+
+--- One side of a connection. In TLS 1.2, the session is known at the end of the handshake.
+local function side(identity)
+  local ctx = ffi.C.SSL_CTX_new(ffi.C.TLS_method())
+  assert(ffi.C.SSL_CTX_ctrl(ctx, SSL_CTRL_SET_MAX_PROTO_VERSION, TLS1_2, nil) == 1)
+  assert(ffi.C.SSL_CTX_use_certificate(ctx, identity.certificate.ctx) == 1)
+  assert(ffi.C.SSL_CTX_use_PrivateKey(ctx, identity.key.ctx) == 1)
+  return ctx
+end
+
+--- Connects both sides in memory, with a session to resume if any.
+local function handshake(server, client, session)
+  local accepting, connecting, bios = ffi.C.SSL_new(server), ffi.C.SSL_new(client), ffi.new("BIO *[2]")
+  assert(ffi.C.BIO_new_bio_pair(bios, 0, bios + 1, 0) == 1)
+  ffi.C.SSL_set_bio(accepting, bios[0], bios[0])
+  ffi.C.SSL_set_bio(connecting, bios[1], bios[1])
+  ffi.C.SSL_set_accept_state(accepting)
+  ffi.C.SSL_set_connect_state(connecting)
+  if session then
+    assert(ffi.C.SSL_set_session(connecting, session) == 1)
+  end
+  local accepted, connected
+  for _ = 1, 5 do
+    connected = ffi.C.SSL_do_handshake(connecting)
+    accepted = ffi.C.SSL_do_handshake(accepting)
+  end
+  assert(accepted == 1 and connected == 1)
+  return accepting, ffi.C.SSL_get1_session(connecting)
+end
 
 --- A connection of OpenSSL with a session, as after a handshake.
 local function connection()
@@ -61,13 +102,22 @@ describe("mutual TLS", function()
         { workspace = "b", hosts = { "shared.test", "b.test" } }, { workspace = "a", hosts = { "shared.test" } },
         { workspace = "b", hosts = { "shared.test" } }, { workspace = "open", hosts = { "open.test" } }, { workspace = "a" },
       }
-      local hosts = mtls.compile_clients({ a = one, b = two }, routes)
+      local hosts = mtls.compile_clients({ a = one, b = two }, routes).hosts
       assert.equal(routes[1].client_rule, hosts["b.test"])
       assert.equal(routes[2].client_rule, hosts["shared.test"])
       assert.equal(routes[2].client_rule, routes[5].client_rule)
       assert.not_equal(routes[1].client_rule.context, routes[2].client_rule.context)
       assert.is_nil(routes[4].client_rule)
       assert.is_nil(hosts["open.test"])
+    end)
+
+    it("have another name when a host or an authority changes", function()
+      local function epoch(authority, ...)
+        return mtls.compile_clients({ a = authority }, { { workspace = "a", hosts = { ... } } }).epoch
+      end
+      assert.equal(epoch(one, "x.test", "y.test"), epoch(one, "y.test", "x.test"))
+      assert.not_equal(epoch(one, "x.test"), epoch(one, "x.test", "y.test"))
+      assert.not_equal(epoch(one, "x.test"), epoch(two, "x.test"))
     end)
 
     it("are refused with a damaged authority", function()
@@ -82,9 +132,10 @@ describe("mutual TLS", function()
 
     before_each(function()
       local routes = { { workspace = "a", hosts = { "api.test", "*.api.test", "*.b.api.test" } } }
-      rules = mtls.compile_clients({ a = helpers.certificate({ "ca" }) }, routes)
+      local compiled = mtls.compile_clients({ a = helpers.certificate({ "ca" }) }, routes)
+      rules = compiled.hosts
       rules["*.b.api.test"] = { authorities = "b", context = "b" }
-      snapshot = { client_rules = rules }
+      snapshot = { client_rules = compiled }
     end)
 
     it("asks for a certificate on the hosts that need one", function()
@@ -142,6 +193,41 @@ describe("mutual TLS", function()
       assert.same({ 403, "client_certificate_required" }, { unpack(refuse("NONE"), 1, 2) })
       assert.same({ 403, "client_certificate_refused" }, { unpack(refuse("FAILED:expired"), 1, 2) })
     end)
+  end)
+
+  it("stops the sessions that began under other rules", function()
+    local _, _, identity = helpers.certificate({ "a.test" })
+    local server, client = side(identity), side(identity)
+    local function is_resumed(session)
+      local accepted, next_session = handshake(server, client, session)
+      state.connection = accepted
+      return ffi.C.SSL_session_reused(accepted) == 1, next_session
+    end
+    local _, former = handshake(server, client)
+    assert.is_true(is_resumed(former))
+    ngx.var.ssl_client_verify = "NONE"
+    assert.equal(421, (mtls.refuse({ context = "a", epoch = "one" })))
+    local resumed, session = is_resumed(former)
+    assert.is_false(resumed)
+
+    -- A handshake is enough, on any host. The other sessions go on.
+    mtls.ask({ client_rules = { hosts = {}, epoch = "one" } })
+    assert.is_true(is_resumed(session))
+    mtls.ask({ client_rules = { hosts = {}, epoch = "two" } })
+    assert.is_false(is_resumed(session))
+    assert.is_nil(request.exited)
+
+    -- Without rules for a while, then with the same ones.
+    local function session_after(snapshot)
+      mtls.ask(snapshot)
+      return select(2, handshake(server, client))
+    end
+    local before = session_after({ client_rules = { hosts = {}, epoch = "two" } })
+    local between = session_after({})
+    assert.is_false(is_resumed(before))
+    assert.is_true(is_resumed(between))
+    mtls.ask({ client_rules = { hosts = {}, epoch = "two" } })
+    assert.is_false(is_resumed(between))
   end)
 
   describe("certificate for a service", function()

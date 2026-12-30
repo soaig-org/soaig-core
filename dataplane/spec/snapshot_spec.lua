@@ -102,7 +102,7 @@ describe("snapshot.build", function()
       services = { service({ protocol = "https", client_certificate = "partner", authorities = authority }) },
     }
     local built = snapshot.build(document)
-    assert.equal(built.routes[1].client_rule, built.client_rules["a.test"])
+    assert.equal(built.routes[1].client_rule, built.client_rules.hosts["a.test"])
     local secured = built.services.s1
     assert.equal("partner", secured.client_certificate)
     assert.is_not_nil(secured.trusted)
