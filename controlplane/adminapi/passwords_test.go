@@ -37,6 +37,23 @@ func TestEasyPasswordsAreRefused(t *testing.T) {
 	}
 }
 
+func TestAnotherPasswordIsComparedWithTheProfile(t *testing.T) {
+	c, _ := newClient(t)
+	c.do("POST", "/v1/users", `{"name":"ada","last_name":"Lovelace","password":"`+goodPassword+`"}`, http.StatusCreated)
+	change := func(user, profile, given string, status int) map[string]any {
+		t.Helper()
+		body := fmt.Sprintf(`{"administrator":false,"roles":{}%s,"password":%q}`, profile, given)
+		return c.do("PUT", "/v1/users/"+user, body, status)
+	}
+	for given, profile := range map[string]string{"Lovelace-2026!": "", "Hopper-Murray-26!": `,"last_name":"Hopper-Murray"`} {
+		if got := problem(change("ada", profile, given, http.StatusUnprocessableEntity)); got != "password" {
+			t.Errorf("%q is a problem of %q", given, got)
+		}
+	}
+	change("ada", `,"last_name":"Hopper-Murray"`, goodPassword, http.StatusOK)
+	change("bob", "", goodPassword, http.StatusNotFound)
+}
+
 func TestSignInRenewsAFormerHash(t *testing.T) {
 	c, s := newClient(t)
 	if _, err := s.CreateUser(t.Context(), "ada", store.Profile{}, store.Rights{}, formerHash); err != nil {

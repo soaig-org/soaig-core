@@ -142,7 +142,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	var hash string
 	if body.Password != nil {
-		holder := owner{rights.Administrator, []string{r.PathValue("name")}}
+		holder, err := s.holderAfter(r, body.ProfileUpdate, rights)
+		if err != nil {
+			return err
+		}
 		if err := holder.checkPassword("password", *body.Password); err != nil {
 			return err
 		}
@@ -154,6 +157,21 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	reply(w, http.StatusOK, updated)
 	return nil
+}
+
+// holderAfter is the owner of a password that changes together with their profile.
+func (s *server) holderAfter(r *http.Request, changes store.ProfileUpdate, rights store.Rights) (owner, error) {
+	user, err := s.Store.User(r.Context(), r.PathValue("name"))
+	if err != nil {
+		return owner{}, err
+	}
+	names := []string{user.Name, user.FirstName, user.LastName, user.Email}
+	for _, changed := range []*string{changes.FirstName, changes.LastName, changes.Email} {
+		if changed != nil {
+			names = append(names, *changed)
+		}
+	}
+	return owner{rights.Administrator, names}, nil
 }
 
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) error {
