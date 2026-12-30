@@ -187,5 +187,9 @@ if [ -n "${SOAIG_WATCH:-}" ]; then
   (soaig-watch "$SOAIG_WATCH" sh -c '[ ! -s /tmp/soaig/nginx.pid ] || kill -HUP "$(cat /tmp/soaig/nginx.pid)"') &
 fi
 
+# The allocator of musl returns memory to the kernel and asks for it again for many
+# connections of TLS. Without this library, as in the demonstration, nginx uses musl.
+export LD_PRELOAD=/usr/lib/libjemalloc.so.2
+
 # Becomes PID 1, so that signals reach nginx.
 exec openresty -p "$run" -c "$run/nginx.conf" -g 'daemon off;'

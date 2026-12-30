@@ -213,10 +213,12 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | busybox | GPL-2.0-only |
 | busybox-binsh | GPL-2.0-only |
 | ca-certificates-bundle | MPL-2.0 AND MIT |
+| jemalloc | BSD-2-Clause |
 | libapk | GPL-2.0-only |
 | libcrypto3 | Apache-2.0 |
 | libgcc | GPL-2.0-or-later AND LGPL-2.1-or-later |
 | libssl3 | Apache-2.0 |
+| libstdc++ | GPL-2.0-or-later AND LGPL-2.1-or-later |
 | musl | MIT |
 | musl-utils | MIT AND BSD-2-Clause AND GPL-2.0-or-later |
 | scanelf | GPL-2.0-only |
