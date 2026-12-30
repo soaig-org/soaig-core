@@ -82,3 +82,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0076](0076-memory-allocator.md) | Give jemalloc to nginx, in place of the allocator of musl |
 | [0078](0078-cache-rules.md) | Choose what the cache keeps with the conditions of the plugin waf, without regular expressions |
 | [0079](0079-compressed-answers.md) | Compress the answers in a plugin of the marketplace, which brings its libraries |
+| [0080](0080-limits-of-the-designs.md) | Keep the limits that the earlier designs chose |
