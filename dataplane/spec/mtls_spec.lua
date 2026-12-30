@@ -1,5 +1,9 @@
 local ffi = require "ffi"
+local bn = require "resty.openssl.bn"
+local crl = require "resty.openssl.x509.crl"
 local real_ssl = require "ngx.ssl"
+local revoked = require "resty.openssl.x509.revoked"
+local store = require "resty.openssl.x509.store"
 require "resty.openssl.ssl" -- declares SSL_SESSION
 
 ffi.cdef [[
@@ -12,6 +16,7 @@ ffi.cdef [[
   int SSL_CTX_use_certificate(SSL_CTX *ctx, X509 *x);
   int SSL_CTX_use_PrivateKey(SSL_CTX *ctx, EVP_PKEY *key);
   long SSL_CTX_ctrl(SSL_CTX *ctx, int command, long number, void *pointer);
+  void SSL_CTX_set_verify(SSL_CTX *ctx, int mode, void *callback);
   int BIO_new_bio_pair(BIO **one, size_t size, BIO **other, size_t other_size);
   void SSL_set_bio(SSL *ssl, BIO *read, BIO *write);
   void SSL_set_accept_state(SSL *ssl);
@@ -21,6 +26,7 @@ ffi.cdef [[
 ]]
 
 local SSL_CTRL_SET_MAX_PROTO_VERSION, TLS1_2 = 124, 0x0303
+local SSL_CTRL_SET_VERIFY_CERT_STORE = 106
 
 --- One side of a connection. In TLS 1.2, the session is known at the end of the handshake.
 local function side(identity)
@@ -58,6 +64,30 @@ local function connection()
   return ssl
 end
 
+--- The side of the server, once it checked this client with this root.
+local function check(client, root)
+  local server, trusted = side(root), store.new()
+  trusted:add(root.certificate)
+  ffi.C.SSL_CTX_set_verify(server, 1, nil)
+  -- 1 gives the store a reference of its own.
+  assert(ffi.C.SSL_CTX_ctrl(server, SSL_CTRL_SET_VERIFY_CERT_STORE, 1, trusted.ctx) == 1)
+  return (handshake(server, side(client)))
+end
+
+--- The list of an authority, with the certificates that it revokes.
+local function revoke(authority, ...)
+  local list = crl.new()
+  list:set_issuer_name(authority.certificate:get_subject_name())
+  list:set_version(2)
+  list:set_last_update(ngx.time() - 60)
+  list:set_next_update(ngx.time() - 1) -- a late list still counts
+  for _, identity in ipairs({ ... }) do
+    assert(list:add_revoked(assert(revoked.new(identity.certificate:get_serial_number(), ngx.time() - 60, 0))))
+  end
+  assert(list:sign(authority.key))
+  return list:to_PEM()
+end
+
 describe("mutual TLS", function()
   local mtls, certificates, request, calls, state
 
@@ -93,8 +123,8 @@ describe("mutual TLS", function()
     local one, two = helpers.certificate({ "one" }), helpers.certificate({ "two" })
 
     it("do not exist without authorities", function()
-      assert.is_nil(mtls.compile_clients(nil, {}))
-      assert.is_nil(mtls.compile_clients({}, {}))
+      assert.is_nil(mtls.compile_clients(nil, nil, {}))
+      assert.is_nil(mtls.compile_clients({}, nil, {}))
     end)
 
     it("follow the hosts of the routes", function()
@@ -102,7 +132,7 @@ describe("mutual TLS", function()
         { workspace = "b", hosts = { "shared.test", "b.test" } }, { workspace = "a", hosts = { "shared.test" } },
         { workspace = "b", hosts = { "shared.test" } }, { workspace = "open", hosts = { "open.test" } }, { workspace = "a" },
       }
-      local hosts = mtls.compile_clients({ a = one, b = two }, routes).hosts
+      local hosts = mtls.compile_clients({ a = one, b = two }, nil, routes).hosts
       assert.equal(routes[1].client_rule, hosts["b.test"])
       assert.equal(routes[2].client_rule, hosts["shared.test"])
       assert.equal(routes[2].client_rule, routes[5].client_rule)
@@ -113,7 +143,7 @@ describe("mutual TLS", function()
 
     it("have another name when a host or an authority changes", function()
       local function epoch(authority, ...)
-        return mtls.compile_clients({ a = authority }, { { workspace = "a", hosts = { ... } } }).epoch
+        return mtls.compile_clients({ a = authority }, nil, { { workspace = "a", hosts = { ... } } }).epoch
       end
       assert.equal(epoch(one, "x.test", "y.test"), epoch(one, "y.test", "x.test"))
       assert.not_equal(epoch(one, "x.test"), epoch(one, "x.test", "y.test"))
@@ -121,7 +151,7 @@ describe("mutual TLS", function()
     end)
 
     it("are refused with a damaged authority", function()
-      local rules, err = mtls.compile_clients({ a = "x" }, {})
+      local rules, err = mtls.compile_clients({ a = "x" }, nil, {})
       assert.is_nil(rules)
       assert.matches("^authorities of the clients of workspace 'a': ", err)
     end)
@@ -132,7 +162,7 @@ describe("mutual TLS", function()
 
     before_each(function()
       local routes = { { workspace = "a", hosts = { "api.test", "*.api.test", "*.b.api.test" } } }
-      local compiled = mtls.compile_clients({ a = helpers.certificate({ "ca" }) }, routes)
+      local compiled = mtls.compile_clients({ a = helpers.certificate({ "ca" }) }, nil, routes)
       rules = compiled.hosts
       rules["*.b.api.test"] = { authorities = "b", context = "b" }
       snapshot = { client_rules = compiled }
@@ -228,6 +258,56 @@ describe("mutual TLS", function()
     assert.is_true(is_resumed(between))
     mtls.ask({ client_rules = { hosts = {}, epoch = "two" } })
     assert.is_false(is_resumed(between))
+  end)
+
+  describe("revoked certificates", function()
+    local text, _, root = helpers.certificate({ "root" })
+    local _, _, middle = helpers.certificate({ "middle" }, root)
+    local _, _, client = helpers.certificate({ "client" }, root)
+    local _, _, distant = helpers.certificate({ "distant" }, middle)
+    local _, _, other = helpers.certificate({ "other" }, root)
+
+    local function refuse(identity, lists)
+      local rules = assert(mtls.compile_clients({ a = text }, lists and { a = lists }, { { workspace = "a", hosts = { "a.test" } } }))
+      state.connection, state.name = check(identity, root), "a.test"
+      mtls.ask({ client_rules = rules })
+      ngx.var.ssl_client_verify = "SUCCESS"
+      return select(2, mtls.refuse(rules.hosts["a.test"]))
+    end
+
+    for index, identity in ipairs({ root, middle, client, distant, other }) do
+      identity.certificate:set_serial_number(bn.new(100 + index))
+    end
+    for _, signed in ipairs({ { root, root }, { middle, root }, { client, root }, { distant, middle }, { other, root } }) do
+      signed[1].certificate:sign(signed[2].key)
+    end
+
+    it("are refused", function()
+      assert.is_nil(refuse(client))
+      assert.is_nil(refuse(client, revoke(root)))
+      assert.is_nil(refuse(client, revoke(root, other)))
+      -- The same number from another authority is another certificate.
+      assert.is_nil(refuse(client, revoke(middle, client)))
+      assert.equal("client_certificate_refused", refuse(client, revoke(root, other, client)))
+      assert.matches("revoked", request.logs[1].message)
+      assert.equal("client_certificate_refused", refuse(client, revoke(middle) .. revoke(root, client)))
+    end)
+
+    it("are refused when nobody knows what was checked", function()
+      local rule = { context = "a", revoked = {} }
+      state.name = "a.test"
+      mtls.ask({ client_rules = { hosts = { ["a.test"] = rule }, epoch = "a" } })
+      ngx.var.ssl_client_verify = "SUCCESS"
+      assert.equal(403, (mtls.refuse(rule)))
+    end)
+
+    it("come from lists that are read when the configuration is loaded", function()
+      for _, lists in ipairs({ "x", "-----BEGIN X509 CRL-----\nx\n-----END X509 CRL-----" }) do
+        local rules, err = mtls.compile_clients({ a = text }, { a = lists }, {})
+        assert.is_nil(rules)
+        assert.matches("^revocations of the clients of workspace 'a': ", err)
+      end
+    end)
   end)
 
   describe("certificate for a service", function()

@@ -94,6 +94,8 @@ paths:
                   $ref: '#/components/schemas/AutomaticCertificates'
                 client_authorities:
                   $ref: '#/components/schemas/ClientAuthorities'
+                client_revocations:
+                  $ref: '#/components/schemas/ClientRevocations'
       responses:
         '201':
           description: The new workspace.
@@ -159,6 +161,8 @@ paths:
                 - automatic_certificates
               - required:
                 - client_authorities
+              - required:
+                - client_revocations
               properties:
                 name:
                   type: string
@@ -173,6 +177,8 @@ paths:
                   $ref: '#/components/schemas/AutomaticCertificates'
                 client_authorities:
                   $ref: '#/components/schemas/ClientAuthorities'
+                client_revocations:
+                  $ref: '#/components/schemas/ClientRevocations'
       responses:
         '200':
           description: The workspace.
@@ -4512,6 +4518,14 @@ components:
       type:
       - string
       - 'null'
+    ClientRevocations:
+      description: The certificates that the authorities of `client_authorities` revoked, as version 2 lists (CRL) in
+        PEM, up to 256 KiB. The gateways refuse them with a 403, also on the connections that are already open. Each list
+        must be signed by one of these authorities. A list applies until you replace it, even after the date of its
+        next update. Null revokes nobody, and so does `client_authorities` once it is null.
+      type:
+      - string
+      - 'null'
     CertificatePurpose:
       description: What the gateways use the certificate for. `server` is for the hosts of the workspace. `client` is
         for the services that name it in `client_certificate`, and that check their clients.
@@ -4529,6 +4543,7 @@ components:
       - manager
       - automatic_certificates
       - client_authorities
+      - client_revocations
       - created_at
       properties:
         name:
@@ -4543,6 +4558,8 @@ components:
           $ref: '#/components/schemas/AutomaticCertificates'
         client_authorities:
           $ref: '#/components/schemas/ClientAuthorities'
+        client_revocations:
+          $ref: '#/components/schemas/ClientRevocations'
         manager_profile:
           type: object
           description: How to contact the manager, for everyone who may read the workspace. Absent without a manager.

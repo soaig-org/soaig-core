@@ -28,7 +28,7 @@ A plugin could not do this: the certificate is asked before there is a request, 
 
 - A gateway without mutual TLS compares one empty field for each request. A host with mutual TLS pays a complete handshake for each new connection.
 - It does not work behind a load balancer that ends TLS: the gateway then never sees the certificate.
-- There is no revocation list. To shut out one client, let its certificate expire, or change the authority. Give short lives to these certificates.
+- Only [0075](0075-revoked-clients.md) shuts out one client before its certificate expires. Give short lives to these certificates.
 - The certificate opens the door, it does not name a consumer: the plugins do it, as before.
 - Two workspaces that share a host and have different authorities do not work together: the first by name decides what the handshake asks, and the other refuses everyone.
 - A gateway that reads a file has no settings of workspaces, so it cannot ask for certificates. It can show one, from `SOAIG_SECRETS_DIR`.
