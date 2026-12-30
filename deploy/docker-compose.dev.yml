@@ -82,7 +82,7 @@ services:
       retries: 30
 
   valkey:
-    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    image: valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     command: [valkey-server, --save, "", --appendonly, "no"]
     restart: unless-stopped
 
