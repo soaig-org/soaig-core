@@ -307,3 +307,38 @@ func TestStatusRefused(t *testing.T) {
 		t.Errorf("got %s", log)
 	}
 }
+
+// The secret is right, and the control plane refuses its hosts, now or later.
+func TestRefusedCertificateOfGateway(t *testing.T) {
+	f := newFixture(t, store.Settings{Hosts: []string{"a.test"}})
+	secure := infrastructure + `
+kind: Gateway
+metadata: {namespace: shop, name: secure}
+spec:
+  gatewayClassName: soaig
+  listeners: [{name: tls, port: 443, protocol: HTTPS, tls: {certificateRefs: [{name: cert}]}}]
+---`
+	give := func(names ...string) {
+		chain, key := testcert.New(t, time.Now().AddDate(0, 1, 0), names...)
+		f.secret(map[string]any{"tls.crt": []byte(chain), "tls.key": []byte(key)})
+	}
+	want := func(programmed string) {
+		t.Helper()
+		f.follow(secure)
+		conditions := f.gateways[1].Status.Listeners[0].Conditions
+		if got := facts(conditions); got != strings.Replace(listenerWorks, "Programmed=True Programmed", programmed, 1) {
+			t.Errorf("got %s", got)
+		}
+		if strings.Contains(programmed, "False") && !strings.Contains(conditions[2].Message, "secret cert is not used: names no host of the workspace") {
+			t.Errorf("got %q", conditions[2].Message)
+		}
+	}
+	give("b.test")
+	want("Programmed=False Invalid")
+	give("a.test", "b.test") // one of them is enough
+	want("Programmed=True Programmed")
+	if _, err := f.store.UpdateWorkspace(t.Context(), "kubernetes", func(s *store.Settings) { s.Hosts = []string{"c.test"} }); err != nil {
+		t.Fatal(err)
+	}
+	want("Programmed=False Invalid")
+}

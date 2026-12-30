@@ -7,7 +7,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-ARG TARGETOS TARGETARCH VERSION=0.11.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.12.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/soaig-agent ./cmd/gateway-commands \
@@ -87,9 +87,10 @@ RUN rm -r licenses pod resty.index nginx/modules luajit/bin luajit/include pcre2
 
 # Its own stage for licenses/list.sh, which reads the packages.
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS system
-# With the security fixes published since the base image was built.
+# With the security fixes published since the base image was built. The entrypoint gives
+# jemalloc to nginx, see docs/adr/0076-memory-allocator.md.
 RUN apk upgrade --no-cache \
- && apk add --no-cache libgcc tzdata zlib \
+ && apk add --no-cache jemalloc libgcc tzdata zlib \
  && addgroup -g 65532 soaig \
  && adduser -D -H -u 65532 -G soaig -s /sbin/nologin soaig \
  && install -d -o soaig -g soaig /var/lib/soaig
