@@ -36,7 +36,7 @@ type ban struct {
 }
 
 // currentBans returns the bans that the gateways report, without the ones that were
-// lifted since: a report may be 10 seconds old. The gateways also remember the bans of a
+// lifted since: a report may be a few seconds old. The gateways also remember the bans of a
 // workspace that was deleted, until they end.
 func (s *server) currentBans(ctx context.Context) (map[bannedClient]ban, error) {
 	lifted, err := s.Store.LiftedBans(ctx)

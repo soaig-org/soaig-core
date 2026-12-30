@@ -32,8 +32,11 @@ type Config struct {
 	// Settings are the active ones of the whole gateway, which shares its environment.
 	Settings []settings.Setting
 
-	// Set by tests; they have sensible defaults.
+	// ReportPeriod is the delay between two reports to the control plane.
 	ReportPeriod time.Duration
+
+	// Set by tests; they have sensible defaults.
+
 	// RetryPeriod is the delay before a snapshot that failed is tried again.
 	RetryPeriod time.Duration
 	// RenewPeriod is the delay between two looks at the age of the certificate.
@@ -64,7 +67,6 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		// dataplane/soaig/runtime.lua reads this list in the same way.
 		AcceptsUploads: slices.Contains(strings.FieldsFunc(getenv("SOAIG_PLUGINS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) }), "uploaded"),
 		Settings:       settings.Read(settings.Gateway, getenv),
-		ReportPeriod:   10 * time.Second,
 		RetryPeriod:    10 * time.Second,
 		RenewPeriod:    time.Hour,
 		MinBackoff:     time.Second,
@@ -80,5 +82,14 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if c.MarketplaceKeys, err = marketplace.KeysFromEnv(getenv); err != nil {
 		return c, fmt.Errorf("SOAIG_MARKETPLACE_KEYS: %w", err)
 	}
-	return c, nil
+	c.ReportPeriod, err = reportPeriod(or("SOAIG_REPORT_PERIOD", "5s"))
+	return c, err
+}
+
+func reportPeriod(value string) (time.Duration, error) {
+	period, err := time.ParseDuration(value)
+	if err != nil || period < settings.MinReportPeriod || period > settings.MaxReportPeriod || period%time.Second != 0 {
+		return 0, fmt.Errorf("SOAIG_REPORT_PERIOD is %q: it must be a whole number of seconds from 1s to 60s, such as 5s", value)
+	}
+	return period, nil
 }

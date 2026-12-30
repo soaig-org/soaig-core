@@ -1,5 +1,14 @@
 package settings
 
+import "time"
+
+// Limits of SOAIG_REPORT_PERIOD. The figures of a report cover two minutes: with a longer
+// period, some would never be seen.
+const (
+	MinReportPeriod = time.Second
+	MaxReportPeriod = time.Minute
+)
+
 // Gateway lists the settings of a gateway that has a control plane. Most defaults are
 // applied by deploy/gateway-entrypoint.sh.
 var Gateway = []Definition{
@@ -9,6 +18,7 @@ var Gateway = []Definition{
 	{Name: "SOAIG_JOIN_TOKEN", Secret: true, Description: "Token with which the gateway obtained its certificate."},
 	{Name: "SOAIG_JOIN_TOKEN_FILE", Description: "File with this token, that the control plane writes."},
 	{Name: "SOAIG_TLS_DIR", Default: "/etc/soaig/tls", Description: "Folder with the certificates of the link between the gateways and the control plane."},
+	{Name: "SOAIG_REPORT_PERIOD", Default: "5s", Description: "Time between two reports to the control plane."},
 	{Name: "SOAIG_PLUGINS", Default: "bundled,installed", Description: "Plugins that may run."},
 	{Name: "SOAIG_MARKETPLACE_KEYS", Description: "Files with the public keys of other marketplaces than the one of Soaig."},
 	{Name: "SOAIG_HTTPS", Default: "off", Description: "Opens the port for HTTPS. It is on when there is a default certificate."},

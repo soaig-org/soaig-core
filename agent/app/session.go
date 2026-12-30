@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/internal"
@@ -39,6 +40,7 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 	status, version := a.gateway.status(ctx)
 	hello := &syncpb.Hello{
 		AgentVersion: internal.Version, SnapshotVersion: version, Cluster: a.Cluster, InstanceId: a.instance.id, Settings: active,
+		ReportPeriod: durationpb.New(a.ReportPeriod),
 	}
 	if a.instance.moved {
 		hello.SnapshotVersion = 0

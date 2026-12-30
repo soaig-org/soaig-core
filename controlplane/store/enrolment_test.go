@@ -111,6 +111,26 @@ func TestTokensOfManyGateways(t *testing.T) {
 	}
 }
 
+// A gateway that reports every minute may be silent for two.
+func TestSlowGatewayIsConnected(t *testing.T) {
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	for name, period := range map[string]time.Duration{"slow": time.Minute, "fast": 5 * time.Second} {
+		if err := s.SaveDataPlane(ctx, store.DataPlane{Name: name, Ephemeral: true, ReportPeriod: period}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute(t, url, "UPDATE data_planes SET last_seen_at = now() - interval '2 minutes'")
+	for name, want := range map[string]error{"slow": store.ErrConnected, "fast": nil} {
+		if _, err := s.CreateJoinToken(ctx, name, store.JoinToken{Name: name, ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, want) {
+			t.Errorf("a token for %s: got %v", name, err)
+		}
+		if err := s.RemoveDataPlane(ctx, name); !errors.Is(err, want) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 func TestRemoveDataPlane(t *testing.T) {
 	url := testdb.New(t)
 	s, ctx := open(t, url), t.Context()

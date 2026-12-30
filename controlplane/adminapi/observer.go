@@ -46,7 +46,7 @@ func (s *server) observeGateways(ctx context.Context, o *monitoring.Observation)
 	for _, node := range nodes {
 		o.Gateways = append(o.Gateways, monitoring.Gateway{
 			Name: node.Name, Cluster: node.Cluster, Ephemeral: node.Ephemeral, Silence: o.Now.Sub(node.LastSeenAt),
-			Online: !s.silent(node.LastSeenAt), Saturated: loadOf(node).Saturated,
+			Online: !s.silent(node.LastSeenAt, node.ReportPeriod), Saturated: loadOf(node).Saturated,
 			ConfigurationRefused: node.LastError != "", UpgradeNeeded: node.UpgradeNeeded,
 			Certificate: lifetimeOf(node.DataPlane), ReplacedCertificateEnd: node.ReplacedCertificateExpiresAt,
 		})

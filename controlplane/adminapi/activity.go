@@ -158,7 +158,7 @@ func (s *server) joinReports(
 	}
 	c := callerIn(ctx)
 	for _, latest := range reports {
-		if s.silent(latest.LastSeenAt) {
+		if s.silent(latest.LastSeenAt, latest.ReportPeriod) {
 			continue
 		}
 		err := add(latest, func(workspace string) bool {

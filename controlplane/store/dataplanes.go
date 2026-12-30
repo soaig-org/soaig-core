@@ -31,8 +31,22 @@ type DataPlane struct {
 	ReplacedCertificateExpiresAt *time.Time `json:"-"`
 	// Ephemeral data planes are forgotten when they stop reporting.
 	Ephemeral bool `json:"-"`
+	// ReportPeriod is the time between two reports.
+	ReportPeriod time.Duration `json:"-"`
 	// Settings are only for the administrators: GatewaySettings returns them.
 	Settings []settings.Setting `json:"-" db:"-"`
+}
+
+const (
+	// missedReports are normal: one is lost, or late.
+	missedReports = 3
+	// minSilence leaves the gateways the time to come back when the control plane restarts.
+	minSilence = 30 * time.Second
+)
+
+// LongestSilence is how long a gateway that works may say nothing.
+func LongestSilence(reportPeriod time.Duration) time.Duration {
+	return max(minSilence, missedReports*reportPeriod)
 }
 
 // SaveDataPlane records a report of a gateway, unless an administrator removed it: its
@@ -41,15 +55,15 @@ func (s *Store) SaveDataPlane(ctx context.Context, d DataPlane) error {
 	if len(d.Status) == 0 {
 		d.Status = json.RawMessage("{}")
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, cluster, agent_version, snapshot_version, last_error, status, certificate_starts_at, certificate_expires_at, certificate_line, replaced_certificate_expires_at, ephemeral, settings)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 WHERE NOT EXISTS (SELECT FROM removed_certificates WHERE line = $9)
+	_, err := s.pool.Exec(ctx, `INSERT INTO data_planes (name, cluster, agent_version, snapshot_version, last_error, status, certificate_starts_at, certificate_expires_at, certificate_line, replaced_certificate_expires_at, ephemeral, settings, report_period)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 WHERE NOT EXISTS (SELECT FROM removed_certificates WHERE line = $9)
 		ON CONFLICT (name) DO UPDATE SET cluster = excluded.cluster, agent_version = excluded.agent_version,
 			snapshot_version = excluded.snapshot_version, last_error = excluded.last_error,
 			status = excluded.status, certificate_starts_at = excluded.certificate_starts_at,
 			certificate_expires_at = excluded.certificate_expires_at, certificate_line = excluded.certificate_line,
 			replaced_certificate_expires_at = excluded.replaced_certificate_expires_at,
-			ephemeral = excluded.ephemeral, settings = excluded.settings, last_seen_at = now()`,
-		d.Name, d.Cluster, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.CertificateStartsAt, d.CertificateExpiresAt, d.CertificateLine, d.ReplacedCertificateExpiresAt, d.Ephemeral, d.Settings)
+			ephemeral = excluded.ephemeral, settings = excluded.settings, report_period = excluded.report_period, last_seen_at = now()`,
+		d.Name, d.Cluster, d.AgentVersion, d.SnapshotVersion, d.LastError, d.Status, d.CertificateStartsAt, d.CertificateExpiresAt, d.CertificateLine, d.ReplacedCertificateExpiresAt, d.Ephemeral, d.Settings, d.ReportPeriod)
 	return err
 }
 
@@ -70,7 +84,7 @@ func (s *Store) ForgetEphemeral(ctx context.Context, silence time.Duration) erro
 // DataPlanes lists the gateways that reported, by name.
 func (s *Store) DataPlanes(ctx context.Context) ([]DataPlane, error) {
 	// The activity names objects of every workspace: see the functions below.
-	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at, certificate_starts_at, certificate_expires_at, certificate_line, replaced_certificate_expires_at, ephemeral
+	rows, err := s.pool.Query(ctx, `SELECT name, cluster, agent_version, snapshot_version, last_error, status - 'activity', first_seen_at, last_seen_at, certificate_starts_at, certificate_expires_at, certificate_line, replaced_certificate_expires_at, ephemeral, report_period
 		FROM data_planes ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -98,32 +112,34 @@ func (s *Store) GatewaySettings(ctx context.Context) ([]GatewaySettings, error) 
 type Report struct {
 	Cluster    string
 	LastSeenAt time.Time
-	Content    json.RawMessage
+	// ReportPeriod is the time between two reports of this gateway.
+	ReportPeriod time.Duration
+	Content      json.RawMessage
 }
 
 // Activities returns what each gateway said of the services and the consumers.
 func (s *Store) Activities(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, (status->'activity') - 'findings' - 'budgets' - 'bans' - 'countries' - 'certificates' FROM data_planes WHERE status ? 'activity' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, report_period, (status->'activity') - 'findings' - 'budgets' - 'bans' - 'countries' - 'certificates' FROM data_planes WHERE status ? 'activity' ORDER BY name")
 }
 
 // Findings returns what the plugins of each gateway found suspicious.
 func (s *Store) Findings(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'findings' FROM data_planes WHERE status->'activity' ? 'findings' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, report_period, status->'activity'->'findings' FROM data_planes WHERE status->'activity' ? 'findings' ORDER BY name")
 }
 
 // TokenBudgets returns what the consumers used of their token budgets on each gateway.
 func (s *Store) TokenBudgets(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'budgets' FROM data_planes WHERE status->'activity' ? 'budgets' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, report_period, status->'activity'->'budgets' FROM data_planes WHERE status->'activity' ? 'budgets' ORDER BY name")
 }
 
 // Countries returns how many requests each gateway received from each country.
 func (s *Store) Countries(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'countries' FROM data_planes WHERE status->'activity' ? 'countries' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, report_period, status->'activity'->'countries' FROM data_planes WHERE status->'activity' ? 'countries' ORDER BY name")
 }
 
 // FileCertificates returns when the certificates that each gateway reads from files expire.
 func (s *Store) FileCertificates(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'certificates' FROM data_planes WHERE status->'activity' ? 'certificates' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, report_period, status->'activity'->'certificates' FROM data_planes WHERE status->'activity' ? 'certificates' ORDER BY name")
 }
 
 func (s *Store) reports(ctx context.Context, query string) ([]Report, error) {

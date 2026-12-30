@@ -1505,8 +1505,8 @@ paths:
       - Operations
       operationId: getActivity
       summary: Tell which services answer and which consumers use them
-      description: Joins what the gateways reported in the last 30 seconds, for the workspaces that the caller may read.
-        Each gateway reports every 10 seconds, 2000 services and 2000 pairs of a consumer and a service at most.
+      description: Joins the last report of each gateway that is not offline, for the workspaces that the caller may
+        read. Each one holds 2000 services and 2000 pairs of a consumer and a service at most.
       responses:
         '200':
           description: The activity, by workspace, then by name.
@@ -1553,8 +1553,8 @@ paths:
       operationId: getFindings
       summary: Tell what the plugins found suspicious in the requests
       description: Joins what the plugin `waf` of each gateway found in the last 24 hours, for the workspaces that the
-        caller may read. The gateways keep it in memory and report it every 10 seconds. A gateway that restarts forgets it,
-        and one that reported nothing for 30 seconds is left out.
+        caller may read. The gateways keep it in memory. A gateway that restarts forgets it, and one that is
+        offline is left out.
       responses:
         '200':
           description: The findings.
@@ -1603,8 +1603,7 @@ paths:
       summary: Tell what the consumers used of their token budgets
       description: Joins what the plugin `token-budget` of each gateway counts, for the workspaces that the caller may
         read. A consumer that made no call in the current window is missing, and so are the clients without consumer.
-        Each gateway reports every 10 seconds, 2000 budgets at most, the closest to their limit first. One that reported
-        nothing for 30 seconds is left out.
+        Each gateway reports 2000 budgets at most, the closest to their limit first. One that is offline is left out.
       parameters:
       - name: workspace
         in: query
@@ -1772,8 +1771,7 @@ paths:
       operationId: listBans
       summary: List the clients that the gateways refuse for a while
       description: Joins the bans that the plugin `waf` of each gateway decided, for the workspaces that the caller may
-        read. Each gateway reports every 10 seconds, the last 1000 bans at most. One that reported nothing for 30 seconds
-        is left out.
+        read. Each gateway reports the last 1000 bans at most. One that is offline is left out.
       parameters:
       - name: workspace
         in: query
@@ -1946,8 +1944,8 @@ paths:
       summary: Tell from which countries the requests come
       description: Joins what the plugin `geoip` of each gateway counted in the last hour, by steps of ten minutes, for the
         workspaces that the caller may read. Requests on a route without this plugin are missing. The ones that it refused
-        are there. Each gateway reports every 10 seconds, 2000 pairs of a workspace and a country at most. One that
-        reported nothing for 30 seconds is left out, and one that restarts forgets its counts.
+        are there. Each gateway reports 2000 pairs of a workspace and a country at most. One that is
+        offline is left out, and one that restarts forgets its counts.
       responses:
         '200':
           description: The countries, by workspace, then by cluster.
@@ -1972,7 +1970,7 @@ paths:
       summary: Tell what the calls of a month cost
       description: Adds the calls that the plugin `pricing` counted, and the tokens that the models consumed, for the
         workspaces that the caller may read. A call counts when a service received it and did not fail with a 5xx status.
-        Each gateway reports every 10 seconds.
+        The gateways report their counts at their own pace, the `report_period` of `/v1/data-planes`.
       parameters:
       - name: month
         in: query
@@ -2034,7 +2032,7 @@ paths:
       operationId: listCostBudgets
       summary: Tell what is spent of the budgets of this month
       description: Lists the budgets that the plugin `pricing` sets, for the workspaces that the caller may read, with the
-        cost of the calls that each one covers. The gateways report every 10 seconds.
+        cost of the calls that each one covers. The gateways report it at their own pace.
       parameters:
       - name: workspace
         in: query
@@ -4834,6 +4832,7 @@ components:
       - state
       - upgrade_needed
       - snapshot_version
+      - report_period
       - status
       - first_seen_at
       - last_seen_at
@@ -4849,7 +4848,12 @@ components:
           - healthy
           - outdated
           - offline
-          description: '`outdated`: runs another version of the configuration. `offline`: silent for 30 seconds.'
+          description: '`outdated`: runs another version of the configuration. `offline`: silent for three times its
+            `report_period`, and for 30 seconds at least.'
+        report_period:
+          type: integer
+          description: Seconds between two reports of the gateway, its `SOAIG_REPORT_PERIOD`. 10 for a version that has no
+            such setting.
         agent_version:
           type: string
           description: Version of Soaig that the gateway runs.

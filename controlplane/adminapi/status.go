@@ -11,9 +11,6 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
-// offlineAfter is three missed reports of a data plane.
-const offlineAfter = 30 * time.Second
-
 func (s *server) ready(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Store.Ping(r.Context()); err != nil {
 		return &apiError{http.StatusServiceUnavailable, "database_unavailable", "The database does not answer."}
@@ -36,15 +33,19 @@ type dataPlane struct {
 	State string `json:"state"`
 	// UpgradeNeeded is about the software, State about the configuration.
 	UpgradeNeeded bool `json:"upgrade_needed"`
+	// ReportSeconds is the time between two reports.
+	ReportSeconds int `json:"report_period"`
 }
 
 // silent tells whether a data plane missed its last reports.
-func (s *server) silent(lastSeenAt time.Time) bool { return s.Now().Sub(lastSeenAt) > offlineAfter }
+func (s *server) silent(lastSeenAt time.Time, reportPeriod time.Duration) bool {
+	return s.Now().Sub(lastSeenAt) > store.LongestSilence(reportPeriod)
+}
 
 // state compares a data plane with the published snapshot.
 func (s *server) state(node store.DataPlane, published uint64) string {
 	switch {
-	case s.silent(node.LastSeenAt):
+	case s.silent(node.LastSeenAt, node.ReportPeriod):
 		return "offline"
 	case node.SnapshotVersion != published:
 		return "outdated"
@@ -58,7 +59,7 @@ func (s *server) state(node store.DataPlane, published uint64) string {
 func (s *server) upgradeNeeded(node store.DataPlane) bool {
 	// A version that cannot be read, such as the name of a branch, is not compared.
 	running, wanted := "v"+node.AgentVersion, "v"+s.Version
-	return !s.silent(node.LastSeenAt) && semver.IsValid(running) && semver.Compare(running, wanted) < 0
+	return !s.silent(node.LastSeenAt, node.ReportPeriod) && semver.IsValid(running) && semver.Compare(running, wanted) < 0
 }
 
 // visibleDataPlanes lists the data planes that the caller may know.
@@ -107,6 +108,7 @@ func (s *server) fleet(ctx context.Context, wanted string) ([]dataPlane, uint64,
 		}
 		items = append(items, dataPlane{
 			DataPlane: node, State: s.state(node, snapshot.Version), UpgradeNeeded: s.upgradeNeeded(node),
+			ReportSeconds: int(node.ReportPeriod.Seconds()),
 		})
 	}
 	return items, snapshot.Version, nil

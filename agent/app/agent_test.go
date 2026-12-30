@@ -235,7 +235,7 @@ func TestSnapshots(t *testing.T) {
 	f.startGateway(t)
 	f.startAgent(t)
 	c := f.accept(t)
-	if got := c.hello(t); got.GetSnapshotVersion() != 0 || got.GetAgentVersion() == "" || string(got.GetSettings()) != `[{"name":"SOAIG_WORKERS","value":"4","changed":true,"hidden":false}]` {
+	if got := c.hello(t); got.GetSnapshotVersion() != 0 || got.GetAgentVersion() == "" || string(got.GetSettings()) != `[{"name":"SOAIG_WORKERS","value":"4","changed":true,"hidden":false}]` || got.GetReportPeriod().AsDuration() != f.config.ReportPeriod {
 		t.Errorf("%v", got)
 	}
 
@@ -541,11 +541,25 @@ func TestSilentControlPlane(t *testing.T) {
 	f.accept(t).hello(t)
 }
 
+func TestReportPeriod(t *testing.T) {
+	for value, want := range map[string]time.Duration{
+		"1s": time.Second, "30s": 30 * time.Second, "1m": time.Minute,
+		"0s": 0, "61s": 0, "-5s": 0, "1500ms": 0, "5": 0, "often": 0,
+	} {
+		c, err := app.ConfigFromEnv(func(name string) string {
+			return map[string]string{"SOAIG_CONTROL_PLANE": "cp:8005", "SOAIG_REPORT_PERIOD": value}[name]
+		})
+		if c.ReportPeriod != want || (err == nil) != (want != 0) {
+			t.Errorf("%s: %v, %v", value, c.ReportPeriod, err)
+		}
+	}
+}
+
 func TestSettings(t *testing.T) {
 	c, err := app.ConfigFromEnv(func(name string) string {
 		return map[string]string{"SOAIG_CONTROL_PLANE": "cp:8005", "SOAIG_TLS_DIR": "/tls"}[name]
 	})
-	if err != nil || c.TLSDir != "/tls" || c.Snapshot != "/var/lib/soaig/snapshot.json" || c.ReportPeriod == 0 || c.ConnectTimeout == 0 {
+	if err != nil || c.TLSDir != "/tls" || c.Snapshot != "/var/lib/soaig/snapshot.json" || c.ReportPeriod != 5*time.Second || c.ConnectTimeout == 0 {
 		t.Errorf("%+v, %v", c, err)
 	}
 	for value, want := range map[string]bool{"": false, "bundled,installed": false, "bundled, uploaded": true, "uploaded-files": false} {

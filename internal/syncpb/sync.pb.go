@@ -9,6 +9,7 @@ package syncpb
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -231,7 +232,10 @@ type Hello struct {
 	InstanceId string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	// JSON list of the active settings of the gateway, written by internal/settings. The
 	// secrets are not there, only whether they are set. Empty from an older agent.
-	Settings      []byte `protobuf:"bytes,5,opt,name=settings,proto3" json:"settings,omitempty"`
+	Settings []byte `protobuf:"bytes,5,opt,name=settings,proto3" json:"settings,omitempty"`
+	// Time between two reports, which tells how long a silence is normal. Absent from an older
+	// agent, which reports every ten seconds.
+	ReportPeriod  *durationpb.Duration `protobuf:"bytes,6,opt,name=report_period,json=reportPeriod,proto3" json:"report_period,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -297,6 +301,13 @@ func (x *Hello) GetInstanceId() string {
 func (x *Hello) GetSettings() []byte {
 	if x != nil {
 		return x.Settings
+	}
+	return nil
+}
+
+func (x *Hello) GetReportPeriod() *durationpb.Duration {
+	if x != nil {
+		return x.ReportPeriod
 	}
 	return nil
 }
@@ -532,7 +543,7 @@ func (x *Ack) GetError() string {
 	return ""
 }
 
-// State of the node, sent every ten seconds.
+// State of the node, sent once per report_period of Hello.
 type Report struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	SentAt          *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=sent_at,json=sentAt,proto3" json:"sent_at,omitempty"`
@@ -1088,7 +1099,7 @@ var File_soaig_sync_v1_sync_proto protoreflect.FileDescriptor
 
 const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\n" +
-	"\x18soaig/sync/v1/sync.proto\x12\rsoaig.sync.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa0\x01\n" +
+	"\x18soaig/sync/v1/sync.proto\x12\rsoaig.sync.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa0\x01\n" +
 	"\fAgentMessage\x12,\n" +
 	"\x05hello\x18\x01 \x01(\v2\x14.soaig.sync.v1.HelloH\x00R\x05hello\x12&\n" +
 	"\x03ack\x18\x02 \x01(\v2\x12.soaig.sync.v1.AckH\x00R\x03ack\x12/\n" +
@@ -1098,14 +1109,15 @@ const file_soaig_sync_v1_sync_proto_rawDesc = "" +
 	"\bsnapshot\x18\x01 \x01(\v2\x17.soaig.sync.v1.SnapshotH\x00R\bsnapshot\x12A\n" +
 	"\fcertificates\x18\x02 \x01(\v2\x1b.soaig.sync.v1.CertificatesH\x00R\fcertificates\x12?\n" +
 	"\fsigning_keys\x18\x03 \x01(\v2\x1a.soaig.sync.v1.SigningKeysH\x00R\vsigningKeysB\t\n" +
-	"\amessage\"\xae\x01\n" +
+	"\amessage\"\xee\x01\n" +
 	"\x05Hello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12)\n" +
 	"\x10snapshot_version\x18\x02 \x01(\x04R\x0fsnapshotVersion\x12\x18\n" +
 	"\acluster\x18\x03 \x01(\tR\acluster\x12\x1f\n" +
 	"\vinstance_id\x18\x04 \x01(\tR\n" +
 	"instanceId\x12\x1a\n" +
-	"\bsettings\x18\x05 \x01(\fR\bsettings\"V\n" +
+	"\bsettings\x18\x05 \x01(\fR\bsettings\x12>\n" +
+	"\rreport_period\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\freportPeriod\"V\n" +
 	"\bSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body\x12\x1c\n" +
@@ -1197,7 +1209,8 @@ var file_soaig_sync_v1_sync_proto_goTypes = []any{
 	(*RenewedCertificate)(nil),    // 13: soaig.sync.v1.RenewedCertificate
 	(*JoinRequest)(nil),           // 14: soaig.sync.v1.JoinRequest
 	(*Membership)(nil),            // 15: soaig.sync.v1.Membership
-	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 16: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
 }
 var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	2,  // 0: soaig.sync.v1.AgentMessage.hello:type_name -> soaig.sync.v1.Hello
@@ -1206,25 +1219,26 @@ var file_soaig_sync_v1_sync_proto_depIdxs = []int32{
 	3,  // 3: soaig.sync.v1.ControlMessage.snapshot:type_name -> soaig.sync.v1.Snapshot
 	4,  // 4: soaig.sync.v1.ControlMessage.certificates:type_name -> soaig.sync.v1.Certificates
 	5,  // 5: soaig.sync.v1.ControlMessage.signing_keys:type_name -> soaig.sync.v1.SigningKeys
-	16, // 6: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
-	16, // 7: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
-	16, // 8: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
-	16, // 9: soaig.sync.v1.Report.replaced_certificate_expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 10: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
-	8,  // 11: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
-	10, // 12: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
-	12, // 13: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
-	14, // 14: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
-	1,  // 15: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
-	9,  // 16: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
-	11, // 17: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
-	13, // 18: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
-	15, // 19: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	16, // 6: soaig.sync.v1.Hello.report_period:type_name -> google.protobuf.Duration
+	17, // 7: soaig.sync.v1.Report.sent_at:type_name -> google.protobuf.Timestamp
+	17, // 8: soaig.sync.v1.Report.certificate_expires_at:type_name -> google.protobuf.Timestamp
+	17, // 9: soaig.sync.v1.Report.certificate_starts_at:type_name -> google.protobuf.Timestamp
+	17, // 10: soaig.sync.v1.Report.replaced_certificate_expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 11: soaig.sync.v1.ConfigSync.Connect:input_type -> soaig.sync.v1.AgentMessage
+	8,  // 12: soaig.sync.v1.ConfigSync.ReportCosts:input_type -> soaig.sync.v1.Costs
+	10, // 13: soaig.sync.v1.ConfigSync.GetPackage:input_type -> soaig.sync.v1.PackageRequest
+	12, // 14: soaig.sync.v1.ConfigSync.RenewCertificate:input_type -> soaig.sync.v1.CertificateRequest
+	14, // 15: soaig.sync.v1.ConfigSync.Join:input_type -> soaig.sync.v1.JoinRequest
+	1,  // 16: soaig.sync.v1.ConfigSync.Connect:output_type -> soaig.sync.v1.ControlMessage
+	9,  // 17: soaig.sync.v1.ConfigSync.ReportCosts:output_type -> soaig.sync.v1.CostsSaved
+	11, // 18: soaig.sync.v1.ConfigSync.GetPackage:output_type -> soaig.sync.v1.Package
+	13, // 19: soaig.sync.v1.ConfigSync.RenewCertificate:output_type -> soaig.sync.v1.RenewedCertificate
+	15, // 20: soaig.sync.v1.ConfigSync.Join:output_type -> soaig.sync.v1.Membership
+	16, // [16:21] is the sub-list for method output_type
+	11, // [11:16] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_soaig_sync_v1_sync_proto_init() }

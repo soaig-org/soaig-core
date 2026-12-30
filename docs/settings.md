@@ -11,6 +11,7 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_JOIN_TOKEN` | | Token that gives the gateway its certificate, when it has none |
 | `SOAIG_JOIN_TOKEN_FILE` | | File that holds this token, written by the control plane of the same machine |
 | `SOAIG_CLUSTER` | | Cluster of this gateway. Its certificate or its service account must prove it. Not needed with a token |
+| `SOAIG_REPORT_PERIOD` | `5s` | Time between two reports to the control plane, from `1s` to `60s`. A shorter one shows the traffic sooner in the portal, a longer one spares the network and the database of a large fleet. The budgets that stop the calls follow it too. The gateway is offline after three missed reports, 30 seconds at least. Update the control plane before you choose more than `10s` |
 | `SOAIG_CONFIG` | | Declarative file, to run without control plane. Read at startup |
 | `SOAIG_PLUGINS` | `bundled,installed` | Plugins that may run: `bundled` for those of the image, `installed` for those that the control plane installs, `uploaded` for those that an administrator [sent as a file](https://soaig.org/marketplace/) and nobody signed, or names, such as `bundled,my-plugin`. Your own are read in `/etc/soaig/plugins/<name>`. One with the name of an official plugin replaces it, even with an older version: update the plugins that you installed when you update Soaig |
 | `SOAIG_TLS_CERTIFICATE`, `SOAIG_TLS_KEY` | | Files of the default public certificate |
