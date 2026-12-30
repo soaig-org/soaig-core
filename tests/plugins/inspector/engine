@@ -1,0 +1,9 @@
+#!/bin/sh
+# Starts the program of this plugin, on the socket $1: another nginx, that the image has.
+set -eu
+folder=$(dirname "$0")
+work=/tmp/$(basename "$1" .sock)
+rm -rf "$1" "$work"
+mkdir "$work"
+sed -e "s|SOCKET|$1|" -e "s|WORK|$work|" "$folder/engine.conf" > "$work/engine.conf"
+exec openresty -e /dev/stderr -p "$work" -c "$work/engine.conf"

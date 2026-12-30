@@ -10,7 +10,7 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/openapi"
-	"github.com/soaig-org/soaig-core/plugins"
+	"github.com/soaig-org/soaig-core/internal/testplugins"
 )
 
 func convert(t *testing.T, document string) *openapi.Result {
@@ -23,13 +23,13 @@ func convert(t *testing.T, document string) *openapi.Result {
 	return result
 }
 
-// check sends the tools through the validation of the mcp plugin.
+// check sends the tools through the validation of the plugin mcp.
 func check(t *testing.T, result *openapi.Result) {
 	t.Helper()
 	if len(result.Tools) == 0 {
 		return
 	}
-	catalog, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	catalog, err := config.NewCatalog(api.Schemas, testplugins.Folders()...)
 	if err != nil {
 		t.Fatal(err)
 	}

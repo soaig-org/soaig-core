@@ -110,11 +110,9 @@ plugins:
   - {name: quota, plugin: rate-limiting, config: {shared: true, limits: [{window: second, limit: 1000000}]}}
   - {name: round, plugin: response-transformer, config: {headers: {set: {X-Round: "%d"}}}}
   - {name: logs, plugin: http-log, config: {url: "http://services:8083/"}}
-  - {name: exchanges, plugin: fluent-bit, config: {url: "http://services:8083/"}}
-  - {name: traces, plugin: opentelemetry, config: {endpoint: "http://services:8083/", sampling_ratio: 0.1}}
-  - {name: firewall, plugin: waf, route: inspected, config: {mode: block, timeout: 1000}}
-  - {name: filter, plugin: data-mapper, route: mapped, config: {response: {filter: "del(.secret)"}}}
-`, workspace, sum([]byte(clientKey)), round)
+  - {name: firewall, plugin: inspector, route: inspected}
+  - {name: filter, plugin: inspector, route: mapped, config: {hide: "%s"}}
+`, workspace, sum([]byte(clientKey)), round, secret)
 }
 
 func manage(method, path, body string) (int, error) {
@@ -278,6 +276,9 @@ func TestChaos(t *testing.T) {
 	faults := slices.DeleteFunc(w.faults(), func(f fault) bool { return !strings.Contains(f.name, os.Getenv("SOAIG_CHAOS_ONLY")) })
 	began := time.Now()
 	if status, err := manage("POST", "/v1/workspaces", `{"name":"`+workspace+`"}`); err != nil && status != http.StatusConflict {
+		t.Fatal(err)
+	}
+	if _, err := manage("PUT", "/v1/installed-plugins/inspector", `{"version":"1.0.0"}`); err != nil {
 		t.Fatal(err)
 	}
 	d := &drill{T: t, world: w, traffic: &traffic{}}

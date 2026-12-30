@@ -22,7 +22,7 @@ import (
 	"github.com/soaig-org/soaig-core/internal/pki"
 	"github.com/soaig-org/soaig-core/internal/settings"
 	"github.com/soaig-org/soaig-core/internal/testdb"
-	"github.com/soaig-org/soaig-core/plugins"
+	"github.com/soaig-org/soaig-core/internal/testplugins"
 )
 
 var public, private, _ = ed25519.GenerateKey(nil)
@@ -61,7 +61,7 @@ func TestSigningKeyRotation(t *testing.T) {
 
 func catalog(t *testing.T) *config.Catalog {
 	t.Helper()
-	c, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
+	c, err := config.NewCatalog(api.Schemas, testplugins.Folders()...)
 	if err != nil {
 		t.Fatal(err)
 	}

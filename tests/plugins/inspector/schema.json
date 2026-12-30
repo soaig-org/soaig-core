@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "hide": { "type": "string", "description": "Text to remove from the answers, instead of a check of the requests." }
+  }
+}

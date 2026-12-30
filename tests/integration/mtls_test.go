@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,9 +28,6 @@ services:
   - {name: public, protocol: https, host: NAME, port: PORT, client_certificate: partner}
   - {name: misnamed, protocol: https, host: "ADDRESS", port: PORT, client_certificate: partner, authorities: ROOT}
   - {name: missing, protocol: https, host: NAME, port: PORT, client_certificate: missing, authorities: ROOT}
-  - {name: failing, protocol: https, host: NAME, port: PORT, path: /fail/1, client_certificate: local, authorities: ROOT}
-  - {name: failing-too, protocol: https, host: NAME, port: PORT, path: /fail/2, authorities: ROOT}
-  - {name: last, protocol: https, host: NAME, port: PORT, path: /last, client_certificate: partner, authorities: ROOT}
 routes:
   - {name: partner, service: partner, hosts: [HOST], paths: [/partner]}
   - {name: local, service: local, hosts: [HOST], paths: [/local]}
@@ -40,20 +36,11 @@ routes:
   - {name: public, service: public, hosts: [HOST], paths: [/public]}
   - {name: misnamed, service: misnamed, hosts: [HOST], paths: [/misnamed]}
   - {name: missing, service: missing, hosts: [HOST], paths: [/missing]}
-  - {name: kept, service: partner, hosts: [HOST], paths: [/kept]}
-  - {name: chain, service: failing, hosts: [HOST], paths: [/chain]}
-plugins:
-  - {name: kept, plugin: data-mapper, route: kept, config: {response: {filter: "{ client: . }"}}}
-  - name: chain
-    plugin: llm-proxy
-    route: chain
-    config: {format: openai, fallbacks: [{service: missing}, {service: failing-too}, {service: last}]}
 `
 
 // serveTLS starts a server that answers with the name of the client in its certificate, in
-// JSON, or with a failure under /fail. It returns its name, its port and its address, and
-// sends the failures and the last call of a chain to calls.
-func serveTLS(t *testing.T, authority *testcert.Authority, calls chan<- string) (name, port, address string) {
+// JSON. It returns its name, its port and its address.
+func serveTLS(t *testing.T, authority *testcert.Authority) (name, port, address string) {
 	t.Helper()
 	name, err := os.Hostname()
 	if err != nil {
@@ -72,12 +59,6 @@ func serveTLS(t *testing.T, authority *testcert.Authority, calls chan<- string) 
 			client = shown[0].Subject.CommonName
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if step, _, found := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/chat/completions"); found {
-			calls <- step + " " + client
-			if strings.HasPrefix(step, "fail") {
-				w.WriteHeader(http.StatusServiceUnavailable)
-			}
-		}
 		_, _ = io.WriteString(w, strconv.Quote(client))
 	})}
 	go func() { _ = server.Serve(listener) }()
@@ -119,8 +100,7 @@ func inJSON(t *testing.T, value any) string {
 // The gateway proves to a service who it is, and checks the service with its authorities.
 func TestCertificateForAService(t *testing.T) {
 	root, other := testcert.NewAuthority(t, "Root", nil), testcert.NewAuthority(t, "Other", nil)
-	calls := make(chan string, 10)
-	name, port, address := serveTLS(t, root, calls)
+	name, port, address := serveTLS(t, root)
 	host := workspace(t, strings.NewReplacer("NAME", name, "PORT", port, "ADDRESS", address,
 		"ROOT", inJSON(t, root.PEM), "OTHER", inJSON(t, other.PEM)).Replace(secured))
 	workspace := strings.TrimSuffix(host, ".test")
@@ -140,7 +120,7 @@ func TestCertificateForAService(t *testing.T) {
 	}
 
 	answers := map[string]string{
-		"/partner": `"from-the-database"`, "/local": `"from-a-file"`, "/nobody": `""`, "/kept": `{"client":"from-the-database"}`,
+		"/partner": `"from-the-database"`, "/local": `"from-a-file"`, "/nobody": `""`,
 	}
 	for path, want := range answers {
 		eventually(t, "200 "+want, func() string {
@@ -155,19 +135,6 @@ func TestCertificateForAService(t *testing.T) {
 				t.Fatalf("%s: got %q, want %q", path, body, want)
 			}
 		}
-	}
-	// Each service of a chain sees its own client, whatever the previous one has seen.
-	response, body := send(t, host, "POST", "/chain/chat/completions", `{"model":"a","messages":[]}`, map[string]string{"Content-Type": "application/json"})
-	if response.StatusCode != http.StatusOK || body != answers["/partner"] {
-		t.Errorf("got %d %s", response.StatusCode, body)
-	}
-	close(calls)
-	var got []string
-	for call := range calls {
-		got = append(got, call)
-	}
-	if !slices.Equal(got, []string{"fail/1 from-a-file", "fail/2 ", "last from-the-database"}) {
-		t.Errorf("got %q", got)
 	}
 	for path, want := range map[string]int{"/stranger": 502, "/public": 502, "/misnamed": 502, "/missing": 503} {
 		if response, body := send(t, host, "GET", path, "", nil); response.StatusCode != want {

@@ -13,22 +13,10 @@ WORKDIR /portal
 ADD https://github.com/soaig-org/soaig-portal.git#5eee8434adb2bfafde391d9e698b27881c378581 .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
-# Checks the filters of the plugin data-mapper. The same lines are in gateway.Dockerfile.
-FROM rust:1.98.1-alpine@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS mapper
-RUN apk add --no-cache build-base \
- && cargo install --locked --version 0.7.8 cargo-auditable
-WORKDIR /src
-COPY mapper/Cargo.toml mapper/Cargo.lock ./
-COPY mapper/src src
-RUN cargo auditable build --release --locked
-COPY licenses licenses
-RUN licenses/collect.sh rust . > /licenses.txt
-
 # Rebuilds and restarts when a mounted Go file changes.
 FROM source AS dev
 COPY deploy/watch.sh /usr/local/bin/soaig-watch
 COPY --from=portal /portal/dist /usr/share/soaig/portal
-COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 ENV GOCACHE=/var/cache/go-build
 # Compiled once here, so that the first start is quick for any user.
 RUN go build -o /dev/null ./cmd/soaig-control-plane && chmod -R a+rwX /var/cache/go-build
@@ -49,11 +37,9 @@ RUN mkdir /licenses \
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/soaig-control-plane /usr/local/bin/
-COPY --from=mapper /src/target/release/soaig-mapper /usr/local/bin/
 COPY --from=build --chown=65532:65532 /folders /etc/soaig
 COPY --from=portal /portal/dist /usr/share/soaig/portal
 COPY --from=build /licenses /usr/share/licenses/soaig
-COPY --from=mapper /licenses.txt /usr/share/licenses/soaig/data-mapper.txt
 EXPOSE 8001 8005
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --start-interval=1s CMD ["/usr/local/bin/soaig-control-plane", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/soaig-control-plane"]

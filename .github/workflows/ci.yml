@@ -48,14 +48,10 @@ jobs:
         with:
           version: v2.16.0
           args: --build-tags=integration,installed
-      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
-        with:
-          version: v2.16.0
-          working-directory: waf/reference
       - name: Shell scripts
-        run: shellcheck -x start.sh deploy/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh waf/*.sh mapper/*.sh licenses/*.sh
+        run: shellcheck -x start.sh deploy/*.sh tests/go.sh dataplane/spec/run.sh tools/*.sh tests/plugins/*/engine licenses/*.sh
       - name: go.mod is tidy
-        run: go mod tidy -diff && go -C waf/reference mod tidy -diff
+        run: go mod tidy -diff
       - name: Licenses of the dependencies
         run: licenses/list.sh --check
 
@@ -94,30 +90,6 @@ jobs:
           persist-credentials: false
       - name: Linter, unit tests and coverage
         run: ./start.sh test lua
-
-  waf:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Linter, tests, comparison with Coraza and coverage
-        run: ./start.sh test waf
-
-  mapper:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Linter, tests and coverage
-        run: ./start.sh test mapper
 
   stack:
     # "main" requires the check "stack".

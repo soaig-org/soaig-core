@@ -19,7 +19,7 @@ check() {
   [ "$size" -le "$(($3 * 1000000))" ] || failed="$failed $1"
 }
 
-check gateway "$1" 27
+check gateway "$1" 20
 check control-plane "$2" 12
 
 if [ -n "$failed" ]; then

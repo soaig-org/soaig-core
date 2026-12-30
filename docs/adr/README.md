@@ -90,3 +90,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0084](0084-filters-of-a-package.md) | Check the filters of data-mapper with the program of its package |
 | [0085](0085-types-of-workspaces.md) | Say which workspaces serve production |
 | [0086](0086-benchmark-apart.md) | Keep the benchmark in a repository of its own |
+| [0087](0087-light-image.md) | Move the other plugins to the marketplace, with their code |

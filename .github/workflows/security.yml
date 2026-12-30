@@ -38,9 +38,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Known vulnerabilities in the code that is called
-        run: |
-          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -C waf/reference ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   dependencies:
     if: github.event_name == 'pull_request'

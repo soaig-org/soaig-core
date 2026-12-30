@@ -10,7 +10,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/internal/config"
-	"github.com/soaig-org/soaig-core/plugins"
+	"github.com/soaig-org/soaig-core/internal/testplugins"
 )
 
 const llm = `
@@ -51,8 +51,8 @@ func TestPluginWithItsOwnPaths(t *testing.T) {
 }
 
 func TestOthersMayNameWhatAPluginBrings(t *testing.T) {
-	s := compile(t, parse(t, llm+`  - {name: quota, plugin: token-budget, route: llm, config: {budgets: [{window: day, tokens: 1}]}}`))
-	if got := names(s); got != "key-auth llm-proxy token-budget" {
+	s := compile(t, parse(t, llm+`  - {name: price, plugin: pricing, route: llm}`))
+	if got := names(s); got != "key-auth llm-proxy pricing" {
 		t.Errorf("plugins: %s", got)
 	}
 }
@@ -172,7 +172,7 @@ func TestManifestsThatProvide(t *testing.T) {
 			"mine/plugin.yaml": {Data: []byte("name: mine\nscopes: [paths, global]\n" + manifest)},
 			"mine/schema.json": {Data: []byte(schema)},
 		}
-		return config.NewCatalog(api.Schemas, append(plugins.Folders(""), folder)...)
+		return config.NewCatalog(api.Schemas, append(testplugins.Folders(), folder)...)
 	}
 	for _, manifest := range []string{"services: {a: {host: 3}}", "services: {a: {host: .nan}}", "guard: {plugin: nope}"} {
 		if _, err := load(manifest, "{}"); err == nil || !strings.Contains(err.Error(), "plugin mine: ") {
