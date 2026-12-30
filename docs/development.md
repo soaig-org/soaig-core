@@ -35,6 +35,8 @@ The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
+The plugin `compression` runs after all the others, on the parts of the answer that nginx sends. [`encoders.lua`](../marketplace/plugins/compression/encoders.lua) calls the libraries of gzip, Brotli and Zstandard. The image does not have this plugin: its package brings the libraries, see [ADR 0079](adr/0079-compressed-answers.md). [`client_headers.lua`](../dataplane/soaig/client_headers.lua) remembers which encodings the client accepts, when another plugin hides them from the service.
+
 The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](../plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](../plugins/semantic-cache/questions.lua) the ones that are close.
 
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
@@ -151,6 +153,8 @@ Each branch belongs to an issue of the repository, and is named after its type a
 **Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A field for people only, such as `notes`, stops before the snapshot. A test fails when the two contracts disagree.
 
 **Add an official plugin.** Create `plugins/<name>/` with `README.md`, `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, mark with `"x-soaig-entity": "service"` a field that names a service, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
+
+**Add a plugin that stays out of the image.** Create the same folder in `marketplace/plugins/<name>/`, and leave `BUNDLED` as it is. When it needs a library or a program, add a stage `package-<name>` to [`gateway.Dockerfile`](../docker/gateway.Dockerfile). [`tests/marketplace.sh`](../tests/marketplace.sh) installs it before its integration tests. [`compression`](../marketplace/plugins/compression) is an example.
 
 **Add an option to a plugin.** Give it a description, which the portal and the documentation show, with the names of values and of other options between backticks: a test fails without one. Give it a safe default when there is one. Name it like the ones of the other plugins:
 

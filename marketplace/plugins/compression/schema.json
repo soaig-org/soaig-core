@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soaig.org/schemas/v1/plugins/compression.json",
+  "title": "compression",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "encodings": {
+      "description": "Encodings to use, the preferred one first: `zstd` (Zstandard, the fastest), `br` (Brotli, often the smallest) and `gzip` (the one that every client knows). The client says which ones it accepts. When it prefers one, its choice comes first.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "enum": ["zstd", "br", "gzip"] },
+      "default": ["zstd", "br", "gzip"]
+    },
+    "level": {
+      "description": "`fast` takes the least time, `small` gives the smallest answers and takes several times more time and memory, and `balanced` is close to the best of both.",
+      "type": "string",
+      "enum": ["fast", "balanced", "small"],
+      "default": "balanced"
+    },
+    "types": {
+      "description": "Types of content to compress, such as `application/json`. One that starts with `+` stands for all those that end with it: `+json` for `application/problem+json`. Images, videos and archives are already compressed.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^([a-z0-9.+-]+/[a-z0-9.+-]+|\\+[a-z0-9.-]+)$" },
+      "default": [
+        "application/json", "application/javascript", "application/xml", "+json", "+xml",
+        "text/css", "text/csv", "text/html", "text/javascript", "text/plain", "text/xml"
+      ]
+    },
+    "min_bytes": {
+      "description": "Smallest answer to compress, in bytes. A small one gains nothing. An answer that the service sends without its length is always compressed.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "default": 1024
+    },
+    "with_cookies": {
+      "description": "Also compress the answers to the requests with a cookie, or with a password that the browser adds by itself. Only turn it on when no answer holds both a secret and a text chosen in the request: the size of a compressed answer could then reveal the secret (attack BREACH).",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}
