@@ -17,15 +17,16 @@ func apply(ctx context.Context, args []string, env Env) error {
 	if err := parse(flags, args, env, 1, 1); err != nil {
 		return err
 	}
-	catalog, err := newCatalog(env)
+	file := flags.Arg(0)
+	content, err := read(file, env)
 	if err != nil {
 		return err
 	}
-	declaration, content, err := parseFile(catalog, flags.Arg(0), env)
+	workspace, err := config.WorkspaceOf(content)
 	if err != nil {
-		return err
+		return notValid(file, err)
 	}
-	changes, err := putConfig(ctx, env, declaration.Workspace, content, *dryRun)
+	changes, err := putConfig(ctx, env, workspace, content, *dryRun)
 	if err != nil {
 		return err
 	}

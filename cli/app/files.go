@@ -25,17 +25,20 @@ func newCatalog(env Env) (*config.Catalog, error) {
 	return config.NewCatalog(api.Schemas, plugins.Folders(env.Getenv("SOAIG_PLUGINS_DIR"))...)
 }
 
-// parseFile validates a file, whose content is also returned.
-func parseFile(catalog *config.Catalog, file string, env Env) (*config.Declaration, []byte, error) {
+func parseFile(catalog *config.Catalog, file string, env Env) (*config.Declaration, error) {
 	content, err := read(file, env)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	declaration, err := catalog.ParseFile(content)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s is not valid:\n%w", file, err)
+		return nil, notValid(file, err)
 	}
-	return declaration, content, nil
+	return declaration, nil
+}
+
+func notValid(file string, err error) error {
+	return fmt.Errorf("%s is not valid:\n%w", file, err)
 }
 
 // compileFiles merges files into the snapshot of a standalone gateway.
@@ -46,7 +49,7 @@ func compileFiles(files []string, env Env) (*config.Snapshot, error) {
 	}
 	var entities []config.Entity
 	for _, file := range files {
-		declaration, _, err := parseFile(catalog, file, env)
+		declaration, err := parseFile(catalog, file, env)
 		if err != nil {
 			return nil, err
 		}

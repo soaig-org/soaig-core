@@ -30,12 +30,7 @@ type Declaration struct {
 
 // ParseFile reads a YAML or JSON declarative file.
 func (c *Catalog) ParseFile(content []byte) (*Declaration, error) {
-	var document map[string]any
-	if err := DecodeYAML(content, &document); err != nil {
-		return nil, &ValidationError{Problems: []Problem{{Message: "invalid YAML: " + err.Error()}}}
-	}
-	d := &Declaration{Workspace: DefaultWorkspace, Entities: map[Kind][]Entity{}}
-	problems := d.parseHeader(document)
+	d, document, problems := readFile(content)
 	for _, section := range slices.Sorted(maps.Keys(document)) {
 		if section == "format" || section == "workspace" || section == "plugins_prefix" {
 			continue
@@ -47,6 +42,26 @@ func (c *Catalog) ParseFile(content []byte) (*Declaration, error) {
 		return nil, &ValidationError{Problems: problems}
 	}
 	return d, nil
+}
+
+// WorkspaceOf returns the workspace of a declarative file, without a look at its entities:
+// only the control plane knows the plugins that it installed.
+func WorkspaceOf(content []byte) (string, error) {
+	d, _, problems := readFile(content)
+	if len(problems) > 0 {
+		return "", &ValidationError{Problems: problems}
+	}
+	return d.Workspace, nil
+}
+
+// readFile returns a declaration without its entities, and the document that holds them.
+func readFile(content []byte) (*Declaration, map[string]any, []Problem) {
+	d := &Declaration{Workspace: DefaultWorkspace, Entities: map[Kind][]Entity{}}
+	var document map[string]any
+	if err := DecodeYAML(content, &document); err != nil {
+		return d, nil, []Problem{{Message: "invalid YAML: " + err.Error()}}
+	}
+	return d, document, d.parseHeader(document)
 }
 
 func (d *Declaration) parseHeader(document map[string]any) []Problem {
