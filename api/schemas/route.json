@@ -59,8 +59,10 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
+        "format": "http-method",
         "pattern": "^[A-Z]+$"
-      }
+      },
+      "description": "HTTP methods that the route accepts. Without any, all of them."
     },
     "schemes": {
       "type": "array",
