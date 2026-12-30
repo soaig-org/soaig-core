@@ -203,6 +203,8 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 
 - Update the control plane first, then the gateways. The portal shows the ones that are late.
 - A gateway refuses a `format` that it does not know, or a plugin that it does not have. It keeps its configuration and reports the error. A gateway older than 0.11.0 does so as soon as a workspace uses mutual TLS, and one older than 0.12.0 as soon as a workspace has revocation lists.
+- The control plane compiles the configuration again each time it starts, and publishes it when the result is not the same: the gateways then receive what this version writes. When it refuses what a former version accepted, it logs an error and the gateways keep their configuration.
+- During an update or a return to a former version, an older control plane that still runs writes without what it does not know. Stop it first when a workspace uses a new feature.
 - Nothing tells the control plane what an older gateway can do. Update every gateway before you use a new feature.
 - Fields and messages are only added to the contract. The agent ignores a message that it does not know.
 

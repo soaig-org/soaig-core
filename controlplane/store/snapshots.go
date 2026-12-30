@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,6 +54,46 @@ func (s *Store) publish(ctx context.Context, tx pgx.Tx, snapshot *config.Snapsho
 	batch.Queue("DELETE FROM snapshots WHERE version NOT IN (SELECT version FROM snapshots ORDER BY version DESC LIMIT $1)", keptSnapshots)
 	batch.Queue("SELECT pg_notify($1, $2)", Channel, fmt.Sprint(snapshot.Version))
 	return tx.SendBatch(ctx, batch).Close()
+}
+
+// Refresh compiles the configuration again, and publishes it when the gateways would read
+// something else. Another version of the control plane may have written the last snapshot.
+// The error is a *config.ValidationError when this version refuses the configuration: the
+// gateways keep the one that they have.
+func (s *Store) Refresh(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		entities, err := lockEntities(ctx, tx)
+		if err != nil {
+			return err
+		}
+		snapshot, err := s.compile(ctx, tx, entities)
+		if err != nil {
+			return err
+		}
+		same, err := isPublished(ctx, tx, *snapshot)
+		if err != nil || same {
+			return err
+		}
+		return s.publish(ctx, tx, snapshot)
+	})
+}
+
+// isPublished tells whether the last snapshot says the same, whatever its version. The
+// order of the keys does not count: the database does not keep the one of a plugin.
+func isPublished(ctx context.Context, tx pgx.Tx, snapshot config.Snapshot) (bool, error) {
+	var last []byte
+	if err := tx.QueryRow(ctx, "SELECT version, body FROM snapshots ORDER BY version DESC LIMIT 1").Scan(&snapshot.Version, &last); err != nil {
+		return false, err
+	}
+	body, err := json.Marshal(snapshot)
+	if err != nil {
+		return false, err
+	}
+	var before, after any
+	if err := errors.Join(json.Unmarshal(last, &before), json.Unmarshal(body, &after)); err != nil {
+		return false, err
+	}
+	return reflect.DeepEqual(before, after), nil
 }
 
 // signAgain replaces the signature that a previous key made, so that this key can go. A
