@@ -32,6 +32,8 @@ const (
 	defaultCheckPeriod = 10 * time.Second
 	// How long the name of a pod that left stays in the list of data planes.
 	ephemeralRetention = time.Hour
+	// The period of the agents that do not tell it.
+	olderReportPeriod = 10 * time.Second
 )
 
 type stream = grpc.BidiStreamingServer[syncpb.AgentMessage, syncpb.ControlMessage]
@@ -261,6 +263,7 @@ func (s *Server) serve(stream stream) error {
 	node.CertificateStartsAt, node.CertificateExpiresAt = identity.lifetime()
 	node.CertificateLine = identity.line()
 	node.Settings = readSettings(hello, logger)
+	node.ReportPeriod = reportPeriod(hello)
 	go func() { received <- s.receive(stream, node, logger) }()
 	return s.send(stream, identity, hello.GetSnapshotVersion(), received)
 }
@@ -282,6 +285,14 @@ func readSettings(hello *syncpb.Hello, logger *slog.Logger) []settings.Setting {
 		return nil
 	}
 	return list
+}
+
+// reportPeriod is bounded: a gateway must not hide for hours that it stopped.
+func reportPeriod(hello *syncpb.Hello) time.Duration {
+	if hello.GetReportPeriod() == nil {
+		return olderReportPeriod
+	}
+	return min(max(hello.GetReportPeriod().AsDuration(), settings.MinReportPeriod), settings.MaxReportPeriod)
 }
 
 // register makes a cluster that nobody declared visible to the administrators.

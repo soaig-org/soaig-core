@@ -24,7 +24,7 @@ sequenceDiagram
     A->>G: POST /reload
     G->>A: Every worker runs it
     A->>C: Ack
-    loop Every 10 seconds
+    loop Every SOAIG_REPORT_PERIOD
         A->>C: Report
     end
     C->>A: Snapshot, after each change
@@ -54,11 +54,13 @@ From the agent:
 
 | Message | When | Content |
 | --- | --- | --- |
-| `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance, active settings |
-| `Report` | At the start, then every 10 seconds | Version that every worker runs, the status of the gateway, when the certificate of the agent starts and expires, and when the one that it replaced expires |
+| `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance, active settings, time between two reports |
+| `Report` | At the start, then every `SOAIG_REPORT_PERIOD`, 5 seconds by default | Version that every worker runs, the status of the gateway, when the certificate of the agent starts and expires, and when the one that it replaced expires |
 | `Ack` | After each attempt to apply a snapshot, and when the certificates or the signing keys fail or work again | The version, and an error if it does not run or if they are not saved |
 
-`Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline after 30 seconds.
+`Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline, as described below.
+
+`Hello.report_period` is the `SOAIG_REPORT_PERIOD` of the gateway. A gateway is offline when it missed three reports, and never before 30 seconds: that leaves the agents the time to come back when the control plane restarts. The control plane counts 10 seconds for an older agent, which does not send this field, and brings any value back between 1 second and 1 minute. An older control plane ignores the field: it shows a gateway as offline after 30 seconds, whatever its period.
 
 `Hello.settings` is a JSON list of what the gateway read from its `SOAIG_` variables, for the administrators. The agent leaves the secrets out before it sends them. The control plane only shows this list, and accepts a gateway whose list it cannot read.
 
@@ -132,7 +134,7 @@ The calls and the tokens that the plugin `pricing` counts take another way, `Rep
 | `items` | JSON list: calls since the start of the gateway, by month, consumer, route and price. The tokens of the models have items of their own, with `provider`, `model`, `token_type`, the price of a million and `tokens` in place of `calls` |
 | `budgets` | True when a budget may stop the calls of this gateway: the answer must tell what is spent |
 
-- The agent asks nginx for new counts every 10 seconds, with `GET /costs`. The answer is empty when the control plane has them all.
+- The agent asks nginx for new counts as often as it reports, with `GET /costs`. The answer is empty when the control plane has them all.
 - The items are totals, not differences. The control plane remembers the last ones of each run and adds the difference. A report that is lost, sent twice or late changes nothing.
 - When nginx stops, it writes its last totals in `costs-<run>.json`, beside the snapshot, and waits for 3 seconds at most. The agent looks for this file four times a second, sends it and removes it. If the control plane is away, the file waits for the next start of the gateway: keep its folder on a volume.
 - A gateway that is killed loses the calls that it had not reported.

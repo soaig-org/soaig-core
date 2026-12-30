@@ -18,7 +18,7 @@ import (
 const (
 	visitorKey = "demo-key-do-not-use-in-production"
 	attack     = "1' OR '1'='1' -- "
-	// The gateways report every 10 seconds.
+	// The gateways report every 5 seconds.
 	reportTimeout = 30 * time.Second
 )
 

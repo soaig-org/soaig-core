@@ -30,6 +30,34 @@ func getActivity(t *testing.T, s fakeStore) (services, consumers map[string]map[
 	return byName(document["services"]), byName(document["consumers"])
 }
 
+func TestSilenceFollowsTheReportPeriod(t *testing.T) {
+	const content = `{"services":[{"workspace":"shop","name":"orders","requests":1}]}`
+	for _, test := range []struct {
+		period, silence time.Duration
+		offline         bool
+	}{
+		{time.Second, 29 * time.Second, false},
+		{time.Second, 31 * time.Second, true},
+		{time.Minute, 179 * time.Second, false},
+		{time.Minute, 181 * time.Second, true},
+	} {
+		latest := report("", test.silence, content)
+		latest.ReportPeriod = test.period
+		s := fakeStore{activities: []store.Report{latest}, nodes: []store.DataPlane{{
+			Name: "node", SnapshotVersion: 5, Status: []byte("{}"), LastSeenAt: now.Add(-test.silence), ReportPeriod: test.period,
+		}}}
+		services, _ := getActivity(t, s)
+		if (len(services) == 0) != test.offline {
+			t.Errorf("%+v: got the services %v", test, services)
+		}
+		c := client{t: t, handler: handler(t, s, func() time.Time { return now })}
+		node := c.do("GET", "/v1/data-planes", "", http.StatusOK)["items"].([]any)[0].(map[string]any)
+		if (node["state"] == "offline") != test.offline || node["report_period"] != test.period.Seconds() {
+			t.Errorf("%+v: got %v", test, node)
+		}
+	}
+}
+
 func TestServiceStates(t *testing.T) {
 	services, _ := getActivity(t, fakeStore{activities: []store.Report{
 		report("", time.Second, `{"services":[

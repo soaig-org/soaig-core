@@ -17,7 +17,7 @@ const liftedRetention = 61 * 24 * time.Hour
 
 // Bans returns the clients that each gateway refuses for a while.
 func (s *Store) Bans(ctx context.Context) ([]Report, error) {
-	return s.reports(ctx, "SELECT cluster, last_seen_at, status->'activity'->'bans' FROM data_planes WHERE status->'activity' ? 'bans' ORDER BY name")
+	return s.reports(ctx, "SELECT cluster, last_seen_at, report_period, status->'activity'->'bans' FROM data_planes WHERE status->'activity' ? 'bans' ORDER BY name")
 }
 
 // LiftedBans lists the addresses whose bans were lifted.

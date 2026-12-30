@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,8 +18,11 @@ const (
 )
 
 // connectedSilence is how long a gateway says nothing before it no longer counts as
-// connected. It reports every ten seconds.
+// connected, unless it reports so seldom that a longer silence is normal.
 const connectedSilence = time.Minute
+
+// isConnected is a condition on data_planes, where $2 is connectedSilence.
+var isConnected = fmt.Sprintf("last_seen_at > now() - GREATEST($2::interval, %d * report_period)", missedReports)
 
 var (
 	// ErrUsedDatabase is returned when a control plane without keys finds the data of another.
@@ -105,7 +109,7 @@ func refuseConnected(ctx context.Context, tx pgx.Tx, wanted JoinToken) error {
 		return nil
 	}
 	var connected bool
-	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM data_planes WHERE name = $1 AND last_seen_at > now() - $2::interval)",
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM data_planes WHERE name = $1 AND "+isConnected+")",
 		wanted.Name, connectedSilence).Scan(&connected)
 	if err == nil && connected {
 		return ErrConnected
@@ -193,7 +197,7 @@ func (s *Store) RemoveDataPlane(ctx context.Context, name string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var line, cluster string
 		var connected, shared bool
-		row := tx.QueryRow(ctx, `SELECT certificate_line, cluster, last_seen_at > now() - $2::interval,
+		row := tx.QueryRow(ctx, `SELECT certificate_line, cluster, `+isConnected+`,
 			certificate_line <> '' AND EXISTS (SELECT FROM data_planes AS other
 				WHERE other.certificate_line = removed.certificate_line AND other.name <> removed.name)
 			FROM data_planes AS removed WHERE name = $1 FOR UPDATE OF removed`, name, connectedSilence)

@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package soaig.sync.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/soaig-org/soaig-core/internal/syncpb;syncpb";
@@ -52,6 +53,9 @@ message Hello {
   // JSON list of the active settings of the gateway, written by internal/settings. The
   // secrets are not there, only whether they are set. Empty from an older agent.
   bytes settings = 5;
+  // Time between two reports, which tells how long a silence is normal. Absent from an older
+  // agent, which reports every ten seconds.
+  google.protobuf.Duration report_period = 6;
 }
 
 // A complete configuration.
@@ -90,7 +94,7 @@ message Ack {
   string error = 2;
 }
 
-// State of the node, sent every ten seconds.
+// State of the node, sent once per report_period of Hello.
 message Report {
   google.protobuf.Timestamp sent_at = 1;
   uint64 snapshot_version = 2;

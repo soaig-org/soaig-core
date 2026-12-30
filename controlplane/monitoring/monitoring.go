@@ -11,7 +11,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/store"
 )
 
-// period is the one of the reports of the gateways.
+// period does not follow the one of the reports: the state of the fleet also changes when they stop.
 const period = 10 * time.Second
 
 // Store keeps the problems.

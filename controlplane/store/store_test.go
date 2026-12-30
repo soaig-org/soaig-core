@@ -339,7 +339,7 @@ func TestListen(t *testing.T) {
 func TestDataPlanes(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
-		{Name: "b", AgentVersion: "1"},
+		{Name: "b", AgentVersion: "1", ReportPeriod: time.Minute},
 		{Name: "a", SnapshotVersion: 2, Status: json.RawMessage(`{"workers":4}`), LastError: "oops"},
 		{Name: "a", SnapshotVersion: 3, Status: json.RawMessage(`{"workers":8}`), CertificateStartsAt: new(time.Unix(30, 0)), CertificateExpiresAt: new(time.Unix(60, 0)), ReplacedCertificateExpiresAt: new(time.Unix(40, 0))},
 	} {
@@ -360,6 +360,9 @@ func TestDataPlanes(t *testing.T) {
 	}
 	if replaced := nodes[0].ReplacedCertificateExpiresAt; replaced == nil || replaced.Unix() != 40 || nodes[1].ReplacedCertificateExpiresAt != nil {
 		t.Errorf("%v, %+v", replaced, nodes[1])
+	}
+	if nodes[0].ReportPeriod != 0 || nodes[1].ReportPeriod != time.Minute {
+		t.Errorf("%v, %v", nodes[0].ReportPeriod, nodes[1].ReportPeriod)
 	}
 	if string(nodes[1].Status) != "{}" {
 		t.Errorf("%s", nodes[1].Status)
@@ -385,7 +388,7 @@ func TestGatewaySettings(t *testing.T) {
 func TestReports(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	for _, node := range []store.DataPlane{
-		{Name: "a", Cluster: "shop", Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}],"countries":[{"country":"FR"}],"certificates":[{"host":"a"}]}}`)},
+		{Name: "a", Cluster: "shop", ReportPeriod: time.Minute, Status: json.RawMessage(`{"workers":4,"activity":{"services":[],"findings":{"counts":[]},"budgets":[{"used":1}],"bans":[{"bans":2}],"countries":[{"country":"FR"}],"certificates":[{"host":"a"}]}}`)},
 		{Name: "b", Status: json.RawMessage(`{"activity":{"services":[]}}`)},
 		{Name: "older-version", Status: json.RawMessage(`{"workers":4}`)},
 	} {
@@ -394,7 +397,7 @@ func TestReports(t *testing.T) {
 		}
 	}
 	got, err := s.Activities(ctx)
-	if err != nil || len(got) != 2 || got[0].Cluster != "shop" || string(got[0].Content) != `{"services": []}` || got[0].LastSeenAt.IsZero() {
+	if err != nil || len(got) != 2 || got[0].Cluster != "shop" || string(got[0].Content) != `{"services": []}` || got[0].LastSeenAt.IsZero() || got[0].ReportPeriod != time.Minute {
 		t.Errorf("%+v, %v", got, err)
 	}
 	got, err = s.Findings(ctx)

@@ -343,7 +343,7 @@ func TestLoadOfTheWorkers(t *testing.T) {
 		return status.Saturated != nil && status.ConnectionsLimit > 0 && len(status.WorkerLoad) == status.Workers &&
 			status.WorkerLoad[0].CPU > 0
 	}
-	// The gateway sends its status every 10 seconds.
+	// The gateway sends its status every 5 seconds.
 	for deadline := time.Now().Add(30 * time.Second); !told(); time.Sleep(500 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the load of a worker is missing")

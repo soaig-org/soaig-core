@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -414,6 +415,32 @@ func TestSettingsAreRecorded(t *testing.T) {
 		case got := <-f.store.saved:
 			if len(got.Settings) != want {
 				t.Errorf("%q: %+v", sent, got.Settings)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was recorded")
+		}
+	}
+}
+
+func TestReportPeriodIsRecorded(t *testing.T) {
+	f := start(t, true)
+	for _, test := range []struct {
+		sent *durationpb.Duration
+		want time.Duration
+	}{
+		{nil, 10 * time.Second}, // an older agent
+		{durationpb.New(5 * time.Second), 5 * time.Second},
+		{durationpb.New(0), time.Second},
+		{durationpb.New(24 * time.Hour), time.Minute},
+	} {
+		message := hello(0)
+		message.GetHello().ReportPeriod = test.sent
+		s := f.connect(t, nil)
+		send(t, s, message)
+		select {
+		case got := <-f.store.saved:
+			if got.ReportPeriod != test.want {
+				t.Errorf("%v: %v", test.sent, got.ReportPeriod)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("nothing was recorded")
