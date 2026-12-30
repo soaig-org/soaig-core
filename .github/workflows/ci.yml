@@ -222,6 +222,8 @@ jobs:
           docker pull --quiet "$SOAIG_GATEWAY_IMAGE"
           docker pull --quiet "$SOAIG_CONTROL_PLANE_IMAGE"
           docker pull --quiet "$SOAIG_DEMO_IMAGE"
+      - name: Size of the images
+        run: tests/image-size.sh "$SOAIG_GATEWAY_IMAGE" "$SOAIG_CONTROL_PLANE_IMAGE" "$SOAIG_DEMO_IMAGE"
       - name: Integration tests on the production images
         run: ./start.sh test images
       - name: Public demonstration
