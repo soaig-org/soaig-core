@@ -309,7 +309,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
 		NewJoinToken:         deps.certificates.JoinToken,
-		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer[0]), NewerRelease: updates.Newer,
+		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer), NewerRelease: updates.Newer,
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}

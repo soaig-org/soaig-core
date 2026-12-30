@@ -1,6 +1,7 @@
 package pki_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -41,6 +42,10 @@ func accepts(g pki.Gateway, keys pki.SigningKeys) bool {
 	return trusted.Verify(body, keys.Sign(body)) && trusted.VerifyCertificates(body, keys.SignCertificates(body))
 }
 
+func same(a, b pki.SigningKeys) bool {
+	return bytes.Equal(a.Verifying().Encode(), b.Verifying().Encode())
+}
+
 func TestRotation(t *testing.T) {
 	r := newRotation(t)
 	first := r.keys()
@@ -53,7 +58,7 @@ func TestRotation(t *testing.T) {
 	trust(first, false)
 
 	both := r.change(t, pki.RotateSigningKey)
-	if len(both) != 2 || !both[1].Equal(first[0]) || accepts(r.gateway, both) {
+	if len(both) != 2 || !same(both[1:], first) || accepts(r.gateway, both) {
 		t.Fatal("the new key is not the first one, or is trusted too early")
 	}
 	trust(both, true)
@@ -63,7 +68,7 @@ func TestRotation(t *testing.T) {
 	}
 
 	last := r.change(t, pki.RetireSigningKeys)
-	if len(last) != 1 || !last[0].Equal(both[0]) {
+	if len(last) != 1 || !same(last, both[:1]) {
 		t.Fatal("the new key does not stay alone")
 	}
 	trust(last, true)

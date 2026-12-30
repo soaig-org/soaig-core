@@ -3,7 +3,6 @@ package pki
 import (
 	"bytes"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -134,7 +133,7 @@ func (g Gateway) Renew(ask func(request []byte) (cert, authority []byte, err err
 	if err != nil || !due(current.certificate.Leaf, time.Now()) {
 		return false, err
 	}
-	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	key := newKey()
 	cert, extended, err := ask(newRequest(key))
 	if err != nil {
 		return false, err

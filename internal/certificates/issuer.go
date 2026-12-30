@@ -64,7 +64,7 @@ func must[T any](value T, err error) T {
 	return value
 }
 
-func newKey() *ecdsa.PrivateKey { return must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)) }
+func newKey() *ecdsa.PrivateKey { return must(ecdsa.GenerateKey(elliptic.P384(), rand.Reader)) }
 
 func newSerial() *big.Int {
 	return must(rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), serialBits)))

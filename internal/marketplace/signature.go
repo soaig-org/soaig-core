@@ -1,13 +1,12 @@
 package marketplace
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"crypto/sha256"
 	_ "embed" // for the official key
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -26,14 +25,14 @@ func digest(content []byte) string {
 }
 
 // Sign fills in the size, the hash and the signature of an archive.
-func (r *Release) Sign(content []byte, key ed25519.PrivateKey) {
+func (r *Release) Sign(content []byte, key crypto.Signer) {
 	r.Package.Size = int64(len(content))
 	r.Package.SHA256 = digest(content)
-	r.Package.Signature = ed25519.Sign(key, r.statement())
+	r.Package.Signature = pki.SigningKeys{key}.Sign(r.statement())
 }
 
 // Keys are the public keys whose packages may be installed.
-type Keys []ed25519.PublicKey
+type Keys = pki.VerifyingKeys
 
 //go:embed official.pub
 var official []byte
@@ -51,7 +50,7 @@ func TrustedKeys(files ...string) (Keys, error) {
 		}
 		keys = append(keys, added...)
 	}
-	return Keys(keys), nil
+	return keys, nil
 }
 
 // KeysFromEnv returns the trusted keys, with the ones of the files that
@@ -65,8 +64,7 @@ func (r *Release) Verify(content []byte, keys Keys) error {
 	if err := r.verifyHash(content); err != nil {
 		return err
 	}
-	signed := func(key ed25519.PublicKey) bool { return ed25519.Verify(key, r.statement(), r.Package.Signature) }
-	if !slices.ContainsFunc(keys, signed) {
+	if !keys.Verify(r.statement(), r.Package.Signature) {
 		return errors.New("the signature of the package is not valid")
 	}
 	return nil
