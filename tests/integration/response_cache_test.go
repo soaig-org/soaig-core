@@ -16,11 +16,30 @@ routes:
   - {name: open, service: api, hosts: [HOST], paths: [/open]}
   - {name: forced, service: api, hosts: [HOST], paths: [/forced]}
   - {name: private, service: api, hosts: [HOST], paths: [/private]}
+  - {name: ruled, service: api, hosts: [HOST], paths: [/ruled]}
   - {name: tools, service: api, hosts: [HOST], paths: [/tools]}
 consumers: [{name: ann}, {name: bob}]
 plugins:
   - {name: cache, plugin: response-cache, service: api, config: {ttl: 600, generation: GENERATION}}
   - {name: forced, plugin: response-cache, route: forced, config: {ttl: 2, force_ttl: true}}
+  - name: ruled
+    plugin: response-cache
+    route: ruled
+    config:
+      ttl: 600
+      ignore_query_names: ["utm_*"]
+      rules:
+        - name: signed-in
+          conditions: [{field: "REQUEST_COOKIES:session", operator: wildcard, values: ["*"]}]
+          cache: false
+        - name: short
+          conditions:
+            - {field: REQUEST_FILENAME, operator: wildcard, values: ["/ruled/*mber"]}
+            - {field: "ARGS:page", operator: equals, values: ["1", "2"]}
+          ttl: 1
+        - name: others
+          conditions: [{field: "ARGS:keep", operator: equals, values: ["yes"], not: true}]
+          cache: false
   - {name: key, plugin: key-auth, route: private}
   - {name: cors, plugin: cors, route: open, config: {origins: ["https://a.test"]}}
   - {name: quota, plugin: rate-limiting, route: open, config: {limits: [{window: hour, limit: 1000}]}}
@@ -123,6 +142,35 @@ func TestResponseCache(t *testing.T) {
 		}
 		if got := response.Header.Get("Cache-Control"); got != "max-age=600" {
 			t.Errorf("the client received Cache-Control: %q", got)
+		}
+	})
+
+	t.Run("follows the rules", func(t *testing.T) {
+		status := func(path string, headers map[string]string) string {
+			t.Helper()
+			response, _ := get(path, headers)
+			return response.Header.Get("Cache-Status")
+		}
+		if _, hit := repeat("/ruled/number?keep=yes", nil); !hit {
+			t.Error("an answer without a rule was not kept")
+		}
+		if got := status("/ruled/number?utm_source=mail&keep=yes", nil); got != "Soaig; hit" {
+			t.Errorf("got %q with another utm_source", got)
+		}
+		for path, headers := range map[string]map[string]string{
+			"/ruled/number": nil, "/ruled/number?keep=yes": {"Cookie": "a=1; session=2"},
+		} {
+			status(path, headers)
+			if got := status(path, headers); got != "Soaig; fwd=bypass" {
+				t.Errorf("%s: got %q", path, got)
+			}
+		}
+		if _, hit := repeat("/ruled/number?page=2", nil); !hit {
+			t.Error("an answer with a short duration was not kept")
+		}
+		time.Sleep(1100 * time.Millisecond)
+		if got := status("/ruled/number?page=2", nil); got != "Soaig; fwd=miss; stored" {
+			t.Errorf("got %q after the duration of the rule", got)
 		}
 	})
 

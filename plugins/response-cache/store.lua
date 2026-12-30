@@ -29,14 +29,15 @@ local function digest(value)
 end
 
 --- Prepares the current request for the cache. `scope` separates what must never mix,
--- and `client` is any value that tells the clients apart.
-function _M.open(scope, client)
+-- `client` is any value that tells the clients apart, and `filter_query` removes from a
+-- query what does not change the answer.
+function _M.open(scope, client, filter_query)
   local var = ngx.var
   -- The scheme and the host as the client wrote them: the service receives both, and
   -- may repeat them in a link or a redirection.
   local address = digest({
     scope, soaig.route.get().id, soaig.service.get().id, var.soaig_client_scheme or "", var.http_host or "",
-    soaig.request.path(), var.args or "",
+    soaig.request.path(), filter_query(var.args or ""),
   })
   return {
     address = address,
