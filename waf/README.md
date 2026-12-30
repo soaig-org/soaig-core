@@ -25,7 +25,7 @@ cargo test --release
 cargo run --release -- /tmp/waf.sock crs
 ```
 
-[`bench/waf.sh`](../bench/waf.sh) measures what the plugin adds to a request.
+[`waf.sh`](https://github.com/soaig-org/soaig-bench/blob/main/waf.sh), in soaig-bench, measures what the plugin adds to a request.
 
 ## Update zentinel-modsec or the rules
 

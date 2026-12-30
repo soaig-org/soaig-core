@@ -111,6 +111,36 @@ func TestWorkspaceManager(t *testing.T) {
 	}
 }
 
+func TestWorkspaceType(t *testing.T) {
+	admin, _ := newClient(t)
+	const path = "/v1/workspaces/shop"
+	if created := admin.do("POST", "/v1/workspaces", `{"name":"shop","type":"production"}`, http.StatusCreated); created["type"] != "production" {
+		t.Errorf("%v", created)
+	}
+	if created := admin.do("POST", "/v1/workspaces", `{"name":"bank"}`, http.StatusCreated); created["type"] != nil {
+		t.Errorf("a type that nobody chose: %v", created)
+	}
+	editor := admin.signIn("ada", `"roles":{"shop":"editor"}`)
+	if read := editor.do("GET", path, "", http.StatusOK); read["type"] != "production" {
+		t.Errorf("an editor does not see the type: %v", read)
+	}
+	editor.do("PUT", path, `{"type":"non-production"}`, http.StatusForbidden)
+
+	if saved := admin.do("PUT", path, `{"hosts":["shop.example.com"]}`, http.StatusOK); saved["type"] != "production" {
+		t.Errorf("the type changed alone: %v", saved)
+	}
+	if saved := admin.do("PUT", path, `{"type":"non-production"}`, http.StatusOK); saved["type"] != "non-production" || saved["hosts"] == nil {
+		t.Errorf("%v", saved)
+	}
+	for _, body := range []string{`{"type":"staging"}`, `{"type":""}`, `{"type":true}`} {
+		admin.do("PUT", path, body, http.StatusUnprocessableEntity)
+	}
+	admin.do("POST", "/v1/workspaces", `{"name":"other","type":"staging"}`, http.StatusUnprocessableEntity)
+	if saved := admin.do("PUT", path, `{"type":null}`, http.StatusOK); saved["type"] != nil {
+		t.Errorf("%v", saved)
+	}
+}
+
 func TestAuditKeepsTheFormerSettings(t *testing.T) {
 	c, _ := newClient(t)
 	c.do("POST", "/v1/workspaces", `{"name":"shop","hosts":["former.test"]}`, http.StatusCreated)
