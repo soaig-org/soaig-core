@@ -1,6 +1,7 @@
 package adminapi_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -107,5 +108,16 @@ func TestWorkspaceManager(t *testing.T) {
 	admin.do("POST", "/v1/workspaces", `{"name":"bank","manager":"nobody"}`, http.StatusUnprocessableEntity)
 	if saved := admin.do("PUT", path, `{"manager":null}`, http.StatusOK); saved["manager"] != nil || saved["manager_profile"] != nil {
 		t.Errorf("%v", saved)
+	}
+}
+
+func TestAuditKeepsTheFormerSettings(t *testing.T) {
+	c, _ := newClient(t)
+	c.do("POST", "/v1/workspaces", `{"name":"shop","hosts":["former.test"]}`, http.StatusCreated)
+	c.do("PUT", "/v1/workspaces/shop", `{"hosts":["new.test"]}`, http.StatusOK)
+	entry := c.do("GET", "/v1/audit?workspace=shop", "", http.StatusOK)["items"].([]any)[0].(map[string]any)
+	before, after := entry["before"].(map[string]any), entry["after"].(map[string]any)
+	if fmt.Sprint(before["hosts"]) != "[former.test]" || fmt.Sprint(after["hosts"]) != "[new.test]" {
+		t.Errorf("before %v, after %v", before["hosts"], after["hosts"])
 	}
 }
