@@ -14,3 +14,17 @@ docker run --rm --user 0 --entrypoint sh "$1" -c '
 # nginx loads every Lua module of OpenResty, with the libraries that they open.
 docker run --rm --volume "$PWD/tests/image.conf:/image.conf:ro" --entrypoint openresty "$1" -e /dev/stderr -p /tmp -c /image.conf ||
   die "A Lua module does not load in the image of the gateway."
+
+# musl says nothing when it does not find the library of LD_PRELOAD: nginx would only be slower.
+image_gateway=$(docker run --detach "$1")
+attempts=40
+until docker exec "$image_gateway" grep -q libjemalloc /proc/1/maps; do
+  attempts=$((attempts - 1))
+  if [ "$attempts" -le 0 ]; then
+    docker logs --tail 20 "$image_gateway" >&2
+    docker rm --force "$image_gateway" > /dev/null
+    die "nginx does not use jemalloc in the image of the gateway."
+  fi
+  sleep 0.25
+done
+docker rm --force "$image_gateway" > /dev/null
