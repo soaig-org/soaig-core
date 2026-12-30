@@ -75,10 +75,11 @@ type settingsDocument struct {
 	// AutomaticCertificates is nil when it is missing.
 	AutomaticCertificates *bool           `json:"automatic_certificates"`
 	ClientAuthorities     json.RawMessage `json:"client_authorities"`
+	ClientRevocations     json.RawMessage `json:"client_revocations"`
 }
 
 func (d *settingsDocument) isEmpty() bool {
-	return d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil && d.ClientAuthorities == nil
+	return d.Hosts == nil && d.Plugins == nil && d.Manager == nil && d.AutomaticCertificates == nil && d.ClientAuthorities == nil && d.ClientRevocations == nil
 }
 
 // change replaces the settings that the document names, and keeps the others.
@@ -92,13 +93,29 @@ func (d *settingsDocument) change(settings *store.Settings) error {
 	if d.Manager != nil && json.Unmarshal(d.Manager, &settings.Manager) != nil {
 		return invalidField("manager", "must be the name of a user, or null for nobody")
 	}
-	if d.ClientAuthorities != nil && json.Unmarshal(d.ClientAuthorities, &settings.ClientAuthorities) != nil {
-		return invalidField("client_authorities", "must be certificates in PEM, or null for no check")
-	}
 	if d.AutomaticCertificates != nil {
 		settings.AutomaticCertificates = *d.AutomaticCertificates
 	}
+	return d.changeClients(settings)
+}
+
+func (d *settingsDocument) changeClients(settings *store.Settings) error {
+	if d.ClientAuthorities != nil && json.Unmarshal(d.ClientAuthorities, &settings.ClientAuthorities) != nil {
+		return invalidField("client_authorities", "must be certificates in PEM, or null for no check")
+	}
+	if settings.ClientAuthorities == nil {
+		settings.ClientRevocations = nil // they go with their authorities
+	}
+	if d.ClientRevocations != nil && json.Unmarshal(d.ClientRevocations, &settings.ClientRevocations) != nil {
+		return invalidField("client_revocations", "must be revocation lists (CRL) in PEM, or null for none")
+	}
 	return nil
+}
+
+// needsTLSCheck tells whether these settings, read from the document, depend on others that
+// it may not name.
+func (d *settingsDocument) needsTLSCheck(given store.Settings) bool {
+	return given.AutomaticCertificates || d.Hosts != nil || given.ClientAuthorities != nil || given.ClientRevocations != nil
 }
 
 func managerProblem(err error) error {
@@ -127,7 +144,7 @@ func (s *server) putWorkspace(w http.ResponseWriter, r *http.Request) error {
 	if err := s.validateSettings(r.Context(), given); err != nil {
 		return err
 	}
-	if given.AutomaticCertificates || body.Hosts != nil || given.ClientAuthorities != nil {
+	if body.needsTLSCheck(given) {
 		if err := s.checkTLSOf(r.Context(), name, &body); err != nil {
 			return err
 		}
@@ -154,7 +171,7 @@ func (s *server) validateSettings(ctx context.Context, settings store.Settings) 
 }
 
 // checkTLSOf checks the settings of a workspace as they will be, and cleans the authorities
-// of the document.
+// and the revocations of the document.
 func (s *server) checkTLSOf(ctx context.Context, name string, body *settingsDocument) error {
 	workspace, err := s.Store.Workspace(ctx, name)
 	if err != nil {
@@ -170,11 +187,17 @@ func (s *server) checkTLSOf(ctx context.Context, name string, body *settingsDocu
 	if body.ClientAuthorities != nil {
 		body.ClientAuthorities, _ = json.Marshal(workspace.ClientAuthorities) // a string or null
 	}
+	if body.ClientRevocations != nil {
+		body.ClientRevocations, _ = json.Marshal(workspace.ClientRevocations)
+	}
 	return nil
 }
 
 func (s *server) checkTLS(settings *store.Settings) error {
 	if err := checkClientAuthorities(settings); err != nil {
+		return err
+	}
+	if err := checkClientRevocations(settings); err != nil {
 		return err
 	}
 	return s.checkAutomatic(*settings)
@@ -195,6 +218,23 @@ func checkClientAuthorities(settings *store.Settings) error {
 	if len(settings.Hosts) == 0 {
 		return invalidField("client_authorities", "needs a workspace with a list of hosts")
 	}
+	return nil
+}
+
+// checkClientRevocations refuses the lists that another authority signed: they would revoke
+// nobody. It leaves out what is around them.
+func checkClientRevocations(settings *store.Settings) error {
+	if settings.ClientRevocations == nil {
+		return nil
+	}
+	if settings.ClientAuthorities == nil {
+		return invalidField("client_revocations", "needs client_authorities")
+	}
+	revocations, err := certificates.ParseRevocations(*settings.ClientRevocations, *settings.ClientAuthorities)
+	if err != nil {
+		return invalidField("client_revocations", err.Error())
+	}
+	settings.ClientRevocations = &revocations
 	return nil
 }
 

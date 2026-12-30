@@ -39,9 +39,13 @@ func TestClientCertificates(t *testing.T) {
 // The gateways learn at once that a workspace checks its clients, and that it stops.
 func TestClientAuthoritiesArePublished(t *testing.T) {
 	s, ctx := shop(t, testdb.New(t), keyring.Generate()), t.Context()
-	root := testcert.NewAuthority(t, "Root", nil).PEM
+	root, revocations := testcert.NewAuthority(t, "Root", nil).PEM, "CRL"
 	for _, authorities := range []*string{&root, nil} {
-		if _, err := s.UpdateWorkspace(ctx, "shop", func(w *store.Settings) { w.ClientAuthorities = authorities }); err != nil {
+		lists := &revocations
+		if authorities == nil {
+			lists = nil
+		}
+		if _, err := s.UpdateWorkspace(ctx, "shop", func(w *store.Settings) { w.ClientAuthorities, w.ClientRevocations = authorities, lists }); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, err := s.LatestSnapshot(ctx)
@@ -49,6 +53,9 @@ func TestClientAuthoritiesArePublished(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(string(snapshot.Body), `"client_authorities":{"shop":`); got != (authorities != nil) {
+			t.Errorf("got %s", snapshot.Body)
+		}
+		if got := strings.Contains(string(snapshot.Body), `"client_revocations":{"shop":"CRL"}`); got != (lists != nil) {
 			t.Errorf("got %s", snapshot.Body)
 		}
 	}
