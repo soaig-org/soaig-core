@@ -12,6 +12,8 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
+var errClearText = &apiError{http.StatusForbidden, "clear_text", "A private key must not travel in clear. Use HTTPS, or localhost."}
+
 func (s *server) listCertificates(w http.ResponseWriter, r *http.Request) error {
 	workspace := r.PathValue("workspace")
 	if err := s.requireWorkspace(r.Context(), workspace); err != nil {
@@ -33,7 +35,7 @@ func (s *server) listCertificates(w http.ResponseWriter, r *http.Request) error 
 
 func (s *server) putCertificate(w http.ResponseWriter, r *http.Request) error {
 	if !s.isConfidential(r) {
-		return &apiError{http.StatusForbidden, "clear_text", "A private key must not travel in clear. Use HTTPS, or localhost."}
+		return errClearText
 	}
 	workspace := r.PathValue("workspace")
 	hosts, err := s.Store.ServedHosts(r.Context(), workspace)
