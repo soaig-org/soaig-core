@@ -87,3 +87,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0081](0081-minimal-core.md) | Keep the core minimal, and put the rest in plugins of the marketplace |
 | [0082](0082-demonstration-apart.md) | Keep the public demonstration in a repository of its own |
 | [0083](0083-missing-plugins.md) | Let an administrator install the plugins that an update takes away |
+| [0086](0086-benchmark-apart.md) | Keep the benchmark in a repository of its own |
