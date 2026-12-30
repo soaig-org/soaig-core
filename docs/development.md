@@ -115,8 +115,7 @@ docker exec --interactive soaig-postgres-1 psql --quiet --username soaig < soaig
 | `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
 | `./start.sh test mapper` | Engine of the plugin `data-mapper`: linter, unit tests and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
-| `./start.sh test demo` | What a visitor can do with the [public demonstration](../deploy/demo) | Docker |
-| `tests/image-size.sh` | That no image of a registry is larger than its limit, with the names of the three images. The CI runs it | Docker, jq |
+| `tests/image-size.sh` | That no image of a registry is larger than its limit, with the names of the two images. The CI runs it | Docker, jq |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 | `./start.sh test chaos` | Two gateways, while everything breaks at random. About 10 minutes | Docker |
 
@@ -185,4 +184,4 @@ Once a version of Soaig has an option, its name and its values stay: a saved con
 
 **Change the database.** Add a file with the next number to the [migrations](../controlplane/store/migrations). A published migration never changes. The previous version runs beside the new one during a deployment: a migration adds, it does not remove or rename what that version uses.
 
-**Publish a version.** Start the workflow [`chaos.yml`](../.github/workflows/chaos.yml) on `main`, and fix what it finds. Write the number of the version in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), name the last commit of the marketplace in [`demo.Dockerfile`](../docker/demo.Dockerfile), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test and the chaos again, publishes the very images that passed them, the one of the [public demonstration](../deploy/demo) included, for amd64 and arm64, signs them and attaches `soaigctl`. Every day, [`published-images.yml`](../.github/workflows/published-images.yml) scans the last version: when it opens an issue, fix the cause and publish a new version.
+**Publish a version.** Start the workflow [`chaos.yml`](../.github/workflows/chaos.yml) on `main`, and fix what it finds. Write the number of the version in [`init.lua`](../dataplane/soaig/init.lua), [`openapi.yaml`](../api/openapi.yaml), [`version.go`](../internal/version.go) and the [Dockerfiles](../docker), and merge. Then create a release with the tag `vX.Y.Z` on GitHub: [`release.yml`](../.github/workflows/release.yml) runs every test and the chaos again, publishes the very images that passed them for amd64 and arm64, signs them and attaches `soaigctl`. Every day, [`published-images.yml`](../.github/workflows/published-images.yml) scans the last version: when it opens an issue, fix the cause and publish a new version. The [public demonstration](https://demo.soaig.org/) then follows from [soaig-demo](https://github.com/soaig-org/soaig-demo).

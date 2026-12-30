@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [gateway, control-plane, demo]
+        image: [gateway, control-plane]
         architecture: [amd64, arm64]
     steps:
       - name: Known vulnerabilities that have a fix
