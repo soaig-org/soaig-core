@@ -132,7 +132,7 @@ func TestProfiles(t *testing.T) {
 	if err := s.OpenSession(ctx, "ada", "session", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if caller, err := s.Authenticate(ctx, "session"); err != nil || caller.Profile != updated.Profile {
+	if caller, err := s.Authenticate(ctx, "session", 0); err != nil || caller.Profile != updated.Profile {
 		t.Errorf("%+v, %v", caller, err)
 	}
 	expectTraceWithoutProfile(t, s)
@@ -153,6 +153,38 @@ func expectTraceWithoutProfile(t *testing.T, s *store.Store) {
 	}
 }
 
+func TestIdleSessions(t *testing.T) {
+	const idle = 30 * time.Minute
+	url := testdb.New(t)
+	s, ctx := open(t, url), t.Context()
+	later := time.Now().Add(time.Hour)
+	if _, err := s.CreateUser(ctx, "ada", store.Profile{}, store.Rights{}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.OpenSession(ctx, "ada", "session", later); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateToken(ctx, "ada", "token", store.Token{Name: "ci", ExpiresAt: later}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(hash string, idle time.Duration, unused string, want error) {
+		t.Helper()
+		execute(t, url, "UPDATE tokens SET last_used_at = now() - interval '"+unused+"'")
+		if _, err := s.Authenticate(ctx, hash, idle); !errors.Is(err, want) {
+			t.Errorf("%s unused for %s, %v at most: %v", hash, unused, idle, err)
+		}
+	}
+	check("session", idle, "29 minutes", nil)
+	// Its use counts: five minutes later, it would have ended without.
+	execute(t, url, "UPDATE tokens SET last_used_at = last_used_at - interval '5 minutes'")
+	if _, err := s.Authenticate(ctx, "session", idle); err != nil {
+		t.Error(err)
+	}
+	check("session", idle, "31 minutes", store.ErrNotFound)
+	check("session", 0, "50 minutes", nil)
+	check("token", idle, "50 minutes", nil)
+}
+
 func TestSessionsAndTokens(t *testing.T) {
 	s, ctx := open(t, testdb.New(t)), t.Context()
 	later := time.Now().Add(time.Hour)
@@ -161,7 +193,7 @@ func TestSessionsAndTokens(t *testing.T) {
 	}
 	works := func(hash string) bool {
 		t.Helper()
-		_, err := s.Authenticate(ctx, hash)
+		_, err := s.Authenticate(ctx, hash, 0)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			t.Fatal(err)
 		}
@@ -177,7 +209,7 @@ func TestSessionsAndTokens(t *testing.T) {
 	}
 
 	start("one", "two")
-	c, err := s.Authenticate(ctx, "one")
+	c, err := s.Authenticate(ctx, "one", 0)
 	if err != nil || c.Name != "ada" || !c.Session || c.In("default") != store.RoleViewer {
 		t.Errorf("%+v, %v", c, err)
 	}
@@ -190,7 +222,7 @@ func TestSessionsAndTokens(t *testing.T) {
 	if _, err := s.CreateToken(ctx, "ada", "other", store.Token{Name: "ci", ExpiresAt: later}); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
-	if c, err := s.Authenticate(ctx, "token"); err != nil || c.Session || c.Scope != store.ScopeMonitoring {
+	if c, err := s.Authenticate(ctx, "token", 0); err != nil || c.Session || c.Scope != store.ScopeMonitoring {
 		t.Errorf("%+v, %v", c, err)
 	}
 

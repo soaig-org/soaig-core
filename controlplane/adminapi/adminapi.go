@@ -70,7 +70,7 @@ type Store interface {
 	DeleteJoinToken(ctx context.Context, name string) error
 	RemoveDataPlane(ctx context.Context, name string) error
 
-	Authenticate(ctx context.Context, hash string) (store.Caller, error)
+	Authenticate(ctx context.Context, hash string, idle time.Duration) (store.Caller, error)
 	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
 	CloseSession(ctx context.Context, hash string) error
 	Tokens(ctx context.Context, user string) ([]store.Token, error)
@@ -166,6 +166,12 @@ type Options struct {
 	PortalAddress string
 	// Addresses limits who may reach all of the above.
 	Addresses Addresses
+	// SessionDuration is 12 hours by default.
+	SessionDuration time.Duration
+	// IdleTimeout ends the sessions that nobody uses. Zero keeps them until their end.
+	IdleTimeout time.Duration
+	// HSTS tells the browsers to never come back in HTTP.
+	HSTS bool
 	// SingleSignOn is nil when people only sign in with a password.
 	SingleSignOn *SingleSignOn
 	// CertificateAuthority is the address of the one that signs the automatic certificates.
@@ -208,13 +214,19 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
-	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.pluginRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
+	return slices.Concat(s.sessionRoutes(), s.accountRoutes(), s.fleetRoutes(), s.pluginRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
+}
+
+func (s *server) sessionRoutes() []route {
+	return []route{
+		{"PUT /v1/session", signedIn, s.keepInCookie},
+		{"DELETE /v1/session", signedIn, s.closeSession},
+		{"GET /v1/me", signedIn, s.getMe},
+	}
 }
 
 func (s *server) accountRoutes() []route {
 	return []route{
-		{"DELETE /v1/session", signedIn, s.closeSession},
-		{"GET /v1/me", signedIn, s.getMe},
 		{"PUT /v1/me/password", localUser, s.changePassword},
 		{"POST /v1/me/authenticator", localSession, s.beginAuthenticator},
 		{"PUT /v1/me/authenticator", localSession, s.finishAuthenticator},
@@ -314,6 +326,9 @@ func (s *server) workspaceRoutes() []route {
 func New(options Options) http.Handler {
 	if options.Now == nil {
 		options.Now = time.Now
+	}
+	if options.SessionDuration == 0 {
+		options.SessionDuration = defaultSessionDuration
 	}
 	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts(), reviews: newAttempts()}
 

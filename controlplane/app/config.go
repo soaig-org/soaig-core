@@ -25,6 +25,10 @@ const (
 	portalDir = "/usr/share/soaig/portal"
 	// maxAuditDays is a century.
 	maxAuditDays = 36_500
+	// A week.
+	maxSessionHours = 7 * 24
+	// The use of a session is written once a minute: less would close the ones in use.
+	minIdleMinutes = 5
 )
 
 // Config is read from the environment.
@@ -64,6 +68,11 @@ type Config struct {
 	SMTP *alerts.Server
 	// SIEM receives the security events. It is nil without an address, and needs Monitoring.
 	SIEM *siem.Receiver
+	// SessionDuration and IdleTimeout end the sessions of the portal. Without IdleTimeout, one
+	// that nobody uses stays open until its end.
+	SessionDuration, IdleTimeout time.Duration
+	// HSTS tells the browsers that came in HTTPS to never come back in HTTP.
+	HSTS bool
 	// AuditRetention is how long the audit log is kept. Zero keeps it forever.
 	AuditRetention time.Duration
 	// Marketplace is where plugins are installed from. It is empty when that is off.
@@ -102,7 +111,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	// Every problem at once: who installs Soaig does not restart it to find the next one.
 	err := errors.Join(c.checkRequired(), c.readPortal(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
-		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv), c.readAudit(getenv))
+		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv), c.readAudit(getenv), c.readSessions(getenv, or))
 	c.Settings = c.activeSettings(getenv)
 	return c, err
 }
@@ -123,17 +132,33 @@ func (c *Config) checkRequired() error {
 
 // readAudit reads how long the audit log is kept.
 func (c *Config) readAudit(getenv func(string) string) error {
-	const name, day = "SOAIG_AUDIT_RETENTION_DAYS", 24 * time.Hour
-	value := getenv(name)
-	if value == "" {
-		return nil
-	}
-	days, err := strconv.Atoi(value)
-	if shortest := int(store.MinAuditRetention / day); err != nil || days < shortest || days > maxAuditDays {
-		return fmt.Errorf("%s must be a number of days from %d to %d, not %q", name, shortest, maxAuditDays, value)
-	}
+	const day = 24 * time.Hour
+	days, err := wholeNumber("SOAIG_AUDIT_RETENTION_DAYS", getenv("SOAIG_AUDIT_RETENTION_DAYS"), int(store.MinAuditRetention/day), maxAuditDays)
 	c.AuditRetention = time.Duration(days) * day
-	return nil
+	return err
+}
+
+// readSessions reads when the sessions of the portal end, and whether its browsers may come
+// back in HTTP.
+func (c *Config) readSessions(getenv func(string) string, or func(name, fallback string) string) error {
+	hours, durationErr := wholeNumber("SOAIG_SESSION_HOURS", or("SOAIG_SESSION_HOURS", "12"), 1, maxSessionHours)
+	idle, idleErr := wholeNumber("SOAIG_SESSION_IDLE_MINUTES", getenv("SOAIG_SESSION_IDLE_MINUTES"), minIdleMinutes, maxSessionHours*60)
+	c.SessionDuration, c.IdleTimeout = time.Duration(hours)*time.Hour, time.Duration(idle)*time.Minute
+	hsts, hstsErr := onOrOff("SOAIG_ADMIN_HSTS", "off", or)
+	c.HSTS = hsts
+	return errors.Join(durationErr, idleErr, hstsErr)
+}
+
+// wholeNumber returns zero without a value.
+func wholeNumber(name, value string, smallest, largest int) (int, error) {
+	if value == "" {
+		return 0, nil
+	}
+	number, err := strconv.Atoi(value)
+	if err != nil || number < smallest || number > largest {
+		return 0, fmt.Errorf("%s must be a number from %d to %d, not %q", name, smallest, largest, value)
+	}
+	return number, nil
 }
 
 // readKubernetes reads which accounts of the cluster are known here, and what for.

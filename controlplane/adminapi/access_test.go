@@ -375,7 +375,7 @@ type brokenAccounts struct {
 
 var errBroken = errors.New("broken")
 
-func (brokenAccounts) Authenticate(context.Context, string) (store.Caller, error) {
+func (brokenAccounts) Authenticate(context.Context, string, time.Duration) (store.Caller, error) {
 	return store.Caller{Name: "ada", Session: true}, nil
 }
 func (brokenAccounts) UserFactors(context.Context, string) (store.UserFactors, error) {

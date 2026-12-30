@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/apikey"
@@ -151,8 +150,8 @@ func isMonitoring(r *http.Request) bool {
 }
 
 func (s *server) identify(r *http.Request) (caller, error) {
-	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !strings.EqualFold(scheme, "Bearer") || token == "" {
+	token := tokenOf(r)
+	if token == "" {
 		return caller{}, store.ErrNotFound
 	}
 	sum := sha256.Sum256([]byte(token))
@@ -160,7 +159,7 @@ func (s *server) identify(r *http.Request) (caller, error) {
 		return caller{Caller: store.Caller{Name: adminTokenName, Rights: store.Rights{Administrator: true}}}, nil
 	}
 	hash := apikey.Hash(token)
-	found, err := s.Store.Authenticate(r.Context(), hash)
+	found, err := s.Store.Authenticate(r.Context(), hash, s.IdleTimeout)
 	if errors.Is(err, store.ErrNotFound) && s.Pods != nil && s.namesController(token) {
 		return s.identifyPod(r, token)
 	}

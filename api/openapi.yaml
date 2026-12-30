@@ -2707,12 +2707,42 @@ paths:
           $ref: '#/components/responses/Invalid'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+    put:
+      tags:
+      - Session
+      operationId: keepSessionInCookie
+      summary: Keep the token in a cookie
+      description: |
+        For a page that runs in a browser, on the host of the Admin API: no script of this page can then read the
+        token. The browser keeps one half of the token of this request in a cookie, and the answer holds the other
+        half. Send this half with the next requests, as `Authorization: Session <key>`, instead of the token. One half
+        without the other opens nothing.
+      responses:
+        '200':
+          description: The half to send with each request.
+          headers:
+            Set-Cookie:
+              description: The other half. The cookie ends with the token.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - key
+                properties:
+                  key:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     delete:
       tags:
       - Session
       operationId: closeSession
       summary: Sign out
-      description: The token stops working at once.
+      description: The token of a session stops working at once, and its cookie goes.
       responses:
         '204':
           description: Closed.
@@ -3771,6 +3801,7 @@ components:
       scheme: bearer
       description: The token of a session, a token of a user, or the value of SOAIG_ADMIN_TOKEN. A token with the scope
         `monitoring` only opens `GET /v1/problems`, `GET /metrics` and `/mcp`. Everything else answers 403.
+        A browser may send `Session` and a key instead, see `PUT /v1/session`.
   parameters:
     workspace:
       name: workspace
@@ -4075,6 +4106,9 @@ components:
           type: string
           format: date-time
           description: End of the session or of the token. Absent for SOAIG_ADMIN_TOKEN.
+        idle_minutes:
+          type: integer
+          description: Minutes without activity after which a session ends. Absent when only its end counts.
     GroupDocument:
       type: object
       additionalProperties: false

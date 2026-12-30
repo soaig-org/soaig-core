@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -111,6 +112,23 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 	return nil
 }
 
+func (c Config) warnInClear(logger *slog.Logger) {
+	if c.onlyInClear() {
+		logger.Warn("the Admin API and the portal are only served in HTTP: anybody on the way reads the passwords. "+
+			"Put a proxy in HTTPS in front of them, or set SOAIG_ADMIN_TLS_LISTEN", "address", c.AdminListen)
+	}
+}
+
+// onlyInClear tells whether nothing in the configuration speaks of HTTPS for the people. A
+// server that only listens on its own machine is somebody trying Soaig, or has a proxy there.
+func (c Config) onlyInClear() bool {
+	if c.AdminTLSListen != "" || len(c.Addresses.TrustedProxies) > 0 || strings.HasPrefix(c.PublicURL, "https://") {
+		return false
+	}
+	host, _, _ := net.SplitHostPort(c.AdminListen)
+	return host != "localhost" && !net.ParseIP(host).IsLoopback()
+}
+
 // refresh gives the gateways the configuration as this version writes it. One that this
 // version refuses does not stop the control plane, where somebody can correct it.
 func refresh(ctx context.Context, s *store.Store, logger *slog.Logger) error {
@@ -144,6 +162,7 @@ func stop(ctx context.Context, admin *http.Server, rpc *grpc.Server, tasks *guar
 
 // observe prepares what notes the problems and the sign-ins, when somebody receives them.
 func (d *dependencies) observe(c Config, logger *slog.Logger) {
+	c.warnInClear(logger)
 	if c.Monitoring {
 		d.signals = monitoring.NewSignals(time.Now)
 	}
@@ -315,7 +334,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
 		NewJoinToken:         deps.certificates.JoinToken,
-		Addresses:            c.Addresses, SingleSignOn: singleSignOn(c, deps.signer[0]), NewerRelease: updates.Newer,
+		Addresses:            c.Addresses, SessionDuration: c.SessionDuration, IdleTimeout: c.IdleTimeout, HSTS: c.HSTS, SingleSignOn: singleSignOn(c, deps.signer[0]), NewerRelease: updates.Newer,
 		Settings: c.Settings, Marketplace: c.Marketplace, MarketplaceKeys: c.MarketplaceKeys,
 		Monitoring: c.Monitoring, Signals: deps.signals, SignIns: deps.signIns, MCP: c.MCP, Emails: c.SMTP != nil, Logger: logger,
 	}

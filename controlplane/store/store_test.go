@@ -526,7 +526,7 @@ func TestLostDatabase(t *testing.T) {
 		"UpdateUser":       func() error { _, err := s.UpdateUser(ctx, "x", store.ProfileUpdate{}, store.Rights{}, ""); return err },
 		"ChangePassword":   func() error { return s.ChangePassword(ctx, "x", "", "") },
 		"DeleteUser":       func() error { return s.DeleteUser(ctx, "x") },
-		"Authenticate":     func() error { _, err := s.Authenticate(ctx, "x"); return err },
+		"Authenticate":     func() error { _, err := s.Authenticate(ctx, "x", 0); return err },
 		"OpenSession":      func() error { return s.OpenSession(ctx, "x", "h", time.Now()) },
 		"CloseSession":     func() error { return s.CloseSession(ctx, "h") },
 		"Tokens":           func() error { _, err := s.Tokens(ctx, "x"); return err },

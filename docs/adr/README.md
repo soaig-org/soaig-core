@@ -96,3 +96,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0090](0090-certificates-of-clients.md) | Sign the certificates of the clients of a workspace |
 | [0093](0093-passwords.md) | Ask administrators for longer passwords, refuse the easy ones, and hash with Argon2id |
 | [0094](0094-traces-of-access.md) | Log the sign-ins, and let the installation choose how long the audit log is kept |
+| [0096](0096-sessions-of-browsers.md) | Keep the session of a browser in two halves, and let it end when nobody uses it |

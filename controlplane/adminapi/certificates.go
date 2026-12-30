@@ -129,12 +129,15 @@ func (s *server) isConfidential(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
-	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-	address := peer.Addr().Unmap()
-	if contains(s.Addresses.TrustedProxies, address) && r.Header.Get("X-Forwarded-Proto") != "" {
-		return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if scheme := s.Addresses.forwardedScheme(r); scheme != "" {
+		return strings.EqualFold(scheme, "https")
 	}
-	return address.IsLoopback() || isLocal(r.Host)
+	return peerOf(r).IsLoopback() || isLocal(r.Host)
+}
+
+// isHTTPS tells whether the client surely came in HTTPS.
+func (s *server) isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(s.Addresses.forwardedScheme(r), "https")
 }
 
 func isLocal(host string) bool {

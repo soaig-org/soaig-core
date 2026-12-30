@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
@@ -29,6 +30,25 @@ func TestAdminServerSpeaksHTTP2OnItsSecondPort(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	if response := get(t, &http.Client{Transport: transport}, "https://"+secure.Addr().String()); response.ProtoMajor != 2 {
 		t.Errorf("got %s", response.Proto)
+	}
+}
+
+func TestOnlyInClear(t *testing.T) {
+	for name, test := range map[string]struct {
+		config Config
+		want   bool
+	}{
+		"every address":    {Config{AdminListen: ":8001"}, true},
+		"one address":      {Config{AdminListen: "192.0.2.1:8001", PublicURL: "http://soaig.test"}, true},
+		"its own HTTPS":    {Config{AdminListen: ":8001", AdminTLSListen: ":8443"}, false},
+		"behind a proxy":   {Config{AdminListen: ":8001", Addresses: adminapi.Addresses{TrustedProxies: []netip.Prefix{{}}}}, false},
+		"public address":   {Config{AdminListen: ":8001", PublicURL: "https://soaig.test"}, false},
+		"one machine":      {Config{AdminListen: "127.0.0.1:8001"}, false},
+		"one machine, too": {Config{AdminListen: "localhost:8001"}, false},
+	} {
+		if test.config.onlyInClear() != test.want {
+			t.Errorf("%s: want %v", name, test.want)
+		}
 	}
 }
 
