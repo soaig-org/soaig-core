@@ -37,6 +37,7 @@ golangci-lint run --build-tags=integration,installed
 ## Rules of this repository
 
 - Coverage stays above 97% for Go and Rust, and 99% for Lua. Never lower a threshold, disable a linter or skip a test to pass.
+- The core stays minimal. A feature that only some users need is a plugin of the marketplace, not of the image, see [`0081`](docs/adr/0081-minimal-core.md).
 - A plugin only uses the SDK, `require "soaig"`, never the internal modules of the gateway.
 - On the path of a request, nothing blocks, and what can be prepared when the configuration is loaded is not computed again.
 - The gateway keeps serving when the control plane or the database is down.
