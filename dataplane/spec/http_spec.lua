@@ -76,10 +76,19 @@ describe("http client", function()
 
   it("reaches a server of this machine by its socket", function()
     http.request("http://waf/path", { socket = "/tmp/waf.sock" })
-    assert.same({ host = "unix:/tmp/waf.sock", pool = "unix:/tmp/waf.sock" }, calls.connect)
+    assert.equal("unix:/tmp/waf.sock", calls.connect.host)
+    assert.equal("unix:/tmp/waf.sock", calls.connect.pool)
     assert.equal("/path", calls.request.path)
     assert.equal("waf", calls.request.headers.Host)
     assert.is_true(calls.kept)
+  end)
+
+  it("makes the requests wait rather than fill the queue of a socket", function()
+    http.request("http://waf/path", { socket = "/tmp/waf.sock" })
+    -- The 4096 connections that Linux lets wait, shared by 32 workers.
+    assert.is_true(calls.connect.pool_size <= 4096 / 32)
+    -- More than a worker can hold, so that only the timeout refuses a request.
+    assert.is_true(calls.connect.backlog > 65535)
   end)
 
   it("posts documents", function()

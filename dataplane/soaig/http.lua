@@ -7,9 +7,18 @@ local _M = {}
 local DEFAULT_TIMEOUT_MS = 5000
 local KEEPALIVE_MS = 60000
 
+-- Linux refuses a connection to a Unix socket when too many wait to be accepted, 4096 by
+-- default. Each worker opens this many, and its other requests wait for one of them.
+local SOCKET_CONNECTIONS = 128
+-- Above what a worker can hold: the timeout of the request is the only limit.
+local SOCKET_WAITING = 2 ^ 20
+
 local function connect(client, scheme, host, port, name, socket)
   if socket then
-    return client:connect({ host = "unix:" .. socket, pool = "unix:" .. socket })
+    return client:connect({
+      host = "unix:" .. socket, pool = "unix:" .. socket,
+      pool_size = SOCKET_CONNECTIONS, backlog = SOCKET_WAITING,
+    })
   end
   local address, err = dns.resolve(host)
   if not address then
