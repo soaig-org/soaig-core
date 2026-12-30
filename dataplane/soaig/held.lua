@@ -2,6 +2,8 @@
 -- parts and cannot wait, for another process for instance. So the request goes to a
 -- location that calls the service, keeps its answer, lets the plugin change it, and only
 -- then answers the client.
+local client_headers = require "soaig.client_headers"
+
 local _M = {}
 
 -- See nginx.conf: the location that waits, and the one that calls the service.
@@ -28,6 +30,7 @@ function _M.register(ctx, change, max_size)
   held.max_size = math.min(held.max_size, max_size)
   ctx.held = held
   for _, name in ipairs(ABOUT_BYTES) do
+    client_headers.keep(ctx, name)
     ngx.req.clear_header(name)
   end
 end
