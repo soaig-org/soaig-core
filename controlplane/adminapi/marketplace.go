@@ -64,7 +64,18 @@ func (s *server) listInstalledPlugins(w http.ResponseWriter, r *http.Request) er
 		}
 		items = append(items, describeInstalled(p))
 	}
-	reply(w, http.StatusOK, map[string]any{"items": items})
+	missing, err := s.Store.MissingPlugins(r.Context())
+	if err != nil {
+		return err
+	}
+	needed := []string{}
+	for workspace, names := range missing {
+		if c.In(workspace) != "" {
+			needed = append(needed, names...)
+		}
+	}
+	slices.Sort(needed)
+	reply(w, http.StatusOK, map[string]any{"items": items, "missing": slices.Compact(needed)})
 	return nil
 }
 

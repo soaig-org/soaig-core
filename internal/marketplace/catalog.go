@@ -41,7 +41,7 @@ type Plugin struct {
 type Version struct {
 	Version   string    `json:"version"`
 	Soaig     string    `json:"soaig"`
-	Withdrawn string    `json:"withdrawn"`
+	Withdrawn string    `json:"withdrawn,omitempty"`
 	Packages  []Package `json:"packages"`
 }
 
@@ -131,6 +131,54 @@ func (c *Catalog) search(name, version, soaig string, platforms ...string) ([]*R
 		}
 	}
 	return nil, reason
+}
+
+// Select returns a catalog with one version of each of these plugins, written NAME or
+// NAME@VERSION: without a version, the newest one that works with this version of Soaig.
+// Without names, it holds every plugin that has such a version.
+func (c *Catalog) Select(wanted []string, soaig string) (*Catalog, error) {
+	kept := &Catalog{Format: c.Format, Plugins: []Plugin{}}
+	for _, p := range c.Plugins {
+		i := slices.IndexFunc(wanted, func(w string) bool { return w == p.Name || strings.HasPrefix(w, p.Name+"@") })
+		if i < 0 && len(wanted) > 0 {
+			continue
+		}
+		version := ""
+		if i >= 0 {
+			_, version, _ = strings.Cut(wanted[i], "@")
+		}
+		found, err := c.FindAll(p.Name, version, soaig)
+		if err != nil && i < 0 {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		p.Versions = slices.DeleteFunc(slices.Clone(p.Versions), func(v Version) bool { return v.Version != found[0].Version })
+		kept.Plugins = append(kept.Plugins, p)
+	}
+	return kept, c.requireAll(wanted)
+}
+
+func (c *Catalog) requireAll(wanted []string) error {
+	for _, w := range wanted {
+		name, _, _ := strings.Cut(w, "@")
+		if !slices.ContainsFunc(c.Plugins, func(p Plugin) bool { return p.Name == name }) {
+			return fmt.Errorf("%w %q", ErrUnknownPlugin, name)
+		}
+	}
+	return nil
+}
+
+// Releases returns every package of the catalog.
+func (c *Catalog) Releases() []*Release {
+	var all []*Release
+	for _, p := range c.Plugins {
+		for _, v := range p.Versions {
+			all = append(all, p.releases(v)...)
+		}
+	}
+	return all
 }
 
 func (p Plugin) releases(v Version) []*Release {

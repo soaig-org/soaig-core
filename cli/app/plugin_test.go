@@ -2,6 +2,9 @@ package app_test
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +54,20 @@ func TestPlugin(t *testing.T) {
 	run(t, map[string]string{"SOAIG_PLUGINS_DIR": installed}, file, "validate", "-").want(t, 0, "valid")
 	install("--key", public, "hello@0.1.0").want(t, 0, "installed: hello 0.1.0")
 
+	download := func(args ...string) result {
+		return run(t, nil, "", append([]string{"plugin", "download", "--from", market, "--key", public}, args...)...)
+	}
+	copied := filepath.Join(t.TempDir(), "market")
+	download("--output", copied).want(t, 0, "downloaded: hello 0.1.0 any")
+	run(t, nil, "", "plugin", "install", "--from", copied, "--key", public, "--dir", t.TempDir(), "hello").want(t, 0, "installed: hello 0.1.0")
+	download("--output", copied, "hello@0.1.0").want(t, 0, "downloaded: hello 0.1.0 any")
+	download("--output", copied, "other").want(t, 1, `no plugin "other"`)
+	download().want(t, 1, "--output is required")
+	download("--output", copied, "--key", "none").want(t, 1, "none")
+	download("--output", copied, "--key", "").want(t, 1, "the signature of the package is not valid")
+	download("--output", copied, "--from", installed).want(t, 1, "marketplace.json")
+	download("--output", filepath.Join(plugin, "handler.lua")).want(t, 1, "not a directory")
+
 	install("hello").want(t, 1, "the signature of the package is not valid")
 	install("--key", "none", "hello").want(t, 1, "none")
 	install("--key", public, "other").want(t, 1, `no plugin "other"`)
@@ -62,6 +79,45 @@ func TestPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	install("--key", public, "hello").want(t, 1, "no such file")
+	download("--output", copied).want(t, 1, "no such file")
+}
+
+// The Admin API of a control plane before an update, which has other plugins than this
+// version of soaigctl.
+func TestPluginMissing(t *testing.T) {
+	answers := map[string]string{
+		"GET /v1/installed-plugins":          `{"items": [{"name": "waves"}]}`,
+		"GET /v1/workspaces":                 `{"items": [{"name": "default"}, {"name": "shop"}]}`,
+		"GET /v1/workspaces/default/plugins": `{"items": [{"name": "a", "plugin": "waves"}, {"name": "b", "plugin": "sand"}]}`,
+		"GET /v1/workspaces/shop/plugins":    `{"items": [{"name": "c", "plugin": "cors"}, {"name": "d", "plugin": "sand"}]}`,
+		"PUT /v1/installed-plugins/sand":     `{"name": "sand", "version": "1.2.0"}`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer, ok := answers[r.Method+" "+r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer server.Close()
+	missing := func(args ...string) result {
+		environment := map[string]string{"SOAIG_ADMIN_URL": server.URL, "SOAIG_ADMIN_TOKEN": "t"}
+		return run(t, environment, "", append([]string{"plugin", "missing"}, args...)...)
+	}
+
+	if got := missing(); got.status != 0 || got.stdout != "sand\n" {
+		t.Errorf("got %+v", got)
+	}
+	missing("--install").want(t, 0, "installed: sand 1.2.0")
+	missing("x").want(t, 2, "Usage:")
+	answers["PUT /v1/installed-plugins/sand"] = "{"
+	missing("--install").want(t, 1, "unexpected end")
+	for _, lost := range []string{
+		"PUT /v1/installed-plugins/sand", "GET /v1/workspaces/default/plugins", "GET /v1/workspaces", "GET /v1/installed-plugins",
+	} {
+		delete(answers, lost)
+		missing("--install").want(t, 1, "answered 500")
+	}
 }
 
 func TestPluginOfAThirdParty(t *testing.T) {

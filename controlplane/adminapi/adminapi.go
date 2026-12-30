@@ -28,6 +28,7 @@ type Store interface {
 	Ping(context.Context) error
 	Catalog(context.Context) (*config.Catalog, error)
 	InstalledPlugins(context.Context) ([]store.InstalledPlugin, error)
+	MissingPlugins(context.Context) (map[string][]string, error)
 	InstallPlugin(context.Context, store.InstalledPlugin, config.PluginFiles, []store.PluginPackage) (store.InstalledPlugin, error)
 	UploadPlugin(context.Context, store.Upload) (store.InstalledPlugin, error)
 	ShareUploadedPlugin(ctx context.Context, name string, workspaces []string) (store.InstalledPlugin, error)
