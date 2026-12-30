@@ -87,7 +87,7 @@ func TestWorkspaceHosts(t *testing.T) {
 	if err != nil || len(log) != 2 {
 		t.Fatalf("%+v, %v", log, err)
 	}
-	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"hosts": ["shop.example.com"], "manager": null, "plugins": null, "client_authorities": null, "client_revocations": null, "automatic_certificates": false}` || string(log[0].After) != `{"hosts": null, "manager": null, "plugins": null, "client_authorities": null, "client_revocations": null, "automatic_certificates": false}` {
+	if log[0].Action != config.ActionUpdate || string(log[0].Before) != `{"type": null, "hosts": ["shop.example.com"], "manager": null, "plugins": null, "client_authorities": null, "client_revocations": null, "automatic_certificates": false}` || string(log[0].After) != `{"type": null, "hosts": null, "manager": null, "plugins": null, "client_authorities": null, "client_revocations": null, "automatic_certificates": false}` {
 		t.Errorf("%s: %s, %s", log[0].Action, log[0].Before, log[0].After)
 	}
 }
@@ -224,5 +224,30 @@ func TestWorkspaceManager(t *testing.T) {
 	left, err := s.Workspace(ctx, "shop")
 	if err != nil || left.Manager != nil || left.ManagerProfile != nil || !slices.Equal(left.Hosts, shop.Hosts) {
 		t.Errorf("%+v, %v", left, err)
+	}
+}
+
+func TestWorkspaceType(t *testing.T) {
+	s, ctx := open(t, testdb.New(t)), t.Context()
+	if old, err := s.Workspace(ctx, "default"); err != nil || old.Type != nil {
+		t.Errorf("a type that nobody chose: %+v, %v", old, err)
+	}
+	production, wrong := store.TypeProduction, "staging"
+	shop, err := s.CreateWorkspace(ctx, "shop", store.Settings{Type: &production})
+	if err != nil || shop.Type == nil || *shop.Type != production {
+		t.Fatalf("%+v, %v", shop, err)
+	}
+	before, _ := latest(t, s)
+	setType := func(value *string) func(*store.Settings) {
+		return func(settings *store.Settings) { settings.Type = value }
+	}
+	if saved, err := s.UpdateWorkspace(ctx, "default", setType(&production)); err != nil || saved.Type == nil || *saved.Type != production {
+		t.Errorf("%+v, %v", saved, err)
+	}
+	if after, _ := latest(t, s); after.Version != before.Version {
+		t.Error("the gateways receive a type, which does not concern them")
+	}
+	if _, err := s.UpdateWorkspace(ctx, "default", setType(&wrong)); err == nil {
+		t.Error("the database accepts an unknown type")
 	}
 }
