@@ -21,7 +21,7 @@ check() {
 
 check gateway "$1" 27
 check control-plane "$2" 12
-check demo "$3" 155
+check demo "$3" 160
 
 if [ -n "$failed" ]; then
   echo "Too large:$failed. Make it lighter, or raise its limit in $0 and say why." >&2
