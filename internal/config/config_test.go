@@ -13,6 +13,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/jq"
 	"github.com/soaig-org/soaig-core/plugins"
 )
 
@@ -665,6 +666,12 @@ func TestCatalogWithInstalledPlugins(t *testing.T) {
 	}
 	if _, err := bundled.With(map[string]config.PluginFiles{"other": files}); err == nil {
 		t.Error("a plugin with the name of another one is accepted")
+	}
+	if _, err := extended.Filters("hello"); err != nil {
+		t.Error(err)
+	}
+	if _, err := bundled.Filters("hello"); !errors.Is(err, jq.ErrMissing) {
+		t.Errorf("got %v", err)
 	}
 }
 

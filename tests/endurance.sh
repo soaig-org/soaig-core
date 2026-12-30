@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Loads the running stack without a break while its configuration keeps changing,
 # and checks that no request fails and that memory stays flat. Sourced by
 # "./start.sh test endurance [seconds]", which defines compose and soaigctl.
@@ -38,6 +39,8 @@ EOF
 
 # Private memory of the workers, in kB. Shared memory has a fixed size.
 memory() {
+  # The container expands the command.
+  # shellcheck disable=SC2016
   compose exec -T gateway sh -c 'cat $(pgrep -f "[n]ginx: worker" | sed "s|.*|/proc/&/status|")' | awk '/^RssAnon/ { total += $2 } END { print total }'
 }
 

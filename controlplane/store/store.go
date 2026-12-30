@@ -15,6 +15,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/keyring"
+	"github.com/soaig-org/soaig-core/internal/marketplace"
 	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
@@ -65,6 +66,8 @@ type Store struct {
 	signer  pki.SigningKeys
 	// keys is nil when the private keys of certificates and the authenticators cannot be kept, see UseKeys.
 	keys *keyring.Keyring
+	// publishers are the marketplaces whose programs this control plane may run, see TrustPublishers.
+	publishers marketplace.Keys
 	// extended is what readCatalog returned the last time.
 	extended atomic.Pointer[extendedCatalog]
 }

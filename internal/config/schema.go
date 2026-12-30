@@ -26,6 +26,8 @@ var printer = message.NewPrinter(language.English)
 type schema struct {
 	compiled *jsonschema.Schema
 	document map[string]any
+	// filters checks the texts of the format jq.
+	filters *jq.Program
 }
 
 // loadSchema compiles a JSON Schema, and returns its source with it.
@@ -34,11 +36,12 @@ func loadSchema(files fs.FS, name string) (schema, json.RawMessage, error) {
 	if err != nil {
 		return schema{}, nil, err
 	}
-	s, err := parseSchema(name, content)
+	s, err := parseSchema(name, content, nil)
 	return s, content, err
 }
 
-func parseSchema(name string, content []byte) (schema, error) {
+// parseSchema compiles a schema. filters may be nil when nothing has the format jq.
+func parseSchema(name string, content []byte, filters *jq.Program) (schema, error) {
 	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(content))
 	if err != nil {
 		return schema{}, fmt.Errorf("%s: %w", name, err)
@@ -47,17 +50,17 @@ func parseSchema(name string, content []byte) (schema, error) {
 	if !ok {
 		return schema{}, fmt.Errorf("%s: not a JSON object", name)
 	}
-	compiled, err := compileSchema(name, object)
-	return schema{compiled: compiled, document: object}, err
+	compiled, err := compileSchema(name, object, filters)
+	return schema{compiled: compiled, document: object, filters: filters}, err
 }
 
-func compileSchema(name string, document map[string]any) (*jsonschema.Schema, error) {
+func compileSchema(name string, document map[string]any, filters *jq.Program) (*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
 	compiler.RegisterFormat(&jsonschema.Format{Name: "cidr", Validate: validateCIDR})
 	compiler.RegisterFormat(&jsonschema.Format{Name: "bounded-regex", Validate: validateRegex})
 	compiler.RegisterFormat(&jsonschema.Format{Name: "country", Validate: validateCountry})
-	compiler.RegisterFormat(&jsonschema.Format{Name: "jq", Validate: jq.Validate})
+	compiler.RegisterFormat(&jsonschema.Format{Name: "jq", Validate: filters.Validate})
 	location := "soaig:///" + name
 	if err := compiler.AddResource(location, document); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
@@ -98,7 +101,7 @@ func (s schema) byScope(name string, scopes []string) (map[string]schema, error)
 		if required, ok := s.document["required"].([]any); ok {
 			document["required"] = slices.DeleteFunc(slices.Clone(required), absent)
 		}
-		compiled, err := compileSchema(name, document)
+		compiled, err := compileSchema(name, document, s.filters)
 		if err != nil {
 			return nil, err
 		}

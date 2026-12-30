@@ -1,5 +1,5 @@
 // Package jq checks and tries the filters of the plugin data-mapper, with the program
-// that runs them in the gateways.
+// that runs them in the gateways: the one of its package.
 package jq
 
 import (
@@ -9,15 +9,52 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 )
 
-// program is in the images of the gateway and of the control plane.
-const program = "soaig-mapper"
+// File is where the program is in the folder of the plugin.
+const File = "bin/" + name
 
-// ErrMissing means that the program is not on this machine.
-var ErrMissing = errors.New(program + " is not installed")
+const name = "soaig-mapper"
+
+// ErrMissing means that there is no program.
+var ErrMissing = errors.New(name + " is not installed")
+
+// Program runs filters. Without content, it is the one of the image, if any.
+type Program struct {
+	// file keeps the program in memory. It is nil for the one of the image.
+	file *os.File
+
+	mutex sync.Mutex
+	// valid holds the hashes of the filters that this program accepted.
+	valid map[[sha256.Size]byte]bool
+}
+
+// New prepares the program of a package. It stays in memory: the control plane may have no
+// folder where a program can run. Without content, it returns the one of the image.
+func New(content []byte) (*Program, error) {
+	p := &Program{valid: map[[sha256.Size]byte]bool{}}
+	if content == nil {
+		return p, nil
+	}
+	var err error
+	p.file, err = keep(content)
+	return p, err
+}
+
+func (p *Program) path() (string, error) {
+	if p.file != nil {
+		return p.file.Name(), nil
+	}
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", ErrMissing
+	}
+	return path, nil
+}
 
 // Trial is a filter to check, on an example when there is one.
 type Trial struct {
@@ -57,14 +94,14 @@ var (
 )
 
 // Try runs a filter. The program ends by itself after a second.
-func Try(ctx context.Context, trial Trial) (Outcome, error) {
-	return run(ctx, examples, trial)
+func (p *Program) Try(ctx context.Context, trial Trial) (Outcome, error) {
+	return p.run(ctx, examples, trial)
 }
 
-func run(ctx context.Context, turn chan struct{}, trial Trial) (Outcome, error) {
-	path, err := exec.LookPath(program)
+func (p *Program) run(ctx context.Context, turn chan struct{}, trial Trial) (Outcome, error) {
+	path, err := p.path()
 	if err != nil {
-		return Outcome{}, ErrMissing
+		return Outcome{}, err
 	}
 	request, err := json.Marshal(trial)
 	if err != nil {
@@ -82,6 +119,7 @@ func run(ctx context.Context, turn chan struct{}, trial Trial) (Outcome, error) 
 	// The secrets of the control plane are in its environment.
 	command.Env = []string{}
 	answer, err := command.Output()
+	runtime.KeepAlive(p.file) // closed with its last user, it cannot be started
 	var ended *exec.ExitError
 	if errors.As(err, &ended) && ctx.Err() == nil {
 		return Outcome{Error: &Error{Source: "result", Message: "the filter takes too long or too much memory"}}, nil
@@ -96,28 +134,23 @@ func run(ctx context.Context, turn chan struct{}, trial Trial) (Outcome, error) 
 // maxValid bounds what Validate remembers.
 const maxValid = 1000
 
-var valid = struct {
-	sync.Mutex
-	filters map[[sha256.Size]byte]bool
-}{filters: map[[sha256.Size]byte]bool{}}
-
 // Validate refuses a text that is not a filter. It accepts everything where the program
-// is missing, as on the machine of a developer: the control plane and the gateways check
-// it again. It remembers the filters that it accepted, because each change of a
-// workspace validates all of it.
-func Validate(value any) error {
+// is missing, as on the machine of a developer: the control plane checks it again. It
+// remembers the filters that it accepted, because each change of a workspace validates
+// all of it.
+func (p *Program) Validate(value any) error {
 	filter, ok := value.(string)
 	if !ok {
 		return nil
 	}
 	sum := sha256.Sum256([]byte(filter))
-	valid.Lock()
-	known := valid.filters[sum]
-	valid.Unlock()
+	p.mutex.Lock()
+	known := p.valid[sum]
+	p.mutex.Unlock()
 	if known {
 		return nil
 	}
-	outcome, err := run(context.Background(), checks, Trial{Filter: filter})
+	outcome, err := p.run(context.Background(), checks, Trial{Filter: filter})
 	if errors.Is(err, ErrMissing) {
 		return nil
 	}
@@ -127,11 +160,11 @@ func Validate(value any) error {
 	if outcome.Error != nil {
 		return outcome.Error
 	}
-	valid.Lock()
-	defer valid.Unlock()
-	if len(valid.filters) >= maxValid {
-		clear(valid.filters)
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if len(p.valid) >= maxValid {
+		clear(p.valid)
 	}
-	valid.filters[sum] = true
+	p.valid[sum] = true
 	return nil
 }

@@ -315,7 +315,7 @@ func TestConvertOpenAPI(t *testing.T) {
 }
 
 func TestTryFilter(t *testing.T) {
-	c := client{t: t, handler: handler(t, nil, nil)}
+	c := client{t: t, handler: handler(t, fakeStore{}, nil)}
 	directory := t.TempDir()
 	t.Setenv("PATH", directory)
 	const trial = `{"filter":".a","input":"{}"}`
@@ -329,6 +329,8 @@ func TestTryFilter(t *testing.T) {
 		}
 	}
 	c.do("POST", "/v1/filters/preview", `{"code":"."}`, http.StatusUnprocessableEntity)
+	c.handler = handler(t, fakeStore{catalogError: errors.New("connection reset")}, nil)
+	c.do("POST", "/v1/filters/preview", trial, http.StatusInternalServerError)
 }
 
 // fakeStore has a fixed fleet, and fails on demand.

@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/soaig-org/soaig-core/internal/jq"
 )
 
 // Manifest is the plugin.yaml file of a plugin.
@@ -86,6 +89,8 @@ func NewCatalog(entities fs.FS, plugins ...fs.FS) (*Catalog, error) {
 // PluginFiles are the files of a plugin that the control plane needs.
 type PluginFiles struct {
 	Manifest, Schema []byte
+	// Filters is the program that checks its filters of jq, nil when it has none.
+	Filters []byte
 }
 
 // With returns a catalog that also has these plugins, by name. They replace the ones that
@@ -133,7 +138,11 @@ func loadPlugin(folder fs.FS, file string) (plugin, error) {
 	if err != nil {
 		return plugin{}, err
 	}
-	return parsePlugin(dir, PluginFiles{Manifest: manifest, Schema: content})
+	filters, err := fs.ReadFile(folder, dir+"/"+jq.File)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return plugin{}, err
+	}
+	return parsePlugin(dir, PluginFiles{Manifest: manifest, Schema: content, Filters: filters})
 }
 
 func parsePlugin(dir string, files PluginFiles) (plugin, error) {
@@ -144,8 +153,11 @@ func parsePlugin(dir string, files PluginFiles) (plugin, error) {
 	if p.manifest.Name != dir {
 		return plugin{}, fmt.Errorf("%s/plugin.yaml: name %q does not match its folder", dir, p.manifest.Name)
 	}
-	var err error
-	if p.schema, err = parseSchema(dir+"/schema.json", files.Schema); err != nil {
+	filters, err := jq.New(files.Filters)
+	if err != nil {
+		return plugin{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	if p.schema, err = parseSchema(dir+"/schema.json", files.Schema, filters); err != nil {
 		return plugin{}, err
 	}
 	p.scoped, err = p.schema.byScope(dir+"/schema.json", p.manifest.Scopes)
@@ -160,6 +172,16 @@ func (c *Catalog) Plugins() []PluginInfo {
 	}
 	slices.SortFunc(infos, func(a, b PluginInfo) int { return strings.Compare(a.Name, b.Name) })
 	return infos
+}
+
+// Filters returns the program that checks the filters of a plugin. The error is
+// jq.ErrMissing when there is no such plugin.
+func (c *Catalog) Filters(name string) (*jq.Program, error) {
+	p, ok := c.plugins[name]
+	if !ok {
+		return nil, jq.ErrMissing
+	}
+	return p.schema.filters, nil
 }
 
 // Normalize validates the document of an entity and fills in its defaults. The
