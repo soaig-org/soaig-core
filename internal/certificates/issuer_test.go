@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -123,6 +124,35 @@ func TestRevoke(t *testing.T) {
 	}
 }
 
+// hugeRequest has a key that takes minutes to create, and a wrong signature.
+func hugeRequest(t *testing.T) []byte {
+	t.Helper()
+	modulus := new(big.Int).SetBit(big.NewInt(1), 1<<14, 1)
+	key, err := x509.MarshalPKIXPublicKey(&rsa.PublicKey{N: modulus, E: 65537})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type content struct {
+		Version    int
+		Subject    pkix.RDNSequence
+		Key        asn1.RawValue
+		Attributes []asn1.RawValue `asn1:"tag:0"`
+	}
+	request, err := asn1.Marshal(struct {
+		Content   content
+		Algorithm pkix.AlgorithmIdentifier
+		Signature asn1.BitString
+	}{
+		content{Key: asn1.RawValue{FullBytes: key}},
+		pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 11}, Parameters: asn1.NullRawValue},
+		asn1.BitString{Bytes: []byte{1}, BitLength: 8},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return request
+}
+
 func TestParseRequest(t *testing.T) {
 	request := func(kind string, key crypto.Signer) string {
 		der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "root"}}, key)
@@ -149,6 +179,7 @@ func TestParseRequest(t *testing.T) {
 		"Ed25519":            {request("CERTIFICATE REQUEST", edwards), nil},
 		"from Windows":       {request("NEW CERTIFICATE REQUEST", strong), nil},
 		"short RSA":          {request("CERTIFICATE REQUEST", short), certificates.ErrWeakKey},
+		"huge RSA":           {encode("CERTIFICATE REQUEST", hugeRequest(t)), certificates.ErrWeakKey},
 		"small curve":        {request("CERTIFICATE REQUEST", small), certificates.ErrWeakKey},
 		"nothing":            {"", certificates.ErrNoRequest},
 		"not a request":      {certificate, certificates.ErrNoRequest},

@@ -2052,7 +2052,7 @@ paths:
                 request:
                   type: string
                   description: A certificate request (CSR) in PEM, from a client that keeps its private key. Only its
-                    public key counts. ECDSA, Ed25519, or RSA of 2048 bits or more.
+                    public key counts. ECDSA, Ed25519, or RSA of 2048 to 8192 bits.
             example:
               name: partner
               days: 90
@@ -2283,7 +2283,7 @@ paths:
                 request:
                   type: string
                   description: A certificate request (CSR) in PEM, from a server that keeps its private key. Only its
-                    public key counts. ECDSA, Ed25519, or RSA of 2048 bits or more.
+                    public key counts. ECDSA, Ed25519, or RSA of 2048 to 8192 bits.
             example:
               service: orders
       responses:
