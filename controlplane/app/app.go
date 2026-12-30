@@ -190,6 +190,7 @@ func load(ctx context.Context, c Config) (*dependencies, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.TrustPublishers(c.MarketplaceKeys)
 	if err := errors.Join(useKeys(ctx, db, keys), createManaged(ctx, c, db), refuseRemoved(ctx, db, revoked)); err != nil {
 		db.Close()
 		return nil, err

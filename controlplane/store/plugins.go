@@ -1,16 +1,19 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/soaig-org/soaig-core/internal/config"
+	"github.com/soaig-org/soaig-core/internal/jq"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 )
 
@@ -74,12 +77,46 @@ func (s *Store) readCatalog(ctx context.Context, q querier) (*config.Catalog, er
 	if err != nil {
 		return nil, err
 	}
+	if err := s.addFilters(ctx, q, installed); err != nil {
+		return nil, err
+	}
 	catalog, err := s.bundled.With(installed)
 	if err != nil {
 		return nil, fmt.Errorf("reading the installed plugins: %w", err)
 	}
 	s.extended.Store(&extendedCatalog{revision: revision, catalog: catalog})
 	return catalog, nil
+}
+
+// TrustPublishers gives the keys of the marketplaces. The control plane checks the filters
+// of an installed plugin with the program that its package brings: it only runs one that
+// they signed.
+func (s *Store) TrustPublishers(keys marketplace.Keys) { s.publishers = keys }
+
+// addFilters gives their program to the plugins that have filters to check.
+func (s *Store) addFilters(ctx context.Context, q querier, installed map[string]config.PluginFiles) error {
+	for name, files := range installed {
+		if !bytes.Contains(files.Schema, []byte(`"jq"`)) {
+			continue
+		}
+		release := marketplace.Release{Name: name}
+		var content []byte
+		err := q.QueryRow(ctx, `SELECT version, platform, sha256, signature, content
+			FROM installed_plugins JOIN plugin_packages ON plugin = name
+			WHERE name = $1 AND platform = $2 AND uploaded_by IS NULL`, name, "linux/"+runtime.GOARCH).
+			Scan(&release.Version, &release.Package.Platform, &release.Package.SHA256, &release.Package.Signature, &content)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		// Without a signature that is valid, it is as if there were no program. The gateways
+		// refuse this package too, and say why.
+		files.Filters, _ = release.File(content, s.publishers, jq.File)
+		installed[name] = files
+	}
+	return nil
 }
 
 // InstalledPlugins lists the installed plugins by name.

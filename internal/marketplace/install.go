@@ -111,6 +111,22 @@ func (r *Release) read(content []byte) (config.PluginFiles, *config.Manifest, er
 	return files, manifest, err
 }
 
+// File returns a file of the folder of the plugin, nil when the archive does not have it.
+// It checks the archive first: what a database holds may have changed.
+func (r *Release) File(content []byte, keys Keys, name string) ([]byte, error) {
+	if err := r.Verify(content, keys); err != nil {
+		return nil, err
+	}
+	var found []byte
+	err := walkPlugin(content, r.Name, func(file string, _ *tar.Header, archive io.Reader) (err error) {
+		if file == r.Name+"/"+name {
+			found, err = io.ReadAll(archive)
+		}
+		return err
+	})
+	return found, err
+}
+
 func (r *Release) matches(manifest *config.Manifest, soaig string) error {
 	if manifest.Name != r.Name || manifest.Version != r.Version {
 		return fmt.Errorf("the package holds %s %s instead of %s %s", manifest.Name, manifest.Version, r.Name, r.Version)

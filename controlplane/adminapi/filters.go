@@ -13,7 +13,15 @@ func (s *server) tryFilter(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &trial); err != nil {
 		return err
 	}
-	outcome, err := jq.Try(r.Context(), trial)
+	catalog, err := s.Store.Catalog(r.Context())
+	if err != nil {
+		return err
+	}
+	filters, err := catalog.Filters("data-mapper")
+	var outcome jq.Outcome
+	if err == nil {
+		outcome, err = filters.Try(r.Context(), trial)
+	}
 	if errors.Is(err, jq.ErrMissing) {
 		return &apiError{http.StatusServiceUnavailable, "filters_unavailable", "This control plane cannot run filters."}
 	}
