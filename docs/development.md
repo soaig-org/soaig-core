@@ -84,6 +84,26 @@ lefthook install
 
 A commit is checked for secrets, format and message, a push for everything that needs no Docker.
 
+### Keep the data of PostgreSQL 17
+
+The development stack uses PostgreSQL 19, which cannot read the data of version 17: it stops with an error on a database made before. `./start.sh reset` starts again without any data. To keep yours, copy it to the new version:
+
+```bash
+./start.sh stop
+docker run --detach --name soaig-former --volume soaig_postgres:/var/lib/postgresql/data postgres:17-alpine
+until docker exec soaig-former pg_isready --username soaig; do sleep 1; done
+docker exec soaig-former pg_dump --username soaig soaig > soaig.sql
+```
+
+Check that `soaig.sql` holds your data, because the next command deletes the former database:
+
+```bash
+docker rm --force soaig-former && docker volume rm soaig_postgres
+docker compose --env-file deploy/dev/.env --file deploy/docker-compose.dev.yml up --detach --wait postgres
+docker exec --interactive soaig-postgres-1 psql --quiet --username soaig < soaig.sql
+./start.sh
+```
+
 ## Test
 
 | Command | What it checks | Needs |
