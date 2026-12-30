@@ -2,7 +2,7 @@
 # Fails when an image is larger than its limit, in MB to download for one platform.
 # To raise a limit, change it in the pull request that needs it, and say why there.
 #
-#   tests/image-size.sh GATEWAY CONTROL_PLANE DEMO    images in a registry. Needs Docker and jq
+#   tests/image-size.sh GATEWAY CONTROL_PLANE    images in a registry. Needs Docker and jq
 set -eu
 
 # The attestations stand beside the image, with an unknown platform.
@@ -21,7 +21,6 @@ check() {
 
 check gateway "$1" 27
 check control-plane "$2" 12
-check demo "$3" 160
 
 if [ -n "$failed" ]; then
   echo "Too large:$failed. Make it lighter, or raise its limit in $0 and say why." >&2

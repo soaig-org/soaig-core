@@ -188,7 +188,7 @@ if [ -n "${SOAIG_WATCH:-}" ]; then
 fi
 
 # The allocator of musl returns memory to the kernel and asks for it again for many
-# connections of TLS. Without this library, as in the demonstration, nginx uses musl.
+# connections of TLS. Without this library, as in the image of soaig-demo, nginx uses musl.
 export LD_PRELOAD=/usr/lib/libjemalloc.so.2
 
 # Becomes PID 1, so that signals reach nginx.

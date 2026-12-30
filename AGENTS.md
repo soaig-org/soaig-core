@@ -21,7 +21,7 @@ Read [`docs/development.md`](docs/development.md) before a change: it has the to
 | `api/` | Contracts: OpenAPI, JSON Schemas, protobuf |
 | `tests/`, `bench/` | Integration, resilience, endurance and chaos tests, benchmark |
 | `licenses/` | `list.sh` writes `THIRD_PARTY.md`, `collect.sh` puts the texts in the images |
-| `docker/`, `deploy/` | Images, development stack, public demonstration (`deploy/demo/`) |
+| `docker/`, `deploy/` | Images, development stack |
 
 ## Commands
 
