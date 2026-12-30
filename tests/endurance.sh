@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Loads the running stack without a break while its configuration keeps changing,
 # and checks that no request fails and that memory stays flat. Sourced by
 # "./start.sh test endurance [seconds]", which defines compose and soaigctl.
@@ -28,8 +29,6 @@ plugins:
   - {name: request, plugin: request-transformer, config: {headers: {set: {X-Round: "$1"}}}}
   - {name: response, plugin: response-transformer, config: {headers: {set: {X-Round: "$1"}}}}
   - {name: logs, plugin: http-log, config: {url: "http://echo:8080/status/200"}}
-  - {name: exchanges, plugin: fluent-bit, config: {url: "http://echo:8080/status/200"}}
-  - {name: traces, plugin: opentelemetry, config: {endpoint: "http://echo:8080/status/200", sampling_ratio: 0.1}}
 routes:
   - {name: round-$1, service: echo, paths: [/round-$1]}
 EOF
@@ -38,6 +37,7 @@ EOF
 
 # Private memory of the workers, in kB. Shared memory has a fixed size.
 memory() {
+  # shellcheck disable=SC2016 # the container expands it
   compose exec -T gateway sh -c 'cat $(pgrep -f "[n]ginx: worker" | sed "s|.*|/proc/&/status|")' | awk '/^RssAnon/ { total += $2 } END { print total }'
 }
 

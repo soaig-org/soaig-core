@@ -23,9 +23,9 @@ const name = "soaig-mapper"
 // ErrMissing means that there is no program.
 var ErrMissing = errors.New(name + " is not installed")
 
-// Program runs filters. Without content, it is the one of the image, if any.
+// Program runs filters.
 type Program struct {
-	// file keeps the program in memory. It is nil for the one of the image.
+	// file keeps the program in memory. It is nil when there is none.
 	file *os.File
 
 	mutex sync.Mutex
@@ -34,7 +34,7 @@ type Program struct {
 }
 
 // New prepares the program of a package. It stays in memory: the control plane may have no
-// folder where a program can run. Without content, it returns the one of the image.
+// folder where a program can run. Without content, there is no program: ErrMissing.
 func New(content []byte) (*Program, error) {
 	p := &Program{valid: map[[sha256.Size]byte]bool{}}
 	if content == nil {
@@ -43,17 +43,6 @@ func New(content []byte) (*Program, error) {
 	var err error
 	p.file, err = keep(content)
 	return p, err
-}
-
-func (p *Program) path() (string, error) {
-	if p.file != nil {
-		return p.file.Name(), nil
-	}
-	path, err := exec.LookPath(name)
-	if err != nil {
-		return "", ErrMissing
-	}
-	return path, nil
 }
 
 // Trial is a filter to check, on an example when there is one.
@@ -99,9 +88,8 @@ func (p *Program) Try(ctx context.Context, trial Trial) (Outcome, error) {
 }
 
 func (p *Program) run(ctx context.Context, turn chan struct{}, trial Trial) (Outcome, error) {
-	path, err := p.path()
-	if err != nil {
-		return Outcome{}, err
+	if p.file == nil {
+		return Outcome{}, ErrMissing
 	}
 	request, err := json.Marshal(trial)
 	if err != nil {
@@ -114,7 +102,7 @@ func (p *Program) run(ctx context.Context, turn chan struct{}, trial Trial) (Out
 		return Outcome{}, ctx.Err()
 	}
 
-	command := exec.CommandContext(ctx, path, "preview") // #nosec G204 -- the name is fixed
+	command := exec.CommandContext(ctx, p.file.Name(), "preview") // #nosec G204 -- the package of the plugin is signed
 	command.Stdin = bytes.NewReader(request)
 	// The secrets of the control plane are in its environment.
 	command.Env = []string{}

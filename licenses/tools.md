@@ -2,7 +2,7 @@
 | Other tools and containers of soaig-core and of the portal | License |
 | --- | --- |
 | Trivy, cosign, Prometheus, Scorecard, the actions of Docker, go-licenses, Keycloak | Apache-2.0 |
-| gitleaks, lefthook, zizmor, luacheck, busted, luacov, cargo-auditable, cargo-llvm-cov, CodeQL action, the actions of GitHub | MIT |
+| gitleaks, lefthook, zizmor, luacheck, busted, luacov, CodeQL action, the actions of GitHub | MIT |
 | Valkey, govulncheck | BSD-3-Clause |
 | wrk | Apache-2.0, modified |
 | golangci-lint, ShellCheck | GPL-3.0 |

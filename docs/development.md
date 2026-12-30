@@ -15,7 +15,9 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
-The plugins `jwt` and `oidc` check tokens with [`tokens.lua`](../dataplane/soaig/tokens.lua). [`documents.lua`](../dataplane/soaig/documents.lua) reads the keys of their provider, and keeps them. To sign people in, [`sessions.lua`](../plugins/oidc/sessions.lua) puts everything in cookies that only the gateways can read.
+The image has the plugins that almost every API needs, in [`plugins/`](../plugins). The others are in [soaig-marketplace](https://github.com/soaig-org/soaig-marketplace) with their programs, their libraries and their tests. What several of them share stays here, in the SDK.
+
+The plugins `jwt` and `oidc` check tokens with [`tokens.lua`](../dataplane/soaig/tokens.lua). [`documents.lua`](../dataplane/soaig/documents.lua) reads the keys of their provider, and keeps them. To sign people in, [`sessions.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/oidc/sessions.lua) puts everything in cookies that only the gateways can read.
 
 The plugin `token-budget` counts tokens in [`counters.lua`](../dataplane/soaig/counters.lua). [`budgets.lua`](../dataplane/soaig/budgets.lua) reports them the same way, and [`adminapi/budgets.go`](../controlplane/adminapi/budgets.go) joins them.
 
@@ -23,21 +25,21 @@ The plugin `pricing` counts the calls that have a price in [`costs.lua`](../data
 
 When `llm-proxy` names other providers, [`fallback.lua`](../dataplane/soaig/fallback.lua) sends the request to the next one after a failure, through two more locations of nginx.
 
-The plugin `geoip` holds all its code: [`countries.lua`](../plugins/geoip/countries.lua) finds the country of the client in a database that [`mmdb.lua`](../plugins/geoip/mmdb.lua) reads, and that the package of the plugin brings. [`traffic.lua`](../plugins/geoip/traffic.lua) counts the requests by country in [`memory.lua`](../dataplane/soaig/memory.lua), the plugin reports them, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
+The plugin `geoip` holds all its code: [`countries.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/geoip/countries.lua) finds the country of the client in a database that [`mmdb.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/geoip/mmdb.lua) reads, and that the package of the plugin brings. [`traffic.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/geoip/traffic.lua) counts the requests by country in [`memory.lua`](../dataplane/soaig/memory.lua), the plugin reports them, and [`adminapi/traffic.go`](../controlplane/adminapi/traffic.go) joins the counts for the map of the portal.
 
 A gRPC call follows the same steps, then changes location in nginx: [`grpc.lua`](../dataplane/soaig/grpc.lua) holds what differs.
 
 Apart from the requests, each worker measures how full it is, in [`saturation.lua`](../dataplane/soaig/saturation.lua).
 
-The plugin `waf` gives the request to [`soaig-waf`](../waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
+The plugin `waf` gives the request to [`soaig-waf`](https://github.com/soaig-org/soaig-marketplace/tree/main/waf), a Rust process beside nginx, which runs the rules of OWASP. [`findings.lua`](../dataplane/soaig/findings.lua) keeps what it finds for a day, and [`adminapi/findings.go`](../controlplane/adminapi/findings.go) joins it for the portal. When `geoip` runs on the route too, both hold the country of the client.
 
-The plugin `data-mapper` gives bodies to [`soaig-mapper`](../mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the program of the installed package, through [`internal/jq`](../internal/jq).
+The plugin `data-mapper` gives bodies to [`soaig-mapper`](https://github.com/soaig-org/soaig-marketplace/tree/main/mapper), other Rust processes beside nginx, which run filters of jq. [`held.lua`](../dataplane/soaig/held.lua) keeps an answer until the plugin has changed it. The control plane tries a filter with the program of the installed package, through [`internal/jq`](../internal/jq).
 
 Both programs start with a file named `engine`, in the folder of the plugin. [`engines.lua`](../dataplane/soaig/engines.lua) tells which ones the configuration needs, and [`gateway-engines.sh`](../deploy/gateway-engines.sh) starts and stops them.
 
-The plugin `compression` runs after all the others, on the parts of the answer that nginx sends. [`encoders.lua`](../marketplace/plugins/compression/encoders.lua) calls the libraries of gzip, Brotli and Zstandard. The image does not have this plugin: its package brings the libraries, see [ADR 0079](adr/0079-compressed-answers.md). [`client_headers.lua`](../dataplane/soaig/client_headers.lua) remembers which encodings the client accepts, when another plugin hides them from the service.
+The plugin `compression` runs after all the others, on the parts of the answer that nginx sends. [`encoders.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/compression/encoders.lua) calls the libraries of gzip, Brotli and Zstandard. Its package brings these libraries, see [ADR 0079](adr/0079-compressed-answers.md). [`client_headers.lua`](../dataplane/soaig/client_headers.lua) remembers which encodings the client accepts, when another plugin hides them from the service.
 
-The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](../plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](../plugins/semantic-cache/questions.lua) the ones that are close.
+The plugin `semantic-cache` calls two models itself, through `soaig.service.call`. [`conversation.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/semantic-cache/conversation.lua) finds the question of an agent in its requests, and [`questions.lua`](https://github.com/soaig-org/soaig-marketplace/blob/main/plugins/semantic-cache/questions.lua) the ones that are close.
 
 The plugin `ban` counts these attacks by address, and the requests that `rate-limiting`, `connection-limiting` and `under-attack` refuse to one. [`bans.lua`](../dataplane/soaig/bans.lua) keeps the bans and shares them through [`redis.lua`](../dataplane/soaig/redis.lua), and [`adminapi/bans.go`](../controlplane/adminapi/bans.go) lists and lifts them.
 
@@ -108,18 +110,16 @@ docker exec --interactive soaig-postgres-1 psql --quiet --username soaig < soaig
 
 | Command | What it checks | Needs |
 | --- | --- | --- |
-| `go test ./...` | Go code, and the interface of the plugin `mcp` in Chrome. Tests that need PostgreSQL, or Chrome when it is absent, are skipped | Go |
+| `go test ./...` | Go code. Tests that need PostgreSQL are skipped | Go |
 | `go test ./internal/config -fuzz FuzzParseFile -fuzztime 5m` | Reads configuration files made at random. Without `-fuzz`, only the examples run | Go |
 | `./start.sh test go` | Go code, with PostgreSQL and the coverage | Docker |
 | `./start.sh test lua` | Lua linter, unit tests and coverage | Docker |
-| `./start.sh test waf` | Engine of the plugin `waf`: linter, unit tests, comparison with Coraza and coverage | Docker |
-| `./start.sh test mapper` | Engine of the plugin `data-mapper`: linter, unit tests and coverage | Docker |
 | `./start.sh test stack` | The whole product, then with parts of it broken | Docker |
 | `tests/image-size.sh` | That no image of a registry is larger than its limit, with the names of the two images. The CI runs it | Docker, jq |
 | `./start.sh test endurance 600` | 10 minutes of load while the configuration changes | Docker |
 | `./start.sh test chaos` | Two gateways, while everything breaks at random. About 10 minutes | Docker |
 
-A test sits next to what it tests: `x_test.go` for Go, `spec/` for Lua, and in [`waf/`](../waf) and [`mapper/`](../mapper) for Rust. CI refuses a coverage under 97% for Go and Rust, and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
+A test sits next to what it tests: `x_test.go` for Go and `spec/` for Lua. CI refuses a coverage under 97% for Go and 99% for Lua. A line that is hard to cover is often a sign that a function does too much.
 
 ### Chaos
 
@@ -132,7 +132,7 @@ The test fails when:
 - 45 seconds after the repair, a request still fails or a gateway does not have the last configuration;
 - a gateway takes more than 768 MB, or its log shows an error of the code.
 
-The log begins with a seed. `./start.sh test chaos 1 <seed>` plays the same faults again, in the same order and with the same delays. `SOAIG_CHAOS_ONLY=firewall` keeps the faults with this word in their name, to look for the cause of a failure.
+The log begins with a seed. `./start.sh test chaos 1 <seed>` plays the same faults again, in the same order and with the same delays. `SOAIG_CHAOS_ONLY=engine` keeps the faults with this word in their name, to look for the cause of a failure.
 
 ## Write
 
@@ -152,9 +152,9 @@ Each branch belongs to an issue of the repository, and is named after its type a
 
 **Add a field to an entity.** Add it to its schema in [`api/schemas`](../api/schemas) and to its description in [`api/openapi.yaml`](../api/openapi.yaml), then carry it to the snapshot in [`compile.go`](../internal/config/compile.go), and use it in the gateway. A field for people only, such as `notes`, stops before the snapshot. A test fails when the two contracts disagree.
 
-**Add an official plugin.** Create `marketplace/plugins/<name>/` with `README.md`, `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, and mark with `"x-soaig-entity": "service"` a field that names a service. It stays out of the image, see [ADR 0081](adr/0081-minimal-core.md). When it needs a library or a program, add a stage `package-<name>` to [`gateway.Dockerfile`](../docker/gateway.Dockerfile). [`tests/marketplace.sh`](../tests/marketplace.sh) installs it before its integration tests. [`compression`](../marketplace/plugins/compression) is an example.
+**Add an official plugin.** Its place is [soaig-marketplace](https://github.com/soaig-org/soaig-marketplace), see [ADR 0081](adr/0081-minimal-core.md). When it needs something new from the SDK, that comes here first. To test what the core does with a plugin that names services, has paths or has a price, use the stand-ins of [`internal/testplugins`](../internal/testplugins). [`tests/plugins/inspector`](../tests/plugins/inspector) stands in for the plugins that have a program.
 
-**Add a plugin to the image.** This needs a new decision record. Create the same folder in `plugins/<name>/`, then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
+**Add a plugin to the image.** This needs a new decision record. Create `plugins/<name>/` with `README.md`, `plugin.yaml`, `schema.json`, `handler.lua` and `spec/`, list `grpc` in its `protocols` if it never needs a body, and mark with `"x-soaig-entity": "service"` a field that names a service. Then add its name to `BUNDLED` in [`runtime.lua`](../dataplane/soaig/runtime.lua). The [`acl`](../plugins/acl) plugin is a short example.
 
 **Add an option to a plugin.** Give it a description, which the portal and the documentation show, with the names of values and of other options between backticks: a test fails without one. Give it a safe default when there is one. Name it like the ones of the other plugins:
 
@@ -178,7 +178,7 @@ Once a version of Soaig has an option, its name and its values stay: a saved con
 
 **Give a program to a plugin.** Add an executable file `engine` to its folder, which answers on the Unix socket that it receives. Call `soaig.start_engine(_M)` in `prepare`: it returns this socket. [ADR 0051](adr/0051-programs-of-plugins.md) says how packages hold it.
 
-**Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. One that reads or writes a secret in a header or in the query calls `soaig.request.mark_secret`, so that no log shows it. [`llm-proxy`](../plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
+**Give paths to a plugin.** Add `paths` to its `scopes`, then to `plugin.yaml` the `services` that it knows and the `guard` that protects its paths. `x-soaig-scopes` in `schema.json` keeps an option for some scopes. A plugin that reads secrets returns their names from a function `secrets(config)`, so that the portal can say which ones are missing. One that reads or writes a secret in a header or in the query calls `soaig.request.mark_secret`, so that no log shows it. [`llm-proxy`](https://github.com/soaig-org/soaig-marketplace/tree/main/plugins/llm-proxy) does all of this, and [ADR 0034](adr/0034-plugins-with-their-own-paths.md) says why.
 
 **Change an official plugin.** Each one has its own version, in `plugin.yaml` and in `handler.lua`, that the portal shows. When a plugin changes for the first time since the last version of Soaig, raise its number: the second for a feature, the third for the rest. A new plugin starts at 0.1.0.
 

@@ -157,16 +157,6 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  test-mapper:
-    profiles: [test]
-    build: { context: .., dockerfile: docker/mapper-test.Dockerfile }
-    image: soaig-test-mapper:dev
-
-  test-waf:
-    profiles: [test]
-    build: { context: .., dockerfile: docker/waf-test.Dockerfile }
-    image: soaig-test-waf:dev
-
   test-integration:
     profiles: [test]
     # The tests write it in YAML: the number of the container may read as a number there.

@@ -3,55 +3,22 @@
 # checks that the gateway runs it without a restart. Sourced by "./start.sh test", after
 # tests/clusters.sh, which defines admin_call.
 
-market=deploy/dev/market
-rm -rf "$market"
-mkdir -p "$market"
-# Gives another version to the folder of a plugin.
-set_version() {
-  sed -i.bak "s/^version: .*/version: $2/" "$1/plugin.yaml"
-  sed -i.bak "s/version = \"[^\"]*\"/version = \"$2\"/" "$1/handler.lua"
-  rm "$1"/*.bak
-}
+# shellcheck source=tests/market.sh
+. tests/market.sh
 for version in 9.0.0 9.1.0; do
-  cp -R plugins/mock "$market/$version"
-  set_version "$market/$version" "$version"
+  cp -R plugins/mock "$market/mock-$version"
+  set_version "$market/mock-$version" "$version"
 done
-# This one comes with its program, in the same version as the one of the image.
-docker build --quiet --file docker/gateway.Dockerfile --target package-waf --output "$market/waf" .
-# Another content for the other platform: the control plane finds a package by its hash, and
-# its signature is only valid for one platform.
-cp -R "$market/waf" "$market/waf-arm64"
-echo "arm64" > "$market/waf-arm64/licenses.txt"
-# The image does not have this one, which comes with its libraries.
-docker build --quiet --file docker/gateway.Dockerfile --target package-compression --output "$market/compression" .
-cp -R "$market/compression" "$market/compression-arm64"
-echo "arm64" > "$market/compression-arm64/licenses.txt"
-compression=$(sed -n 's/^version: //p' marketplace/plugins/compression/plugin.yaml)
-waf=$(sed -n 's/^version: //p' plugins/waf/plugin.yaml)
-# And this one with its database.
-docker build --quiet --file docker/gateway.Dockerfile --target package-geoip --output "$market/geoip" .
-set_version "$market/geoip" 9.0.0
-echo 'error("this version does not start")' > "$market/9.1.0/handler.lua"
+echo 'error("this version does not start")' > "$market/mock-9.1.0/handler.lua"
+# This one has a program.
+for version in 1.0.0 1.1.0; do
+  cp -R tests/plugins/inspector "$market/inspector-$version"
+  set_version "$market/inspector-$version" "$version"
+done
 chmod -R a+rwX "$market"
-# The key of the snapshots plays the one of the marketplace.
-cp deploy/dev/tls/gateway-1/signing.pub deploy/dev/tls/control-plane/signing.pub
-chmod a+r deploy/dev/tls/control-plane/signing.pub
-
-pack() {
-  compose run --rm --no-deps -v "$PWD/$market:/market" -v "$PWD/deploy/dev/tls/control-plane:/keys:ro" \
-    --entrypoint soaigctl gateway plugin pack --key /keys/signing.key --output /market --url https://example.com --platform "${2:-any}" "/market/$1"
-}
-cat > "$market/marketplace.json" <<EOF
-{"format": "soaig-marketplace/v1", "plugins": [{"name": "mock", "repository": "https://github.com/soaig-org/soaig-core",
-  "versions": [{"version": "9.1.0", "soaig": ">=0.6.0", "packages": [$(pack 9.1.0)]},
-    {"version": "9.0.0", "soaig": ">=0.6.0", "packages": [$(pack 9.0.0)]}]},
-  {"name": "waf", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "$waf", "soaig": ">=0.6.0",
-    "packages": [$(pack waf linux/amd64), $(pack waf-arm64 linux/arm64)]}]},
-  {"name": "geoip", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "9.0.0", "soaig": ">=0.6.0",
-    "packages": [$(pack geoip)]}]},
-  {"name": "compression", "repository": "https://github.com/soaig-org/soaig-core", "versions": [{"version": "$compression",
-    "soaig": ">=0.6.0", "packages": [$(pack compression linux/amd64), $(pack compression-arm64 linux/arm64)]}]}]}
-EOF
+mock=$(published mock 9.1.0 9.0.0)
+inspector=$(published inspector 1.1.0 1.0.0)
+open_market "$mock" "$inspector"
 
 runs() {
   compose exec -T gateway wget -qO - http://127.0.0.1:8100/status 2> /dev/null | grep -q "\"mock\":\"$1\""
@@ -71,7 +38,6 @@ wait_for_mock() {
 }
 
 bundled=$(sed -n 's/^version: //p' plugins/mock/plugin.yaml)
-export SOAIG_MARKETPLACE=/src/$market SOAIG_MARKETPLACE_KEYS=/etc/soaig/tls/signing.pub
 start gateway control-plane
 wait_for_mock "$bundled"
 install() {
@@ -127,58 +93,66 @@ admin_call DELETE /v1/installed-plugins/mock '' > /dev/null
 wait_for_mock "$bundled"
 echo "ok: the plugin of the image comes back"
 
-# Waits until this engine of the WAF runs, and no other one.
-wait_for_engine() {
+# engines: the versions of the inspector whose program runs.
+engines() {
+  compose exec -T gateway ps -o args | sed -n 's|.*/inspector-\([0-9.]*\)-[0-9a-f]*/engine.conf$|\1|p' | tr '\n' ' '
+}
+
+# wait_for_engines VERSIONS
+wait_for_engines() {
   attempts=60
-  until compose exec -T gateway ps -o args | grep '^soaig-waf' | tr '\n' ';' | grep -Eqx "soaig-waf $1;"; do
+  until [ "$(engines)" = "$1" ]; do
     attempts=$((attempts - 1))
     if [ "$attempts" -le 0 ]; then
-      echo "FAILED: the gateway does not run the engine $1" >&2
+      echo "FAILED: the programs of the plugin that run are not '$1'" >&2
       compose exec -T gateway ps >&2
       exit 1
     fi
     sleep 1
   done
 }
-printf 'format: soaig/v1\nplugins: [{ name: firewall, plugin: waf }]\n' | soaigctl apply - > /dev/null
-wait_for_engine '[^;]* /opt/soaig/waf-rules'
-install waf "$waf"
-wait_for_engine '[^;]* /var/lib/soaig/[^;]*/rules'
-echo "ok: a plugin runs the program of its package, and the previous one stops"
-admin_call DELETE /v1/installed-plugins/waf '' > /dev/null
-wait_for_engine '[^;]* /opt/soaig/waf-rules'
-echo "ok: the program of the image comes back when the package leaves"
 
-# After a restart, the gateway reads the database at once instead of within a minute.
-# loads_countries <folder>
-loads_countries() {
-  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  compose restart gateway
-  attempts=30
-  until compose logs --no-log-prefix --since "$since" gateway | grep -q "countries loaded from $1"; do
+# inspects STATUS BODY: what the gateway answers to this body.
+inspects() {
+  attempts=20
+  until compose exec -T gateway wget -S -qO /dev/null --header 'X-API-Key: demo-key-do-not-use-in-production' \
+    --post-data "$2" http://127.0.0.1:8000/orders/1 2>&1 | grep -q "HTTP/1.1 $1 "; do
     attempts=$((attempts - 1))
     if [ "$attempts" -le 0 ]; then
-      echo "FAILED: the gateway does not read the countries of $1" >&2
+      echo "FAILED: the gateway does not answer $1 to $2" >&2
       exit 1
     fi
     sleep 1
   done
 }
-install geoip 9.0.0
-attempts=30
-until compose exec -T gateway wget -qO - http://127.0.0.1:8100/status 2> /dev/null | grep -q '"geoip":"9.0.0"'; do
-  attempts=$((attempts - 1))
-  [ "$attempts" -gt 0 ] || { echo "FAILED: the gateway does not run the installed geoip" >&2; exit 1; }
-  sleep 1
-done
-loads_countries '/var/lib/soaig/[^,]*geoip-9.0.0/'
-admin_call DELETE /v1/installed-plugins/geoip '' > /dev/null
-echo "ok: the gateway reads the countries of an installed package"
 
-install compression "$compression"
-compose run --rm --use-aliases test-integration -tags=integration,installed -run '^TestCompression$'
-admin_call DELETE /v1/installed-plugins/compression '' | grep -q ' 204 ' || { echo "FAILED: compression stays" >&2; exit 1; }
-echo "ok: the answers are compressed with the libraries of a package"
+wait_for_engines ''
+install inspector 1.0.0
+# soaigctl would refuse a plugin that is not on its machine.
+admin_call PUT /v1/workspaces/default/config "$({
+  cat examples/orders.yaml
+  echo '  - { name: inspector, plugin: inspector, route: orders }'
+})" > /dev/null
+wait_for_engines '1.0.0 '
+inspects 200 'two apples'
+inspects 403 "1' OR '1'='1"
+echo "ok: the program of a package starts with the first route that needs it"
+
+# shellcheck disable=SC2016 # the container expands it
+
+compose exec -T gateway sh -c 'kill -9 $(pgrep -f "[e]ngine.conf")'
+inspects 403 "1' OR '1'='1"
+echo "ok: the program starts again after a crash"
+
+install inspector 1.1.0
+wait_for_engines '1.1.0 '
+inspects 403 "1' OR '1'='1"
+echo "ok: the program of the new version runs, and the previous one stops"
+
+soaigctl apply - < examples/orders.yaml > /dev/null
+wait_for_engines ''
+admin_call DELETE /v1/installed-plugins/inspector '' | grep -q ' 204 ' || { echo "FAILED: the inspector stays" >&2; exit 1; }
+echo "ok: the program stops with the last route that needs it"
 
 # An administrator sends a plugin that nobody signed.
 # send_own <answer>

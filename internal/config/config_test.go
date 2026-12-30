@@ -14,10 +14,21 @@ import (
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/jq"
+	"github.com/soaig-org/soaig-core/internal/testplugins"
 	"github.com/soaig-org/soaig-core/plugins"
 )
 
 func catalog(t *testing.T) *config.Catalog {
+	t.Helper()
+	c, err := config.NewCatalog(api.Schemas, testplugins.Folders()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// imageCatalog only has the plugins of the image.
+func imageCatalog(t *testing.T) *config.Catalog {
 	t.Helper()
 	c, err := config.NewCatalog(api.Schemas, plugins.Folders("")...)
 	if err != nil {
@@ -167,8 +178,8 @@ services: [{name: s, protocol: grpcs, host: a.b}, {name: web, host: a.b}]
 routes: [{name: r, service: s, paths: [/shop.v1.Orders]}, {name: web, service: web, paths: [/web]}]
 plugins:
   - {name: key, plugin: key-auth}
-  - {name: firewall, plugin: waf, service: web}
-  - {name: "off", plugin: waf, route: r, enabled: false}
+  - {name: size, plugin: request-size-limiting, service: web, config: {max_bytes: 1}}
+  - {name: "off", plugin: request-size-limiting, route: r, enabled: false, config: {max_bytes: 1}}
 `))
 	if s.Services[0].Port != 443 || len(s.Routes[0].Plugins) != 1 {
 		t.Errorf("got port %d and plugins %+v", s.Services[0].Port, s.Routes[0].Plugins)
@@ -179,14 +190,14 @@ services: [{name: s, protocol: grpc, host: a.b, path: /v1, max_body_size: 10}]
 routes: [{name: r, service: s, paths: [/]}]
 consumers: [{name: c}]
 plugins:
-  - {name: firewall, plugin: waf}
+  - {name: tools, plugin: mcp, service: s, config: {tools: [{name: a, description: b, path: /}]}}
   - {name: size, plugin: request-size-limiting, consumer: c, config: {max_bytes: 1}}
 `)), 1)
 	got := problems(t, err)
 	for _, want := range []string{
 		"service/s: path: a gRPC service has no path",
 		"service/s: max_body_size: a gRPC call is a stream",
-		"route/r: service: plugin waf does not work with gRPC",
+		"route/r: service: plugin mcp does not work with gRPC",
 		"route/r: service: plugin request-size-limiting does not work with gRPC",
 	} {
 		if !strings.Contains(got, want) {
@@ -398,10 +409,8 @@ func TestNormalize(t *testing.T) {
 		{"upstream", `{"name":"u","targets":[{"host":"a","port":1}]}`, `{"name":"u","targets":[{"host":"a","port":1,"weight":1}]}`},
 		{"plugin", `{"name":"p","plugin":"prometheus"}`, `{"config":{"per_consumer":false},"enabled":true,"name":"p","plugin":"prometheus"}`},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/8","2001:db8::1"]}}`, `{"config":{"allow":["10.0.0.0/8","2001:db8::1"]},"enabled":true,"name":"p","plugin":"ip-restriction"}`},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","XK","XX"]}}`, `{"config":{"allow":["FR","XK","XX"]},"enabled":true,"name":"p","plugin":"geoip"}`},
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":0.00001}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0.00001},"enabled":true,"name":"p","plugin":"pricing"}`},
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"token_prices":[{"input":1,"output":2}]}}`, `{"config":{"alert_at":0.8,"currency":"EUR","over_budget":"alert","price":0,"token_prices":[{"input":1,"output":2}]},"enabled":true,"name":"p","plugin":"pricing"}`},
-		{"plugin", `{"name":"p","plugin":"geoip"}`, `{"config":{},"enabled":true,"name":"p","plugin":"geoip"}`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"X-A":"b"}}}}`, `{"config":{"headers":{"add":{},"remove":[],"set":{"X-A":"b"}}},"enabled":true,"name":"p","plugin":"request-transformer"}`},
 		{"plugin", `{"name":"p","plugin":"mock"}`, `{"config":{"delay":0,"headers":{},"status":200},"enabled":true,"name":"p","plugin":"mock"}`},
 	} {
@@ -431,60 +440,54 @@ func TestNormalize(t *testing.T) {
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"token_prices":[{"model":"m","input":1}]}}`, "config.token_prices.0"},
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"token_prices":[{"model":"a\"b","input":1,"output":1}]}}`, "config.token_prices.0.model"},
 		{"plugin", `{"name":"p","plugin":"pricing","config":{"price":1,"currency":"euro"}}`, "config.currency"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"deny":["UK"]}}`, "config.deny.0: 'UK' is not valid country: the code of this country is GB"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["fr"]}}`, "config.allow.0: 'fr' is not valid country: the code of this country is FR"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["FR","EU"]}}`, "config.allow.1: 'EU' is not valid country: two letters are expected"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":["?"]}}`, "config.allow.0"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"allow":[1]}}`, "config.allow.0"},
-		{"plugin", `{"name":"p","plugin":"geoip","config":{"header_name":"X-Forwarded-For"}}`, "config.header_name"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"allow":["10.0.0.0/33"]}}`, "config.allow.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":["fe80::1%eth0"]}}`, "config.deny.0"},
 		{"plugin", `{"name":"p","plugin":"ip-restriction","config":{"deny":[1]}}`, "config.deny.0"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","field":"ARGS","pattern":"("}]}}`, "config.rules.0.pattern"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","field":"ARGS","pattern":"\\w{0,999}"}]}}`, "config.rules.0.pattern"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","field":"ARGS","pattern":1}]}}`, "config.rules.0.pattern"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","field":"ARGS"}]}}`, "config.rules.0"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","field":"ARGS","conditions":[{"field":"ARGS","operator":"equals","values":["a"]}]}]}}`, "config.rules.0.field"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"OTHER","operator":"equals","values":["a"]}]}]}}`, "config.rules.0.conditions.0.field"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"ARGS","operator":"is","values":["a"]}]}]}}`, "config.rules.0.conditions.0.operator"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"ARGS","operator":"matches","values":["("]}]}]}}`, "config.rules.0.conditions.0.values.0"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"ARGS","operator":"matches","values":["a","b"]}]}]}}`, "config.rules.0.conditions.0.values"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"CLIENT_IP","operator":"in_range","values":["10.0.0.0/64"]}]}]}}`, "config.rules.0.conditions.0.values.0"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"ARGS","operator":"in_range","values":["10.0.0.0/8"]}]}]}}`, "config.rules.0.conditions.0.field"},
-		{"plugin", `{"name":"p","plugin":"waf","config":{"rules":[{"name":"r","conditions":[{"field":"CLIENT_IP","operator":"equals","values":["10.0.0.1"]}]}]}}`, "config.rules.0.conditions.0.field"},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"hOst":"a"}}}}`, `config: the name "hOst" is not allowed here`},
 		{"plugin", `{"name":"p","plugin":"request-transformer","config":{"headers":{"set":{"A":"b\r\nC: d"}}}}`, "config.headers.set.A"},
 		{"plugin", `{"name":"p","plugin":"response-transformer","config":{"headers":{"remove":["Content-Length"]}}}`, "config.headers.remove.0: this value is not allowed here"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":204,"body":"a"}}`, "config"},
-		{"plugin", `{"name":"p","plugin":"ban","config":{"never":["10.0.0.0/40"]}}`, "config.never.0"},
-		{"plugin", `{"name":"p","plugin":"ban","config":{"abuseipdb":{"score":90}}}`, "config.abuseipdb"},
-		{"plugin", `{"name":"p","plugin":"ban","config":{"refusals":1}}`, "config.refusals"},
-		{"plugin", `{"name":"p","plugin":"connection-limiting","config":{"connections":0}}`, "config.connections"},
 		{"plugin", `{"name":"p","plugin":"redirect","config":{"status":301}}`, "config"},
 		{"plugin", `{"name":"p","plugin":"redirect","config":{"host":"a.test/b"}}`, "config.host"},
-		{"plugin", `{"name":"p","plugin":"request-validator","service":"s"}`, "config"},
-		{"plugin", `{"name":"p","plugin":"request-validator","service":"s","config":{"document":{"swagger":"2.0","paths":{"/":{}}}}}`, "config.document"},
-		{"plugin", `{"name":"p","plugin":"tool-acl","service":"s","config":{"rules":[{"tools":["*"]}]}}`, "config.rules.0"},
-		{"plugin", `{"name":"p","plugin":"tool-acl","service":"s","config":{"everyone":["*_order"]}}`, "config.everyone.0"},
 		{"route", `{"name":"r","service":"s","paths":["/"],"schemes":["ftp"]}`, "schemes.0"},
-		{"plugin", `{"name":"p","plugin":"under-attack","config":{"ends_at":"tomorrow"}}`, "config.ends_at"},
 		{"plugin", `{"name":"p","plugin":"mock","config":{"status":99}}`, "config.status"},
-		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{}}`, "ttl"},
-		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{"ttl":60,"rules":[{"name":"r","conditions":[{"field":"REQUEST_BODY","operator":"equals","values":["a"]}]}]}}`, "config.rules.0.conditions.0.field"},
-		{"plugin", `{"name":"p","plugin":"response-cache","service":"s","config":{"ttl":60,"rules":[{"name":"r","conditions":[{"field":"ARGS:a","operator":"matches","values":["a"]}]}]}}`, "config.rules.0.conditions.0.operator"},
-		{"plugin", `{"name":"p","plugin":"llm-cache","service":"s","config":{}}`, "ttl"},
-		{"plugin", `{"name":"p","plugin":"secret-mask","service":"s","config":{"types":["phone"]}}`, "config.types"},
-		{"plugin", `{"name":"p","plugin":"semantic-cache","service":"s","config":{"ttl":60,"embeddings":{"provider":"ollama","model":"m"}}}`, "judge"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"../other/key"}}`, "config.secret"},
-		{"plugin", `{"name":"p","plugin":"webhook-signature","service":"s","config":{"provider":"github"}}`, "secret"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","header_name":"Host"}}`, "config.header_name"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","query_name":"b"}}`, "config.query_name"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","query_name":"b","scheme":"c"}}`, "config.scheme"},
-		{"plugin", `{"name":"p","plugin":"upstream-auth","service":"s","config":{"secret":"s","username":"a","oauth2":{"token_url":"https://a","client_id":"b"}}}`, "config.oauth2"},
 	} {
 		_, _, err := c.Normalize(config.Kind(test.kind), []byte(test.document))
 		if got := problems(t, err); !strings.Contains(got, test.want) {
 			t.Errorf("%s: got %q, want %q", test.document, got, test.want)
+		}
+	}
+}
+
+// The formats that a schema of a plugin may name.
+func TestFormats(t *testing.T) {
+	c, err := catalog(t).With(map[string]config.PluginFiles{"hello": {
+		Manifest: []byte("name: hello\nscopes: [global]"),
+		Schema:   []byte(`{"properties":{"country":{"format":"country"},"pattern":{"format":"bounded-regex"},"address":{"format":"cidr"}}}`),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for options, want := range map[string]string{
+		`{"country":"FR","pattern":"^a+$","address":"10.0.0.0/8"}`: "",
+		`{"country":"XK"}`:          "",
+		`{"country":"XX"}`:          "",
+		`{"country":1}`:             "",
+		`{"pattern":1}`:             "",
+		`{"country":"UK"}`:          "config.country: 'UK' is not valid country: the code of this country is GB",
+		`{"country":"fr"}`:          "config.country: 'fr' is not valid country: the code of this country is FR",
+		`{"country":"EU"}`:          "config.country: 'EU' is not valid country: two letters are expected",
+		`{"country":"?"}`:           "config.country",
+		`{"pattern":"("}`:           "config.pattern",
+		`{"pattern":"\\w{0,999}"}`:  "config.pattern",
+		`{"address":"10.0.0.0/40"}`: "config.address",
+	} {
+		_, _, err := c.Normalize(config.KindPlugin, []byte(`{"name":"p","plugin":"hello","config":`+options+`}`))
+		if want == "" && err != nil {
+			t.Errorf("%s: %v", options, err)
+		}
+		if want != "" && !strings.Contains(problems(t, err), want) {
+			t.Errorf("%s: got %q, want %q", options, err, want)
 		}
 	}
 }
@@ -618,7 +621,7 @@ func TestNewCatalogRefusesBrokenPlugins(t *testing.T) {
 		"not a JSON object":         {"a/plugin.yaml": manifest, "a/schema.json": file("[]")},
 		"schema.json":               {"a/plugin.yaml": manifest, "a/schema.json": file(`{"type":3}`)},
 	} {
-		_, err := config.NewCatalog(api.Schemas, append(plugins.Folders(""), folder)...)
+		_, err := config.NewCatalog(api.Schemas, append(testplugins.Folders(), folder)...)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}
@@ -633,7 +636,7 @@ func TestInstalledPluginReplacesTheOfficialOne(t *testing.T) {
 		"mock/plugin.yaml": {Data: []byte("name: mock\nversion: 9.0.0")},
 		"mock/schema.json": {Data: []byte("{}")},
 	}
-	c, err := config.NewCatalog(api.Schemas, append(plugins.Folders(""), installed)...)
+	c, err := config.NewCatalog(api.Schemas, append(testplugins.Folders(), installed)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +708,7 @@ func TestConvertToAnOlderVersion(t *testing.T) {
 }
 
 func TestManifestsNameTheirAuthor(t *testing.T) {
-	for _, info := range catalog(t).Plugins() {
+	for _, info := range imageCatalog(t).Plugins() {
 		if info.Author != "Soaig" {
 			t.Errorf("%s: the author is %q", info.Name, info.Author)
 		}
@@ -727,7 +730,7 @@ func TestManifestsNameTheirAuthor(t *testing.T) {
 
 // The portal and the documentation show the description of each option.
 func TestOptionsHaveADescription(t *testing.T) {
-	for _, info := range catalog(t).Plugins() {
+	for _, info := range imageCatalog(t).Plugins() {
 		var schema option
 		if err := json.Unmarshal(info.Schema, &schema); err != nil {
 			t.Fatal(err)
@@ -788,44 +791,10 @@ func (o option) undescribed(path string) []string {
 	return names
 }
 
-// outsideImage holds the plugins that only the marketplace gives.
-const outsideImage = "../../marketplace/plugins"
-
-func completeCatalog(t *testing.T) *config.Catalog {
-	t.Helper()
-	c, err := config.NewCatalog(api.Schemas, plugins.Folders(outsideImage)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
-// readOfPlugin reads a file of a plugin, of the image or of the marketplace.
-func readOfPlugin(name, file string) ([]byte, error) {
-	text, err := os.ReadFile("../../plugins/" + name + "/" + file)
-	if errors.Is(err, os.ErrNotExist) {
-		return os.ReadFile(outsideImage + "/" + name + "/" + file)
-	}
-	return text, err
-}
-
-func TestPluginsOutsideTheImage(t *testing.T) {
-	if err := catalog(t).ValidatePlugins([]string{"compression"}); err == nil {
-		t.Error("the control plane knows compression before an administrator installs it")
-	}
-	for config, want := range map[string]string{`{"encodings":["deflate"]}`: "config.encodings", `{"types":["text/*"]}`: "config.types"} {
-		document := `{"name":"p","plugin":"compression","service":"s","config":` + config + `}`
-		_, _, err := completeCatalog(t).Normalize("plugin", []byte(document))
-		if got := problems(t, err); !strings.Contains(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	}
-}
-
 // Every folder explains its plugin: the other README files link to it.
 func TestPluginsHaveReadme(t *testing.T) {
-	for _, info := range completeCatalog(t).Plugins() {
-		text, err := readOfPlugin(info.Name, "README.md")
+	for _, info := range imageCatalog(t).Plugins() {
+		text, err := os.ReadFile("../../plugins/" + info.Name + "/README.md")
 		if err != nil || !strings.HasPrefix(string(text), "# "+info.Name+"\n") {
 			t.Errorf("%s: README.md is missing or does not start with its name", info.Name)
 		}
@@ -837,12 +806,12 @@ var besideRequests = []string{"prepare", "secrets", "init", "every_second", "rep
 
 // The Go and Lua sides describe the same plugins and the same snapshot.
 func TestLuaMatchesManifests(t *testing.T) {
-	infos := completeCatalog(t).Plugins()
-	if len(infos) != 38 || infos[0].Name != "acl" {
+	infos := imageCatalog(t).Plugins()
+	if len(infos) != 14 || infos[0].Name != "acl" {
 		t.Fatalf("%+v", infos)
 	}
 	for _, info := range infos {
-		source, err := readOfPlugin(info.Name, "handler.lua")
+		source, err := os.ReadFile("../../plugins/" + info.Name + "/handler.lua")
 		if err != nil {
 			t.Fatal(err)
 		}

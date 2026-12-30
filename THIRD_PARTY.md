@@ -12,19 +12,15 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 
 ## Files and libraries added to the images
 
+The plugins of the marketplace bring their own, with their licenses: see [soaig-marketplace](https://github.com/soaig-org/soaig-marketplace).
+
 | Part | Where | License |
 | --- | --- | --- |
 | [OpenResty](https://openresty.org), with nginx, LuaJIT, PCRE2 and its Lua libraries | Gateway | BSD-2-Clause, BSD-3-Clause and MIT, in `/usr/local/openresty/COPYRIGHT` and `openresty.txt` |
 | [OpenSSL](https://www.openssl.org) 3 | Gateway | Apache-2.0 |
 | [lua-resty-http](https://github.com/ledgetech/lua-resty-http) | Gateway | BSD-2-Clause |
-| [OWASP CRS](https://github.com/coreruleset/coreruleset), rules of the plugin `waf` | Gateway | Apache-2.0 |
-| `unicode.mapping` of [ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | Gateway | Apache-2.0 |
-| [libinjection](https://github.com/libinjection/libinjection), ported to Rust in `zentinel-modsec` | Gateway | BSD-3-Clause |
-| [user-country](https://github.com/sapics/ip-location-db), countries of the addresses | Gateway | PDDL-1.0, public domain |
-| [Brotli](https://github.com/google/brotli) | Package of the plugin `compression` | MIT |
-| [Zstandard](https://github.com/facebook/zstd) | Package of the plugin `compression` | BSD-3-Clause |
 | [Natural Earth](https://www.naturalearthdata.com), map of the portal | Control plane | Public domain |
-| Standard libraries of [Go](https://go.dev) and [Rust](https://www.rust-lang.org), [musl](https://musl.libc.org) | Both | BSD-3-Clause, MIT OR Apache-2.0, MIT |
+| Standard library of [Go](https://go.dev) | Both | BSD-3-Clause |
 | [Distroless](https://github.com/GoogleContainerTools/distroless), certificates and time zones of Debian | Control plane | Apache-2.0, and the ones in `/usr/share/doc` |
 
 ## Go: control plane, agent and soaigctl
@@ -51,143 +47,6 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 | google.golang.org/genproto/googleapis/rpc/status | Apache-2.0 |
 | google.golang.org/grpc | Apache-2.0 |
 | google.golang.org/protobuf | BSD-3-Clause |
-
-## Rust: engine of the plugin waf
-
-| Crate | License |
-| --- | --- |
-| aho-corasick | Unlicense OR MIT |
-| anstream | MIT OR Apache-2.0 |
-| anstyle | MIT OR Apache-2.0 |
-| anstyle-parse | MIT OR Apache-2.0 |
-| anstyle-query | MIT OR Apache-2.0 |
-| base64 | MIT OR Apache-2.0 |
-| bitflags | MIT OR Apache-2.0 |
-| block-buffer | MIT OR Apache-2.0 |
-| cfg-if | MIT OR Apache-2.0 |
-| chrono | MIT OR Apache-2.0 |
-| clap | MIT OR Apache-2.0 |
-| clap_builder | MIT OR Apache-2.0 |
-| clap_derive | MIT OR Apache-2.0 |
-| clap_lex | MIT OR Apache-2.0 |
-| colorchoice | MIT OR Apache-2.0 |
-| cpufeatures | MIT OR Apache-2.0 |
-| crypto-common | MIT OR Apache-2.0 |
-| digest | MIT OR Apache-2.0 |
-| equivalent | Apache-2.0 OR MIT |
-| fastrand | Apache-2.0 OR MIT |
-| generic-array | MIT |
-| glob | MIT OR Apache-2.0 |
-| hashbrown | MIT OR Apache-2.0 |
-| heck | MIT OR Apache-2.0 |
-| hex | MIT OR Apache-2.0 |
-| html-escape | MIT |
-| httparse | MIT OR Apache-2.0 |
-| iana-time-zone | MIT OR Apache-2.0 |
-| indexmap | Apache-2.0 OR MIT |
-| ipnetwork | MIT OR Apache-2.0 |
-| is_terminal_polyfill | MIT OR Apache-2.0 |
-| itoa | MIT OR Apache-2.0 |
-| lazy_static | MIT OR Apache-2.0 |
-| libc | MIT OR Apache-2.0 |
-| libmimalloc-sys | MIT |
-| linux-raw-sys | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| log | MIT OR Apache-2.0 |
-| matchers | MIT |
-| md-5 | MIT OR Apache-2.0 |
-| memchr | Unlicense OR MIT |
-| mimalloc | MIT |
-| nu-ansi-term | MIT |
-| num-traits | MIT OR Apache-2.0 |
-| once_cell | MIT OR Apache-2.0 |
-| percent-encoding | MIT OR Apache-2.0 |
-| phf | MIT |
-| phf_generator | MIT |
-| phf_macros | MIT |
-| phf_shared | MIT |
-| pin-project-lite | Apache-2.0 OR MIT |
-| proc-macro2 | MIT OR Apache-2.0 |
-| quick-xml | MIT |
-| quote | MIT OR Apache-2.0 |
-| regex | MIT OR Apache-2.0 |
-| regex-automata | MIT OR Apache-2.0 |
-| regex-syntax | MIT OR Apache-2.0 |
-| rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| serde | MIT OR Apache-2.0 |
-| serde_core | MIT OR Apache-2.0 |
-| serde_derive | MIT OR Apache-2.0 |
-| serde_json | MIT OR Apache-2.0 |
-| sha1 | MIT OR Apache-2.0 |
-| sha2 | MIT OR Apache-2.0 |
-| sharded-slab | MIT |
-| siphasher | MIT OR Apache-2.0 |
-| smallvec | MIT OR Apache-2.0 |
-| strsim | MIT |
-| syn | MIT OR Apache-2.0 |
-| thiserror | MIT OR Apache-2.0 |
-| thiserror-impl | MIT OR Apache-2.0 |
-| thread_local | MIT OR Apache-2.0 |
-| tracing | MIT |
-| tracing-attributes | MIT |
-| tracing-core | MIT |
-| tracing-log | MIT |
-| tracing-serde | MIT |
-| tracing-subscriber | MIT |
-| typenum | MIT OR Apache-2.0 |
-| unicode-ident | (MIT OR Apache-2.0) AND Unicode-3.0 |
-| utf8parse | Apache-2.0 OR MIT |
-| zentinel-modsec | Apache-2.0 |
-| zmij | MIT |
-
-## Rust: engine of the plugin data-mapper
-
-| Crate | License |
-| --- | --- |
-| aho-corasick | Unlicense OR MIT |
-| base64 | MIT OR Apache-2.0 |
-| bitflags | MIT OR Apache-2.0 |
-| bstr | MIT OR Apache-2.0 |
-| bytes | MIT |
-| cap | MIT OR Apache-2.0 |
-| dyn-clone | MIT OR Apache-2.0 |
-| equivalent | Apache-2.0 OR MIT |
-| foldhash | Zlib |
-| hashbrown | MIT OR Apache-2.0 |
-| hifijson | MIT |
-| httparse | MIT OR Apache-2.0 |
-| indexmap | Apache-2.0 OR MIT |
-| itoa | MIT OR Apache-2.0 |
-| jaq-core | MIT |
-| jaq-json | MIT |
-| jaq-std | MIT |
-| jiff | Unlicense OR MIT |
-| jiff-core | Unlicense OR MIT |
-| libm | MIT |
-| libmimalloc-sys | MIT |
-| linux-raw-sys | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| log | MIT OR Apache-2.0 |
-| memchr | Unlicense OR MIT |
-| mimalloc | MIT |
-| num-bigint | MIT OR Apache-2.0 |
-| num-integer | MIT OR Apache-2.0 |
-| num-traits | MIT OR Apache-2.0 |
-| once_cell | MIT OR Apache-2.0 |
-| proc-macro2 | MIT OR Apache-2.0 |
-| quote | MIT OR Apache-2.0 |
-| regex-automata | MIT OR Apache-2.0 |
-| regex-bites | MIT OR Apache-2.0 |
-| rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| ryu | Apache-2.0 OR BSL-1.0 |
-| self_cell | Apache-2.0 OR GPL-2.0-only |
-| serde | MIT OR Apache-2.0 |
-| serde_core | MIT OR Apache-2.0 |
-| serde_derive | MIT OR Apache-2.0 |
-| serde_json | MIT OR Apache-2.0 |
-| syn | MIT OR Apache-2.0 |
-| typed-arena | MIT |
-| unicode-ident | (MIT OR Apache-2.0) AND Unicode-3.0 |
-| urlencoding | MIT |
-| zmij | MIT |
 
 ## JavaScript and fonts: portal
 
@@ -231,26 +90,6 @@ The texts of the licenses are in the images, in `/usr/share/licenses/soaig`, and
 
 They build and test it. Their licenses do not reach what they produce.
 
-| Go modules of the comparison with Coraza | License |
-| --- | --- |
-| github.com/corazawaf/coraza-coreruleset/v4 | Apache-2.0 |
-| github.com/corazawaf/coraza/v3 | Apache-2.0 |
-| github.com/corazawaf/libinjection-go | BSD-3-Clause |
-| github.com/goccy/go-json | MIT |
-| github.com/goccy/go-yaml | MIT |
-| github.com/gotnospirit/makeplural/plural | BSD-2-Clause |
-| github.com/gotnospirit/messageformat | BSD-2-Clause |
-| github.com/kaptinlin/go-i18n | MIT |
-| github.com/kaptinlin/jsonschema | MIT |
-| github.com/petar-dambovaliev/aho-corasick | MIT |
-| github.com/tidwall/gjson | MIT |
-| github.com/tidwall/match | MIT |
-| github.com/tidwall/pretty | MIT |
-| github.com/valllabh/ocsf-schema-golang/ocsf/v1_2_0 | Apache-2.0 |
-| golang.org/x/net/html | BSD-3-Clause |
-| golang.org/x/sync/singleflight | BSD-3-Clause |
-| rsc.io/binaryregexp | BSD-3-Clause |
-
 | Packages that build and test the portal | License |
 | --- | --- |
 | @playwright/test, aria-query, detect-libc, expect-type, playwright, playwright-core, typescript, xml-name-validator | Apache-2.0 |
@@ -265,7 +104,7 @@ They build and test it. Their licenses do not reach what they produce.
 | Other tools and containers of soaig-core and of the portal | License |
 | --- | --- |
 | Trivy, cosign, Prometheus, Scorecard, the actions of Docker, go-licenses, Keycloak | Apache-2.0 |
-| gitleaks, lefthook, zizmor, luacheck, busted, luacov, cargo-auditable, cargo-llvm-cov, CodeQL action, the actions of GitHub | MIT |
+| gitleaks, lefthook, zizmor, luacheck, busted, luacov, CodeQL action, the actions of GitHub | MIT |
 | Valkey, govulncheck | BSD-3-Clause |
 | wrk | Apache-2.0, modified |
 | golangci-lint, ShellCheck | GPL-3.0 |

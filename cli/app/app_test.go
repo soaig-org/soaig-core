@@ -65,7 +65,8 @@ func TestTools(t *testing.T) {
 	got.want(t, 0, "skipped GET /x y: its path")
 
 	const service = "format: soaig/v1\nservices: [{name: orders, host: orders.local}]\n"
-	run(t, nil, service+got.stdout, "validate", "-").want(t, 0, "valid: 1 services")
+	environment := map[string]string{"SOAIG_PLUGINS_DIR": "../../internal/testplugins"}
+	run(t, environment, service+got.stdout, "validate", "-").want(t, 0, "valid: 1 services")
 
 	run(t, nil, "swagger: 2", "tools", "orders", "-").want(t, 1, "-: this is a Swagger 2 document")
 	run(t, nil, "", "tools", "a b", "-").want(t, 1, "is not the name of a service")

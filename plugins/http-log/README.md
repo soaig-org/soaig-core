@@ -56,7 +56,7 @@ The key goes in the header `DD-API-KEY`. The entries have the source `soaig` and
 }
 ```
 
-Other plugins add what they found, such as `country` with [`geoip`](../geoip) or `waf` with [`waf`](../waf).
+Other plugins add what they found, such as `country` with [`geoip`](https://github.com/soaig-org/soaig-marketplace/tree/main/plugins/geoip) or `waf` with [`waf`](https://github.com/soaig-org/soaig-marketplace/tree/main/plugins/waf).
 
 ## Send only a share of the successes
 

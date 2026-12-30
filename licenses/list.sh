@@ -3,7 +3,7 @@
 # part. Stops when a license is not in licenses/allowed.txt. Without versions, the list
 # only changes when a dependency comes, goes or changes its license.
 #
-#   licenses/list.sh            write the file. Needs Go, Rust, Docker, curl and jq
+#   licenses/list.sh            write the file. Needs Go, Docker, curl and jq
 #   licenses/list.sh --check    say whether the file is up to date
 set -eu
 export LC_ALL=C
@@ -25,14 +25,6 @@ go_modules() {
   sed 's/^\([^,]*\),.*,\([^,]*\)$/\1 | \2/' "$work/report" | sort -u
 }
 
-crates() {
-  for target in x86_64 aarch64; do
-    (cd "$1" && cargo tree --quiet --locked --edges normal --target "$target-unknown-linux-musl" --prefix none \
-      --format '{p} | {l}') || exit 1
-  done > "$work/tree"
-  sed -e 's/ (\*)$//' -e 's/ v[0-9][^|]*|/ |/' "$work/tree" | grep -v '^soaig-' | sort -u
-}
-
 # packages FILE: the ones of the portal, at the commit that the image holds.
 packages() {
   commit=$(sed -n 's/^ADD .*soaig-portal\.git#\([0-9a-f]*\) .*/\1/p' docker/control-plane.Dockerfile)
@@ -51,10 +43,6 @@ table() {
 }
 
 go_modules ./cmd/soaig-control-plane ./cmd/gateway-commands > "$work/go"
-(cd waf/reference && go_modules .) > "$work/go-reference"
-grep -Fxv -f "$work/go" "$work/go-reference" > "$work/go-tests"
-crates waf > "$work/waf"
-crates mapper > "$work/mapper"
 packages "$work/lock"
 jq -r '.packages | to_entries[] | select(.key != "" and (.value.dev or .value.devOptional | not))
   | "\(.key | sub(".*node_modules/"; "")) | \(.value.license)"' "$work/lock" | sort -u > "$work/portal"
@@ -66,7 +54,7 @@ jq -r '[.packages | to_entries[] | select(.value.dev or .value.devOptional)
 docker build --quiet --file docker/gateway.Dockerfile --target system --iidfile "$work/system" . > /dev/null
 alpine "$(cat "$work/system")" > "$work/gateway"
 
-for list in go waf mapper portal; do
+for list in go portal; do
   [ -s "$work/$list" ] || { echo "The list $list is empty" >&2; exit 1; }
   allowed "$work/$list"
 done
@@ -75,16 +63,11 @@ done
   cat licenses/introduction.md
   printf '\n## Go: control plane, agent and soaigctl\n'
   table Module "$work/go"
-  printf '\n## Rust: engine of the plugin waf\n'
-  table Crate "$work/waf"
-  printf '\n## Rust: engine of the plugin data-mapper\n'
-  table Crate "$work/mapper"
   printf '\n## JavaScript and fonts: portal\n'
   table Package "$work/portal"
   printf '\n## Alpine packages: image of the gateway\n'
   table Package "$work/gateway"
   printf '\n## Tools that Soaig does not distribute\n\nThey build and test it. Their licenses do not reach what they produce.\n'
-  table "Go modules of the comparison with Coraza" "$work/go-tests"
   table "Packages that build and test the portal" "$work/portal-tools"
   cat licenses/tools.md
 } > "$work/list.md"
