@@ -13,12 +13,27 @@ import (
 
 const (
 	minPasswordLength = 12
-	maxPasswordLength = 128
+	// An administrator opens every workspace.
+	minAdministratorPasswordLength = 15
+	maxPasswordLength              = 128
 )
 
-func checkNewPassword(field, value string) error {
-	if length := len([]rune(value)); length < minPasswordLength || length > maxPasswordLength {
-		return invalidField(field, fmt.Sprintf("must have between %d and %d characters", minPasswordLength, maxPasswordLength))
+// owner is who will use a password.
+type owner struct {
+	administrator bool
+	names         []string
+}
+
+func (o owner) checkPassword(field, value string) error {
+	shortest := minPasswordLength
+	if o.administrator {
+		shortest = minAdministratorPasswordLength
+	}
+	if length := len([]rune(value)); length < shortest || length > maxPasswordLength {
+		return invalidField(field, fmt.Sprintf("must have between %d and %d characters", shortest, maxPasswordLength))
+	}
+	if password.Guessable(value, o.names...) {
+		return invalidField(field, "is too easy to guess")
 	}
 	return nil
 }
@@ -94,7 +109,8 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) error {
 	if err := checkProfile(profile); err != nil {
 		return err
 	}
-	if err := checkNewPassword("password", body.Password); err != nil {
+	holder := owner{body.Administrator, []string{body.Name, body.FirstName, body.LastName, body.Email}}
+	if err := holder.checkPassword("password", body.Password); err != nil {
 		return err
 	}
 	if err := s.checkRoles(r.Context(), body.Roles); err != nil {
@@ -126,7 +142,11 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	var hash string
 	if body.Password != nil {
-		if err := checkNewPassword("password", *body.Password); err != nil {
+		holder, err := s.holderAfter(r, body.ProfileUpdate, rights)
+		if err != nil {
+			return err
+		}
+		if err := holder.checkPassword("password", *body.Password); err != nil {
 			return err
 		}
 		hash = password.Hash(*body.Password)
@@ -137,6 +157,21 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	reply(w, http.StatusOK, updated)
 	return nil
+}
+
+// holderAfter is the owner of a password that changes together with their profile.
+func (s *server) holderAfter(r *http.Request, changes store.ProfileUpdate, rights store.Rights) (owner, error) {
+	user, err := s.Store.User(r.Context(), r.PathValue("name"))
+	if err != nil {
+		return owner{}, err
+	}
+	names := []string{user.Name, user.FirstName, user.LastName, user.Email}
+	for _, changed := range []*string{changes.FirstName, changes.LastName, changes.Email} {
+		if changed != nil {
+			names = append(names, *changed)
+		}
+	}
+	return owner{rights.Administrator, names}, nil
 }
 
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) error {

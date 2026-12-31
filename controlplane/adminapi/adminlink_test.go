@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +15,7 @@ import (
 const adminLinkPath = "/v1/session/admin-link"
 
 func administratorNamed(name, code string) string {
-	return `{"code":"` + code + `","name":"` + name + `","password":"` + strings.Repeat("p", 12) + `"}`
+	return `{"code":"` + code + `","name":"` + name + `","password":"` + goodPassword + `"}`
 }
 
 func TestFirstAdministrator(t *testing.T) {

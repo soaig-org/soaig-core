@@ -92,6 +92,7 @@ type Store interface {
 	CreateUser(ctx context.Context, name string, profile store.Profile, rights store.Rights, passwordHash string) (store.User, error)
 	UpdateUser(ctx context.Context, name string, profile store.ProfileUpdate, rights store.Rights, passwordHash string) (store.User, error)
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
+	RenewPasswordHash(ctx context.Context, former store.Credentials, passwordHash string) error
 	HasUsers(context.Context) (bool, error)
 	AdminLinkWorks(ctx context.Context, hash string) (bool, error)
 	UseAdminLink(ctx context.Context, hash, name, passwordHash string) error

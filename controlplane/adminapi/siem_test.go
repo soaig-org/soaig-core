@@ -82,7 +82,7 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	c.do("POST", "/v1/session", `{"code":"secret","verifier":"`+verifier+`"}`, http.StatusUnauthorized)
 	c.do("PUT", "/v1/sign-up", signUpOpen, http.StatusOK)
 	c.do("POST", "/v1/sign-up/requests", `{"email":"cyd@example.com"}`, http.StatusNoContent)
-	c.do("POST", "/v1/sign-up/accounts", `{"code":"`+link(t, s)+`","name":"cyd","password":"`+strings.Repeat("p", 12)+`"}`, http.StatusCreated)
+	c.do("POST", "/v1/sign-up/accounts", `{"code":"`+link(t, s)+`","name":"cyd","password":"`+goodPassword+`"}`, http.StatusCreated)
 	code, hash := apikey.Generate()
 	c.do("POST", adminLinkPath, administratorNamed("secret", code), http.StatusUnauthorized)
 	if err := s.CreateAdminLink(t.Context(), hash); err != nil {

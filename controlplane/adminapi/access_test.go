@@ -363,6 +363,8 @@ func TestLostTables(t *testing.T) {
 	broken.handler = handler(t, brokenAccounts{hash: password.Hash(goodPassword)}, nil)
 	broken.do("POST", "/v1/session", fmt.Sprintf(`{"name":"ada","password":%q}`, goodPassword), http.StatusInternalServerError)
 	broken.do("PUT", "/v1/me/password", fmt.Sprintf(`{"current":%q,"new":%q}`, goodPassword, goodPassword), http.StatusInternalServerError)
+	broken.handler = handler(t, brokenAccounts{hash: formerHash}, nil)
+	broken.do("POST", "/v1/session", fmt.Sprintf(`{"name":"ada","password":%q}`, goodPassword), http.StatusInternalServerError)
 }
 
 // brokenAccounts knows the session, then fails.
@@ -395,6 +397,9 @@ func (b brokenAccounts) Credentials(context.Context, string) (store.Credentials,
 	return store.Credentials{Name: "ada", PasswordHash: b.hash}, nil
 }
 
+func (brokenAccounts) RenewPasswordHash(context.Context, store.Credentials, string) error {
+	return errBroken
+}
 func (brokenAccounts) OpenSession(context.Context, string, string, time.Time) error { return errBroken }
 func (brokenAccounts) ChangePassword(context.Context, string, string, string) error {
 	return errBroken

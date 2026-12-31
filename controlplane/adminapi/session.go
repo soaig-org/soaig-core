@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -42,7 +43,19 @@ func (s *server) checkPassword(r *http.Request, login, given string) (string, er
 		return "", nil
 	}
 	s.attempts.succeed(login)
+	s.renewHash(r.Context(), found, given)
 	return found.Name, nil
+}
+
+// renewHash replaces a hash of an earlier version, which only the password itself allows. A
+// failure refuses nobody: the next sign in tries again.
+func (s *server) renewHash(ctx context.Context, found store.Credentials, given string) {
+	if !password.Former(found.PasswordHash) {
+		return
+	}
+	if err := s.Store.RenewPasswordHash(ctx, found, password.Hash(given)); err != nil {
+		s.Logger.ErrorContext(ctx, "the hash of a password was not renewed", "user", found.Name, "error", err)
+	}
 }
 
 // signInKey gives every spelling of an address the same key. Names are exact.
@@ -155,10 +168,11 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if err := checkNewPassword("new", body.New); err != nil {
+	c := callerOf(r)
+	holder := owner{c.Administrator, []string{c.Name, c.FirstName, c.LastName, c.Email}}
+	if err := holder.checkPassword("new", body.New); err != nil {
 		return err
 	}
-	c := callerOf(r)
 	name, err := s.checkPassword(r, c.Name, body.Current)
 	if err != nil {
 		return err
