@@ -35,6 +35,7 @@ type fakeStore struct {
 	mu       sync.Mutex
 	snapshot store.Snapshot
 	err      error
+	failed   int // reads of the snapshot that got err
 	notify   func()
 	forgets  int
 	// clusters go into the next publications.
@@ -64,6 +65,9 @@ type fakeStore struct {
 func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.err != nil {
+		f.failed++
+	}
 	return f.snapshot, f.err
 }
 
@@ -174,6 +178,12 @@ func (f *fakeStore) failuresLeft() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.lostListens
+}
+
+func (f *fakeStore) failedReads() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failed
 }
 
 func (f *fakeStore) publish(version uint64) {
@@ -499,16 +509,18 @@ func TestDatabaseFailuresDoNotStopTheServer(t *testing.T) {
 	s := f.connect(t, nil)
 	send(t, s, hello(0))
 	receive(t, s)
-	f.store.mu.Lock()
-	f.store.err = errors.New("down")
-	f.store.mu.Unlock()
+	f.store.set(func(f *fakeStore) { f.err = errors.New("down") })
+	f.store.notify()
+	deadline := time.Now().Add(5 * time.Second)
+	for f.store.failedReads() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the server never read the snapshot")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	f.store.set(func(f *fakeStore) { f.err = nil })
 	f.store.publish(2)
-	time.Sleep(50 * time.Millisecond)
-	f.store.mu.Lock()
-	f.store.err = nil
-	f.store.mu.Unlock()
-	f.store.publish(3)
-	if got := receive(t, s); got != 3 {
+	if got := receive(t, s); got != 2 {
 		t.Errorf("got %d", got)
 	}
 }
