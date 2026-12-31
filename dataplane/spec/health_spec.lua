@@ -106,6 +106,44 @@ describe("health checks", function()
     assert.is_true(targets[2].down)
   end)
 
+  it("calls a target that another authority signed through nginx", function()
+    local upstream = snapshot.checked_upstreams[1]
+    local check = upstream.health_check
+    upstream.trust, check.protocol, check.host, check.unhealthy_after = {}, "https", "2001:db8::7", 1
+    targets[1].host, targets[2].port = "192.0.2.7", 443
+    local sent = {}
+    http.request:revert()
+    stub(http, "request", function(url, options)
+      assert.equal("http://localhost/check", url)
+      assert.equal("/tmp/soaig/control.sock", options.socket)
+      assert.is_true(options.ignore_body)
+      sent[#sent + 1] = options.headers
+      return { status = 200 }
+    end)
+    health.check(snapshot)
+    rounds(1)
+    assert.is_false(targets[1].down)
+    table.sort(sent, function(a, b) return a.Host > b.Host end)
+    assert.same({
+      { Host = "[2001:db8::7]:80", ["X-Soaig-Name"] = "2001:db8::7", ["X-Soaig-Target"] = "https://192.0.2.7:80/ok", ["X-Soaig-Upstream"] = upstream.id },
+      { Host = "[2001:db8::7]", ["X-Soaig-Name"] = "2001:db8::7", ["X-Soaig-Target"] = "https://[::1]:443/ok", ["X-Soaig-Upstream"] = upstream.id },
+    }, sent)
+
+    targets[1].host = "unknown.invalid"
+    stub(dns, "resolve", function() return nil, "no address found" end)
+    rounds(2)
+    dns.resolve:revert()
+    assert.is_true(targets[1].down)
+  end)
+
+  it("tells nginx what must sign a target", function()
+    local upstream = snapshot.checked_upstreams[1]
+    upstream.trust = {}
+    assert.equal(upstream.trust, health.trust_of(snapshot, upstream.id))
+    assert.is_nil(health.trust_of(snapshot, "other"))
+    assert.is_nil(health.trust_of(nil, "other"))
+  end)
+
   it("counts a crash as a failure", function()
     health.check(snapshot)
     answers["http://a:80/ok"] = function() error("boom") end

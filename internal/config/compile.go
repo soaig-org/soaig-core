@@ -52,6 +52,7 @@ func (c *compiler) compile(entities []Entity, version uint64) (*Snapshot, error)
 		s.Routes[i].Plugins = resolve(c.bindings[route.Workspace], route.Service, route.ID)
 	}
 	s.CostBudgets, s.ConsumerCostBudgets = c.budgets.shared, c.budgets.ofConsumers()
+	s.trustTargets()
 	s.chooseFormat()
 	c.checkCalls(s)
 	c.checkCalled(s)

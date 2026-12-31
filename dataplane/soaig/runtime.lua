@@ -483,7 +483,16 @@ function _M.certificate()
   mtls.ask(config.current())
 end
 
---- Runs during the handshake with a service.
+--- Runs before nginx calls a target for soaig/health.lua.
+function _M.check_target()
+  local trust = health.trust_of(config.current(), ngx.var.http_x_soaig_upstream)
+  if not trust then
+    return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+  end
+  ngx.ctx.soaig = { service = { trust = trust } }
+end
+
+--- Runs during the handshake with a service, or with the target of a health check.
 function _M.verify_service()
   mtls.verify_service(ngx.ctx.soaig)
 end

@@ -42,7 +42,7 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_DATABASE_URL` | required | PostgreSQL address |
 | `SOAIG_ADMIN_TOKEN` | none | Token that opens everything, for scripts, 32 characters or more. People use an account: see [users and roles](https://soaig.org/admin-api/#users-and-roles) |
 | `SOAIG_ADMIN_LISTEN`, `SOAIG_SYNC_LISTEN` | `:8001`, `:8005` | Admin API and gateway channel |
-| `SOAIG_ADMIN_TLS_LISTEN` | | Address where the Admin API and the portal also listen in HTTPS, such as `:8443`, with the certificate that the gateways check: a client needs its `ca.crt`, and calls it by one of its names: `soaig-control-plane` when the control plane created its keys |
+| `SOAIG_ADMIN_TLS_LISTEN` | | Address where the Admin API and the portal also listen in HTTPS, such as `:8443`, with the certificate that the gateways check: a client needs its `ca.crt`, and calls it by one of its names: `soaig-control-plane` when the control plane created its keys. The servers of the services also renew their certificates there, see [0092](adr/0092-renewal-by-the-servers.md) |
 | `SOAIG_JOIN_TOKEN_FILE` | | File where the control plane writes a token for the gateways of the same machine, such as `/etc/soaig/join/token`. Whoever reads it can add a gateway |
 | `SOAIG_ADMIN_ALLOWED_IPS` | | Addresses and ranges that may reach the Admin API and the portal, such as `10.0.0.0/8,192.0.2.7`. The status pages stay open. Everyone without it |
 | `SOAIG_ADMIN_TRUSTED_PROXIES` | | Proxies in front of the Admin API, whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |

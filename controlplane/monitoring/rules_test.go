@@ -268,4 +268,11 @@ func TestClientCertificates(t *testing.T) {
 	check(t, "certificates of the clients", monitoring.Observation{Certificates: []monitoring.Certificate{
 		issued("short", 3*24*time.Hour, 2*24*time.Hour), issued("soon", 90*24*time.Hour, 13*24*time.Hour), issued("over", 24*time.Hour, 0),
 	}}, "certificate_expired:w::certificate of the client over", "certificate_expiring:w::certificate of the client soon")
+
+	served := func(name string, life, left time.Duration) monitoring.Certificate {
+		return monitoring.Certificate{Workspace: "w", Service: name, NotBefore: now.Add(left - life), NotAfter: now.Add(left)}
+	}
+	check(t, "certificates of the services", monitoring.Observation{Certificates: []monitoring.Certificate{
+		served("fine", 365*24*time.Hour, 15*24*time.Hour), served("soon", 365*24*time.Hour, 13*24*time.Hour), served("over", 24*time.Hour, 0),
+	}}, "certificate_expired:w::certificate of the service over", "certificate_expiring:w::certificate of the service soon")
 }

@@ -98,6 +98,10 @@
       "contentMediaType": "application/x-pem-file",
       "description": "Who signs the certificate of the API, when it is not a public authority: their certificates in PEM, up to the root. The public authorities are then not accepted. With https."
     },
+    "workspace_authority": {
+      "type": "boolean",
+      "description": "Also accepts the certificates that the control plane created for the servers of the workspace. The public authorities are then not accepted. With https."
+    },
     "notes": {
       "type": "string",
       "minLength": 1,
