@@ -70,9 +70,9 @@ From the control plane:
 
 | Message | When | Content |
 | --- | --- | --- |
-| `SigningKeys` | First, once for each connection | Public keys in PEM, and an Ed25519 signature of this list by each of them |
-| `Snapshot` | When its version is not the one that the agent has | Version, JSON document, Ed25519 signature of the document |
-| `Certificates` | Once for each connection, then when they change | JSON list, Ed25519 signature |
+| `SigningKeys` | First, once for each connection | Public keys in PEM, and a signature of this list by each of them |
+| `Snapshot` | When its version is not the one that the agent has | Version, JSON document, signature of the document |
+| `Certificates` | Once for each connection, then when they change | JSON list, signature |
 
 Versions increase, but they are compared for equality only: after the restoration of a backup, a gateway goes back to the version of the database. An agent therefore accepts an older snapshot, if it is signed.
 
@@ -84,6 +84,7 @@ The agent writes a new snapshot in `snapshot.json.next`, beside the active one, 
 
 The first key of `signing.key` signs the snapshots and the certificates. `SigningKeys` holds the public part of every key of this file.
 
+- A key is ECDSA on the curve P-384, with SHA-384 and a signature in DER, as every new one. Or it is Ed25519, as the ones that the versions before 0.13.0 made.
 - Each signature covers `soaig signing keys`, a line feed, then the list. The agent accepts the list if a key that it trusts made one of them. The list then replaces the keys that it trusts.
 - The control plane always sends it, before everything else: a gateway that was away when the key changed learns the new one before it receives what this key signed.
 - The agent writes the list in `signing.pub`, beside the snapshot. If `SOAIG_TLS_DIR` also holds a `signing.pub`, the agent copies it to `signing-replaced.pub`. When these two differ, the administrator gave another file since, and this file wins.
@@ -105,7 +106,7 @@ The certificates of the workspaces are not in the snapshot, which the database k
 
 A gateway without certificate that has a token sends `Join`, before anything else. It is the only call that needs no identity.
 
-- The token is `soaig_join_` and, in base64 for URLs, the public key of the authority (a point of P-256 on 65 bytes) then 32 random bytes. The agent accepts the certificate of the control plane if this key signed it, for the name `soaig-control-plane`. It never sends the token to another server.
+- The token is `soaig_join_` and, in base64 for URLs, the public key of the authority (a point of P-384 on 97 bytes, or of P-256 on 65 bytes for an authority that a version before 0.13.0 created) then 32 random bytes. The agent accepts the certificate of the control plane if this key signed it, for the name `soaig-control-plane`. It never sends the token to another server.
 - `request` is a certificate request (PKCS #10). Only its key counts. The name comes from the token: the one of the gateway, the one of the cluster, or `gateway-` and the beginning of the fingerprint of the key for the token of a file.
 - The agent checks the answer, then writes `signing.pub`, `gateway-ca.pem` and `gateway.pem` beside the snapshot. From then on, it checks the name `soaig-control-plane` at each connection, whatever the address is.
 - `UNAUTHENTICATED` means that the token is unknown, used or expired. The agent tries again, after a delay that grows to 10 seconds. It reads `SOAIG_JOIN_TOKEN_FILE` each time.
@@ -226,11 +227,16 @@ A new control plane creates its own, and a gateway that joins receives its own. 
 
 A new `tls.crt` is used at the next connection, without restart, and so is a new `ca.crt` on a gateway. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run.
 
-To replace the signing key without an interruption, first update every gateway to a version later than 0.9.0. Then:
+To replace the signing key without an interruption, first update every gateway to 0.13.0 or later: the versions before do not know the keys on P-384 that this command makes. Then:
 
 1. Run `soaigctl rotate-signing-key signing.key` on the file of the control plane, as the user who owns it. It adds a new key at the top, and writes `signing.pub` beside it. Copy the file to the other instances, and restart them all.
 2. Wait until the portal shows every gateway online, without error: they have the new key. Also replace `signing.pub` in the `SOAIG_TLS_DIR` of the gateways that have this file. They need it if they lose the folder of their snapshot.
 3. Run `soaigctl rotate-signing-key --finish signing.key`, which removes the previous keys. Copy the file and restart the instances again.
+
+A gateway that did not learn the new key before step 3, because it was away or older than 0.13.0, says `the signature is not valid` and keeps the configuration that it has, even once it is updated. Give it the new key:
+
+- With files, replace `signing.pub` in its `SOAIG_TLS_DIR`, then restart it.
+- With a token, stop it and empty the folder of its snapshot. A minute later, the control plane gives a new token for its name: start it with this one. It serves nothing until it has joined.
 
 Between two restarts, an instance that does not have the new key yet cannot read what another one publishes. It says so in its logs, and its gateways keep the configuration that they have.
 

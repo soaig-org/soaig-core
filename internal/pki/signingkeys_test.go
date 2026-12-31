@@ -1,6 +1,7 @@
 package pki_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -41,6 +42,10 @@ func accepts(g pki.Gateway, keys pki.SigningKeys) bool {
 	return trusted.Verify(body, keys.Sign(body)) && trusted.VerifyCertificates(body, keys.SignCertificates(body))
 }
 
+func same(a, b pki.SigningKeys) bool {
+	return bytes.Equal(a.Verifying().Encode(), b.Verifying().Encode())
+}
+
 func TestRotation(t *testing.T) {
 	r := newRotation(t)
 	first := r.keys()
@@ -53,7 +58,7 @@ func TestRotation(t *testing.T) {
 	trust(first, false)
 
 	both := r.change(t, pki.RotateSigningKey)
-	if len(both) != 2 || !both[1].Equal(first[0]) || accepts(r.gateway, both) {
+	if len(both) != 2 || !same(both[1:], first) || accepts(r.gateway, both) {
 		t.Fatal("the new key is not the first one, or is trusted too early")
 	}
 	trust(both, true)
@@ -63,7 +68,7 @@ func TestRotation(t *testing.T) {
 	}
 
 	last := r.change(t, pki.RetireSigningKeys)
-	if len(last) != 1 || !last[0].Equal(both[0]) {
+	if len(last) != 1 || !same(last, both[:1]) {
 		t.Fatal("the new key does not stay alone")
 	}
 	trust(last, true)
@@ -115,6 +120,34 @@ func TestRotationOfAGatewayThatJoined(t *testing.T) {
 	both := r.change(t, pki.RotateSigningKey)
 	if _, err := r.gateway.Trust(both.Announce()); err != nil || !accepts(r.gateway, both) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// See "To replace the signing key" in docs/protocol.md.
+func TestAGatewayThatMissedARotation(t *testing.T) {
+	misses := func(r rotation) pki.SigningKeys {
+		t.Helper()
+		r.change(t, pki.RotateSigningKey)
+		last := r.change(t, pki.RetireSigningKeys)
+		if _, err := r.gateway.Trust(last.Announce()); !errors.Is(err, pki.ErrSignature) || accepts(r.gateway, last) {
+			t.Fatalf("got %v", err)
+		}
+		return last
+	}
+	withFiles := newRotation(t)
+	last := misses(withFiles)
+	if err := os.WriteFile(filepath.Join(withFiles.gateway.Dir, pki.VerifyingFile), last.Verifying().Encode(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := withFiles.gateway.Trust(last.Announce()); err != nil || changed || !accepts(withFiles.gateway, last) {
+		t.Errorf("with its new file: %v, %v", changed, err)
+	}
+
+	c, dir := newControlPlane(t)
+	joined := rotation{file: filepath.Join(dir, pki.SigningFile), gateway: member(t, c, dir, "edge", false)}
+	last = misses(joined)
+	if again := member(t, c, dir, "edge", false); !accepts(again, last) {
+		t.Error("a gateway that joins again does not trust the new key")
 	}
 }
 

@@ -63,7 +63,7 @@ message Snapshot {
   uint64 version = 1;
   // JSON document read by the gateway.
   bytes body = 2;
-  // Ed25519 signature of body.
+  // Signature of body.
   bytes signature = 3;
 }
 
@@ -72,16 +72,17 @@ message Snapshot {
 message Certificates {
   // JSON document read by the gateway. It holds private keys.
   bytes body = 1;
-  // Ed25519 signature of "soaig certificates\n" followed by body.
+  // Signature of "soaig certificates\n" followed by body.
   bytes signature = 2;
 }
 
-// Keys that sign the snapshots and the certificates. The first message of each connection, so
-// that a gateway knows a new key before anything that it signed.
+// Keys that sign the snapshots and the certificates: ECDSA on P-384 with SHA-384, or Ed25519.
+// The first message of each connection, so that a gateway knows a new key before anything that
+// it signed.
 message SigningKeys {
-  // Ed25519 public keys, in PEM. They replace the ones that the gateway trusts.
+  // Public keys, in PEM. They replace the ones that the gateway trusts.
   bytes keys = 1;
-  // Ed25519 signatures of "soaig signing keys\n" followed by keys, one by each of them. One
+  // Signatures of "soaig signing keys\n" followed by keys, one by each of them. One
   // that the gateway trusts already is enough.
   repeated bytes signatures = 2;
 }
@@ -141,7 +142,7 @@ message PackageRequest {
 message Package {
   // Archive in the format of the marketplace.
   bytes content = 1;
-  // Ed25519 signature of the marketplace, which the agent checks.
+  // Signature of the marketplace, which the agent checks.
   bytes signature = 2;
 }
 
@@ -170,6 +171,6 @@ message Membership {
   bytes certificate = 1;
   // Certificate of the authority that the token designates.
   bytes authority = 2;
-  // Ed25519 public keys that check the snapshots. The first one is in use.
+  // Public keys that check the snapshots. The first one is in use.
   bytes verifying_key = 3;
 }

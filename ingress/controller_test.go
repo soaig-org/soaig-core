@@ -3,6 +3,7 @@ package ingress
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -59,7 +60,7 @@ func newFixture(t *testing.T, settings store.Settings) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(t.Context(), testdb.New(t), catalog, pki.SigningKeys{make([]byte, 64)})
+	s, err := store.Open(t.Context(), testdb.New(t), catalog, pki.SigningKeys{ed25519.PrivateKey(make([]byte, ed25519.PrivateKeySize))})
 	if err != nil {
 		t.Fatal(err)
 	}

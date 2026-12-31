@@ -182,7 +182,9 @@ func TestBadTokens(t *testing.T) {
 	joining := pki.Gateway{}.Join()
 	for _, token := range []string{
 		"", "soaig_join_", "soaig_join_*", "soaig_other",
+		"soaig_join_" + base64.RawURLEncoding.EncodeToString(make([]byte, 40)),
 		"soaig_join_" + base64.RawURLEncoding.EncodeToString(make([]byte, 97)),
+		"soaig_join_" + base64.RawURLEncoding.EncodeToString(make([]byte, 129)),
 	} {
 		if _, err := joining.TLS(token); err == nil {
 			t.Errorf("%q is accepted", token)

@@ -2,8 +2,6 @@ package pki
 
 import (
 	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -67,16 +65,15 @@ func authorityTemplate(now time.Time) *x509.Certificate {
 }
 
 func createAuthority(dir string, now time.Time) error {
-	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	key, signing := newKey(), SigningKeys{newKey()}
 	template := authorityTemplate(now)
 	cert := must(x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key))
-	verifying, signing, err := ed25519.GenerateKey(rand.Reader)
-	return errors.Join(err, writeAll(dir, map[string][]byte{
+	return writeAll(dir, map[string][]byte{
 		CAFile:           encode(certificateBlock, cert),
 		authorityKeyFile: encodePrivate(key),
-		SigningFile:      encodePrivate(signing),
-		VerifyingFile:    VerifyingKeys{verifying}.Encode(),
-	}))
+		SigningFile:      signing.encode(),
+		VerifyingFile:    signing.Verifying().Encode(),
+	})
 }
 
 // loadIssuer reads the certificate of an authority and its key.
@@ -166,7 +163,7 @@ func (a *authority) issueAgain(previous *x509.Certificate) (cert, key []byte, er
 }
 
 func (a *authority) signNew(template *x509.Certificate, lifetime time.Duration) (cert, key []byte, err error) {
-	private := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	private := newKey()
 	cert, err = a.sign(template, &private.PublicKey, lifetime)
 	return cert, encodePrivate(private), err
 }
