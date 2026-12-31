@@ -10,9 +10,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +34,7 @@ func leaf(t *testing.T, content string) *x509.Certificate {
 
 func TestIssue(t *testing.T) {
 	now := time.Now()
-	issuer, err := certificates.LoadIssuer(roundTrip(certificates.NewIssuer("Clients of shop", now)))
+	issuer, err := certificates.LoadIssuer(roundTrip(certificates.NewIssuer("Clients of shop", x509.ExtKeyUsageClientAuth, now)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +62,26 @@ func TestIssue(t *testing.T) {
 	}
 }
 
+func TestIssueForServers(t *testing.T) {
+	now := time.Now()
+	issuer := certificates.NewIssuer("Servers of shop", x509.ExtKeyUsageServerAuth, now)
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf(t, issuer.Certificate()))
+	public, _ := certificates.NewKeyPair()
+	for _, host := range []string{"orders.internal", "192.0.2.7", "2001:db8::7", strings.Repeat("a", 60) + ".internal"} {
+		signed := leaf(t, issuer.Issue(host, public, time.Hour, now).PEM)
+		if _, err := signed.Verify(x509.VerifyOptions{Roots: roots, DNSName: host}); err != nil {
+			t.Errorf("%s: %v", host, err)
+		}
+		if _, err := signed.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err == nil {
+			t.Errorf("the certificate of the server %s works for a client", host)
+		}
+		if len(signed.Subject.CommonName) > 64 {
+			t.Errorf("%s: a name over the limit of RFC 5280", host)
+		}
+	}
+}
+
 func roundTrip(i *certificates.Issuer) (certificate, key string) { return i.Certificate(), i.Key() }
 
 func TestLoadIssuerRefuses(t *testing.T) {
@@ -84,7 +106,7 @@ func encode(kind string, der []byte) string {
 
 func TestRevoke(t *testing.T) {
 	now := time.Now()
-	issuer := certificates.NewIssuer("Clients of shop", now)
+	issuer := certificates.NewIssuer("Clients of shop", x509.ExtKeyUsageClientAuth, now)
 	list, err := issuer.Revoke([]certificates.Revoked{{Serial: "4f1c0a", At: now}}, 7, now)
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +122,35 @@ func TestRevoke(t *testing.T) {
 	if _, err := issuer.Revoke([]certificates.Revoked{{Serial: "not hexadecimal"}}, 8, now); err == nil {
 		t.Error("no error for a wrong serial number")
 	}
+}
+
+// hugeRequest has a key that takes minutes to create, and a wrong signature.
+func hugeRequest(t *testing.T) []byte {
+	t.Helper()
+	modulus := new(big.Int).SetBit(big.NewInt(1), 1<<14, 1)
+	key, err := x509.MarshalPKIXPublicKey(&rsa.PublicKey{N: modulus, E: 65537})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type content struct {
+		Version    int
+		Subject    pkix.RDNSequence
+		Key        asn1.RawValue
+		Attributes []asn1.RawValue `asn1:"tag:0"`
+	}
+	request, err := asn1.Marshal(struct {
+		Content   content
+		Algorithm pkix.AlgorithmIdentifier
+		Signature asn1.BitString
+	}{
+		content{Key: asn1.RawValue{FullBytes: key}},
+		pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 11}, Parameters: asn1.NullRawValue},
+		asn1.BitString{Bytes: []byte{1}, BitLength: 8},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return request
 }
 
 func TestParseRequest(t *testing.T) {
@@ -128,6 +179,7 @@ func TestParseRequest(t *testing.T) {
 		"Ed25519":            {request("CERTIFICATE REQUEST", edwards), nil},
 		"from Windows":       {request("NEW CERTIFICATE REQUEST", strong), nil},
 		"short RSA":          {request("CERTIFICATE REQUEST", short), certificates.ErrWeakKey},
+		"huge RSA":           {encode("CERTIFICATE REQUEST", hugeRequest(t)), certificates.ErrWeakKey},
 		"small curve":        {request("CERTIFICATE REQUEST", small), certificates.ErrWeakKey},
 		"nothing":            {"", certificates.ErrNoRequest},
 		"not a request":      {certificate, certificates.ErrNoRequest},

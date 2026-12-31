@@ -57,6 +57,10 @@ var (
 	ErrCertificateInUse = errors.New("a service shows this certificate")
 	// ErrAuthorityInUse is returned when the clients of a workspace need this authority.
 	ErrAuthorityInUse = errors.New("the workspace asks for the certificates of this authority")
+	// ErrServerAuthorityInUse is returned when a service trusts this authority.
+	ErrServerAuthorityInUse = errors.New("a service trusts this authority")
+	// ErrFormerAuthority is returned when the authority before the current one is still accepted.
+	ErrFormerAuthority = errors.New("the former authority is still accepted")
 	// ErrUnreadableAuthority is returned when another encryption key sealed the authority.
 	ErrUnreadableAuthority = errors.New("the key of the authority cannot be read")
 	// ErrNoEncryptionKey is returned when a private key cannot be encrypted, or read.

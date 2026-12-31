@@ -339,6 +339,25 @@ http {
             grpc_ssl_certificate_key "";
             grpc_pass $http_x_soaig_target;
         }
+        # Lua only knows the public authorities: soaig/health.lua asks nginx to call the
+        # targets that others signed.
+        location = /check {
+            access_by_lua_block { require("soaig.runtime").check_target() }
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Soaig-Name "";
+            proxy_set_header X-Soaig-Target "";
+            proxy_set_header X-Soaig-Upstream "";
+            proxy_ssl_server_name on;
+            proxy_ssl_name $http_x_soaig_name;
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 5;
+            proxy_ssl_protocols TLSv1.2 TLSv1.3;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+            proxy_ssl_session_reuse off;
+            proxy_ssl_verify_by_lua_block { require("soaig.runtime").verify_service() }
+            proxy_pass $http_x_soaig_target;
+        }
         location / { return 404; }
     }
 }

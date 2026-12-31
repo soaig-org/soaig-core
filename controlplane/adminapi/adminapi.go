@@ -120,6 +120,14 @@ type Store interface {
 	IssueClientCertificate(ctx context.Context, workspace string, wanted store.WantedClientCertificate) (store.ClientCertificate, string, error)
 	RevokeClientCertificate(ctx context.Context, workspace, serial string) error
 
+	ServerAuthorities(ctx context.Context, workspace string) (store.ServerAuthorities, error)
+	CreateServerAuthority(ctx context.Context, workspace string, replace bool) (store.ServerAuthority, error)
+	RemoveFormerServerAuthority(ctx context.Context, workspace string) error
+	DeleteServerAuthority(ctx context.Context, workspace string) error
+	ServerCertificates(ctx context.Context, workspace string) ([]store.ServerCertificate, error)
+	IssueServerCertificate(ctx context.Context, workspace string, wanted store.WantedServerCertificate) (store.ServerCertificate, string, error)
+	RevokeServerCertificate(ctx context.Context, workspace, serial string) error
+
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
 	LastProblemEvent(context.Context) (int64, error)
@@ -297,6 +305,12 @@ func (s *server) workspaceRoutes() []route {
 		{"GET /v1/workspaces/{workspace}/client-certificates", viewer, s.listClientCertificates},
 		{"POST /v1/workspaces/{workspace}/client-certificates", editor, s.createClientCertificate},
 		{"DELETE /v1/workspaces/{workspace}/client-certificates/{serial}", editor, s.revokeClientCertificate},
+		{"POST /v1/workspaces/{workspace}/server-authority", administrator, s.createServerAuthority},
+		{"DELETE /v1/workspaces/{workspace}/server-authority", administrator, s.deleteServerAuthority},
+		{"DELETE /v1/workspaces/{workspace}/server-authority/former", administrator, s.removeFormerServerAuthority},
+		{"GET /v1/workspaces/{workspace}/server-certificates", viewer, s.listServerCertificates},
+		{"POST /v1/workspaces/{workspace}/server-certificates", editor, s.createServerCertificate},
+		{"DELETE /v1/workspaces/{workspace}/server-certificates/{serial}", editor, s.revokeServerCertificate},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},

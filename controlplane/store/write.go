@@ -122,15 +122,14 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	if err := decided.plugins.Check(entities); err != nil {
 		return nil, err
 	}
-	uploads, err := uploadLimitsOf(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	if err := uploads.Check(entities); err != nil {
+	if err := checkUploads(ctx, tx, entities); err != nil {
 		return nil, err
 	}
 	decided.hosts.Complete(snapshot)
 	snapshot.Require(decided.clients)
+	if err := trustServers(ctx, tx, snapshot); err != nil {
+		return nil, err
+	}
 	clusters, err := listClusters(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -145,4 +144,12 @@ func (s *Store) compile(ctx context.Context, tx pgx.Tx, entities []config.Entity
 	snapshot.KeepUsedUploads()
 	snapshot.LiftedBans, err = listLiftedBans(ctx, tx)
 	return snapshot, err
+}
+
+func checkUploads(ctx context.Context, tx pgx.Tx, entities []config.Entity) error {
+	uploads, err := uploadLimitsOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return uploads.Check(entities)
 }
