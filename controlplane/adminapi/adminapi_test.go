@@ -3,6 +3,7 @@ package adminapi_test
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"io"
@@ -73,7 +74,7 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 
 func newClient(t *testing.T) (client, *store.Store) {
 	t.Helper()
-	s, err := store.Open(t.Context(), testdb.New(t), newCatalog(t), pki.SigningKeys{make([]byte, 64)})
+	s, err := store.Open(t.Context(), testdb.New(t), newCatalog(t), pki.SigningKeys{ed25519.PrivateKey(make([]byte, ed25519.PrivateKeySize))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +458,7 @@ func (f fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	return store.Snapshot{Version: 5}, f.snapshotError
 }
 
-func (f fakeStore) Authenticate(context.Context, string) (store.Caller, error) {
+func (f fakeStore) Authenticate(context.Context, string, time.Duration) (store.Caller, error) {
 	return store.Caller{}, store.ErrNotFound
 }
 

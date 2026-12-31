@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/store"
@@ -21,7 +22,7 @@ func (s settingsStore) GatewaySettings(context.Context) ([]store.GatewaySettings
 	return s.gateways, s.err
 }
 
-func (s settingsStore) Authenticate(context.Context, string) (store.Caller, error) {
+func (s settingsStore) Authenticate(context.Context, string, time.Duration) (store.Caller, error) {
 	return store.Caller{Name: "alice"}, nil
 }
 

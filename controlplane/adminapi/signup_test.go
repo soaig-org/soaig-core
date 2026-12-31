@@ -58,7 +58,7 @@ func TestSignUp(t *testing.T) {
 	stranger.do("POST", "/v1/sign-up/requests", ask, http.StatusNoContent)
 	code := link(t, s)
 	accept := func(name, code string) string {
-		return `{"code":"` + code + `","name":"` + name + `","password":"` + strings.Repeat("p", 12) + `","first_name":" Ann "}`
+		return `{"code":"` + code + `","name":"` + name + `","password":"` + goodPassword + `","first_name":" Ann "}`
 	}
 	stranger.do("POST", "/v1/sign-up/accounts", accept("ann", "wrong"), http.StatusUnauthorized)
 	if got := problem(stranger.do("POST", "/v1/sign-up/accounts", accept("default", code), http.StatusUnprocessableEntity)); got != "name" {
@@ -89,10 +89,10 @@ func TestSignUpOfAKnownAddress(t *testing.T) {
 	stranger := admin.as("nobody")
 	stranger.do("POST", "/v1/sign-up/requests", `{"email":"ann@example.com"}`, http.StatusNoContent)
 	code := link(t, s)
-	admin.do("POST", "/v1/users", `{"name":"ann","password":"a long password","email":"ann@example.com"}`, http.StatusCreated)
-	stranger.do("POST", "/v1/sign-up/accounts", `{"code":"`+code+`","name":"ann2","password":"a long password"}`, http.StatusConflict)
+	admin.do("POST", "/v1/users", `{"name":"ann","password":"correct horse battery","email":"ann@example.com"}`, http.StatusCreated)
+	stranger.do("POST", "/v1/sign-up/accounts", `{"code":"`+code+`","name":"ann2","password":"correct horse battery"}`, http.StatusConflict)
 
-	admin.do("POST", "/v1/users", `{"name":"bob","password":"a long password","email":"bob@example.com"}`, http.StatusCreated)
+	admin.do("POST", "/v1/users", `{"name":"bob","password":"correct horse battery","email":"bob@example.com"}`, http.StatusCreated)
 	stranger.do("POST", "/v1/sign-up/requests", `{"email":"bob@example.com"}`, http.StatusNoContent)
 	if _, err := s.TakeEmail(t.Context()); err != nil { // the one of Ann may come back first
 		t.Error(err)
@@ -132,14 +132,14 @@ func TestSignUpRefusesWhatIsWrong(t *testing.T) {
 	admin.do("POST", path+"/requests", `{"email":"ann@example.com"}`, http.StatusNoContent)
 	start := `{"code":"` + link(t, s) + `",`
 	for _, body := range []string{
-		`{`, start + `"name":"Ann.B","password":"a long password"}`, start + `"name":"admin-token","password":"a long password"}`,
-		start + `"name":"ann","password":"short"}`, start + `"name":"ann","password":"a long password","last_name":"a\u0000"}`,
+		`{`, start + `"name":"Ann.B","password":"correct horse battery"}`, start + `"name":"admin-token","password":"correct horse battery"}`,
+		start + `"name":"ann","password":"short"}`, start + `"name":"ann","password":"correct horse battery","last_name":"a\u0000"}`,
 	} {
 		admin.do("POST", path+"/accounts", body, http.StatusUnprocessableEntity)
 	}
 	// The server of the emails is gone: the settings stay, and nobody signs up.
 	admin.handler = handlerWith(t, s, func(*adminapi.Options) {})
-	admin.do("POST", path+"/accounts", start+`"name":"ann","password":"a long password"}`, http.StatusNotFound)
+	admin.do("POST", path+"/accounts", start+`"name":"ann","password":"correct horse battery"}`, http.StatusNotFound)
 	if got := admin.do("GET", path, "", http.StatusOK); got["enabled"] != true || got["available"] != false {
 		t.Errorf("%v", got)
 	}
@@ -224,7 +224,7 @@ func (brokenSignUp) UserFactors(context.Context, string) (store.UserFactors, err
 
 func TestSignUpWithoutDatabase(t *testing.T) {
 	with := func(s brokenSignUp) client { return client{t: t, handler: handlerWith(t, s, withSignUp)} }
-	const account = `{"code":"x","name":"ann","password":"a long password"}`
+	const account = `{"code":"x","name":"ann","password":"correct horse battery"}`
 	lost := with(brokenSignUp{settings: errBroken})
 	lost.do("GET", "/v1/sign-up", "", http.StatusInternalServerError)
 	lost.do("GET", "/v1/session/methods", "", http.StatusInternalServerError)

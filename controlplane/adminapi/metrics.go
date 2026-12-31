@@ -55,7 +55,7 @@ func (s *server) visibleHostCertificates(ctx context.Context) ([]store.HostCerti
 	found, err := s.Store.HostCertificates(ctx)
 	c := callerIn(ctx)
 	return slices.DeleteFunc(found, func(h store.HostCertificate) bool {
-		return h.Client != "" || h.NotAfter.IsZero() || c.In(h.Workspace) == ""
+		return h.Host == "" || h.NotAfter.IsZero() || c.In(h.Workspace) == ""
 	}), err
 }
 

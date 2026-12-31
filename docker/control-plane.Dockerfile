@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#ac1e6895951f659341c1ea6ce5da73f13f53beb3 .
+ADD https://github.com/soaig-org/soaig-portal.git#8a10168c7649c6155e7739ceb12cf4dcce257f0f .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 # What the portal holds, for the SBOM of the image: its files do not say it.
 RUN npm pkg delete devDependencies \
@@ -28,7 +28,7 @@ VOLUME /var/cache/go-build
 ENTRYPOINT ["soaig-watch", "/src", "sh", "-c", "go build -o /tmp/soaig-control-plane ./cmd/soaig-control-plane && exec /tmp/soaig-control-plane"]
 
 FROM source AS build
-ARG TARGETOS TARGETARCH VERSION=0.12.0-dev
+ARG TARGETOS TARGETARCH VERSION=0.13.0-dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/soaig-org/soaig-core/internal.Version=$VERSION" \
       -o /out/ ./cmd/soaig-control-plane

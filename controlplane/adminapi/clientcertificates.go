@@ -9,10 +9,11 @@ import (
 	"github.com/soaig-org/soaig-core/internal/config"
 )
 
-// Life of the certificate of a client, in days.
+// Life of the certificates that a workspace signs, in days.
 const (
 	defaultClientDays = 90
-	maxClientDays     = 365
+	defaultServerDays = 365
+	maxIssuedDays     = 365
 )
 
 func (s *server) listClientCertificates(w http.ResponseWriter, r *http.Request) error {
@@ -73,35 +74,46 @@ func (s *server) createClientCertificate(w http.ResponseWriter, r *http.Request)
 	return nil
 }
 
-// readClientRequest returns what to sign, and the private key when the client did not make
-// its own. Nothing keeps this key: it leaves in the answer.
+// issuable is what the certificates of the clients and of the servers have in common.
+type issuable struct {
+	Days    int    `json:"days"`
+	Request string `json:"request"`
+}
+
+func (i issuable) lifetime() time.Duration { return time.Duration(i.Days) * 24 * time.Hour }
+
+// keyOf returns the public key to sign, and the private one when the caller did not make its
+// own. Nothing keeps this key: it leaves in the answer.
+func (s *server) keyOf(r *http.Request, body issuable) (public any, private string, err error) {
+	if body.Days < 1 || body.Days > maxIssuedDays {
+		return nil, "", invalidField("days", "must be between 1 and 365")
+	}
+	if body.Request != "" {
+		if public, err = certificates.ParseRequest(body.Request); err != nil {
+			return nil, "", invalidField("request", err.Error())
+		}
+		return public, "", nil
+	}
+	if !s.isConfidential(r) {
+		return nil, "", errClearText
+	}
+	public, private = certificates.NewKeyPair()
+	return public, private, nil
+}
+
 func (s *server) readClientRequest(r *http.Request) (wanted store.WantedClientCertificate, private string, err error) {
 	body := struct {
-		Name    string `json:"name"`
-		Days    int    `json:"days"`
-		Request string `json:"request"`
-	}{Days: defaultClientDays}
+		Name string `json:"name"`
+		issuable
+	}{issuable: issuable{Days: defaultClientDays}}
 	if err := decode(r, &body); err != nil {
 		return wanted, "", err
 	}
 	if !config.ValidName(body.Name) {
 		return wanted, "", invalidField("name", "is not a valid name")
 	}
-	if body.Days < 1 || body.Days > maxClientDays {
-		return wanted, "", invalidField("days", "must be between 1 and 365")
-	}
-	wanted = store.WantedClientCertificate{Name: body.Name, Lifetime: time.Duration(body.Days) * 24 * time.Hour}
-	if body.Request != "" {
-		if wanted.Public, err = certificates.ParseRequest(body.Request); err != nil {
-			return wanted, "", invalidField("request", err.Error())
-		}
-		return wanted, "", nil
-	}
-	if !s.isConfidential(r) {
-		return wanted, "", errClearText
-	}
-	wanted.Public, private = certificates.NewKeyPair()
-	return wanted, private, nil
+	public, private, err := s.keyOf(r, body.issuable)
+	return store.WantedClientCertificate{Name: body.Name, Public: public, Lifetime: body.lifetime()}, private, err
 }
 
 func (s *server) revokeClientCertificate(w http.ResponseWriter, r *http.Request) error {

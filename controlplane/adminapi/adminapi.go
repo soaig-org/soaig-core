@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/soaig-org/soaig-core/controlplane/acmeserver"
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
@@ -70,7 +71,7 @@ type Store interface {
 	DeleteJoinToken(ctx context.Context, name string) error
 	RemoveDataPlane(ctx context.Context, name string) error
 
-	Authenticate(ctx context.Context, hash string) (store.Caller, error)
+	Authenticate(ctx context.Context, hash string, idle time.Duration) (store.Caller, error)
 	OpenSession(ctx context.Context, user, hash string, expiresAt time.Time) error
 	CloseSession(ctx context.Context, hash string) error
 	Tokens(ctx context.Context, user string) ([]store.Token, error)
@@ -91,6 +92,7 @@ type Store interface {
 	CreateUser(ctx context.Context, name string, profile store.Profile, rights store.Rights, passwordHash string) (store.User, error)
 	UpdateUser(ctx context.Context, name string, profile store.ProfileUpdate, rights store.Rights, passwordHash string) (store.User, error)
 	ChangePassword(ctx context.Context, name, passwordHash, session string) error
+	RenewPasswordHash(ctx context.Context, former store.Credentials, passwordHash string) error
 	HasUsers(context.Context) (bool, error)
 	AdminLinkWorks(ctx context.Context, hash string) (bool, error)
 	UseAdminLink(ctx context.Context, hash, name, passwordHash string) error
@@ -119,6 +121,19 @@ type Store interface {
 	ClientCertificates(ctx context.Context, workspace string) ([]store.ClientCertificate, error)
 	IssueClientCertificate(ctx context.Context, workspace string, wanted store.WantedClientCertificate) (store.ClientCertificate, string, error)
 	RevokeClientCertificate(ctx context.Context, workspace, serial string) error
+
+	ServerAuthorities(ctx context.Context, workspace string) (store.ServerAuthorities, error)
+	CreateServerAuthority(ctx context.Context, workspace string, replace bool) (store.ServerAuthority, error)
+	RemoveFormerServerAuthority(ctx context.Context, workspace string) error
+	DeleteServerAuthority(ctx context.Context, workspace string) error
+	ServerCertificates(ctx context.Context, workspace string) ([]store.ServerCertificate, error)
+	IssueServerCertificate(ctx context.Context, workspace string, wanted store.WantedServerCertificate) (store.ServerCertificate, string, error)
+	RevokeServerCertificate(ctx context.Context, workspace, serial string) error
+
+	acmeserver.Store
+	ServerRenewals(ctx context.Context, workspace string) ([]store.ServerRenewal, error)
+	CreateServerRenewal(ctx context.Context, workspace, service string) (store.ServerRenewal, []byte, error)
+	DeleteServerRenewal(ctx context.Context, workspace, service string) error
 
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
@@ -165,6 +180,12 @@ type Options struct {
 	PortalAddress string
 	// Addresses limits who may reach all of the above.
 	Addresses Addresses
+	// SessionDuration is 12 hours by default.
+	SessionDuration time.Duration
+	// IdleTimeout ends the sessions that nobody uses. Zero keeps them until their end.
+	IdleTimeout time.Duration
+	// HSTS tells the browsers to never come back in HTTP.
+	HSTS bool
 	// SingleSignOn is nil when people only sign in with a password.
 	SingleSignOn *SingleSignOn
 	// CertificateAuthority is the address of the one that signs the automatic certificates.
@@ -207,13 +228,19 @@ type route struct {
 
 // routes lists the operations that need a caller, with who may use them.
 func (s *server) routes() []route {
-	return slices.Concat(s.accountRoutes(), s.fleetRoutes(), s.pluginRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
+	return slices.Concat(s.sessionRoutes(), s.accountRoutes(), s.fleetRoutes(), s.pluginRoutes(), s.workspaceRoutes(), s.alertRoutes(), s.statusRoutes())
+}
+
+func (s *server) sessionRoutes() []route {
+	return []route{
+		{"PUT /v1/session", signedIn, s.keepInCookie},
+		{"DELETE /v1/session", signedIn, s.closeSession},
+		{"GET /v1/me", signedIn, s.getMe},
+	}
 }
 
 func (s *server) accountRoutes() []route {
 	return []route{
-		{"DELETE /v1/session", signedIn, s.closeSession},
-		{"GET /v1/me", signedIn, s.getMe},
 		{"PUT /v1/me/password", localUser, s.changePassword},
 		{"POST /v1/me/authenticator", localSession, s.beginAuthenticator},
 		{"PUT /v1/me/authenticator", localSession, s.finishAuthenticator},
@@ -297,6 +324,14 @@ func (s *server) workspaceRoutes() []route {
 		{"GET /v1/workspaces/{workspace}/client-certificates", viewer, s.listClientCertificates},
 		{"POST /v1/workspaces/{workspace}/client-certificates", editor, s.createClientCertificate},
 		{"DELETE /v1/workspaces/{workspace}/client-certificates/{serial}", editor, s.revokeClientCertificate},
+		{"POST /v1/workspaces/{workspace}/server-authority", administrator, s.createServerAuthority},
+		{"DELETE /v1/workspaces/{workspace}/server-authority", administrator, s.deleteServerAuthority},
+		{"DELETE /v1/workspaces/{workspace}/server-authority/former", administrator, s.removeFormerServerAuthority},
+		{"GET /v1/workspaces/{workspace}/server-certificates", viewer, s.listServerCertificates},
+		{"POST /v1/workspaces/{workspace}/server-certificates", editor, s.createServerCertificate},
+		{"DELETE /v1/workspaces/{workspace}/server-certificates/{serial}", editor, s.revokeServerCertificate},
+		{"POST /v1/workspaces/{workspace}/server-renewals", editor, s.createServerRenewal},
+		{"DELETE /v1/workspaces/{workspace}/server-renewals/{service}", editor, s.deleteServerRenewal},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
@@ -313,6 +348,9 @@ func (s *server) workspaceRoutes() []route {
 func New(options Options) http.Handler {
 	if options.Now == nil {
 		options.Now = time.Now
+	}
+	if options.SessionDuration == 0 {
+		options.SessionDuration = defaultSessionDuration
 	}
 	s := &server{Options: options, tokenHash: sha256.Sum256([]byte(options.Token)), attempts: newAttempts(), reviews: newAttempts()}
 
@@ -341,6 +379,7 @@ func New(options Options) http.Handler {
 	root.Handle("POST /v1/sign-up/accounts", s.handler(s.acceptSignUp))
 	root.Handle("/v1/", s.authenticate(api))
 	root.Handle("GET /metrics", s.authenticate(api))
+	root.Handle(acmeserver.Path, acmeserver.New(options.Store, options.Logger))
 	if options.MCP {
 		api.Handle("POST "+mcpPath, s.handler(allow(user, s.agentServer().Serve)))
 		root.Handle(mcpPath, s.authenticate(api))

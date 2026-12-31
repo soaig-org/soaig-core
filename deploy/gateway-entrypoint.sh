@@ -85,10 +85,36 @@ tls_policy() {
   [ -n "$suites" ] || die "SOAIG_TLS_CIPHERS needs a cipher of TLS 1.3, such as TLS_AES_256_GCM_SHA384"
   [ -n "$ciphers" ] || [ "$versions" = TLSv1.3 ] \
     || die "SOAIG_TLS_CIPHERS has no cipher of TLS 1.2: add one, or set SOAIG_TLS_MIN_VERSION to 1.3"
+  tls_groups
   echo "ssl_protocols $versions;"
+  # The gateway chooses, except for a client that prefers ChaCha20: it has no hardware for AES.
+  echo "ssl_prefer_server_ciphers on;"
+  echo "ssl_conf_command Options PrioritizeChaCha;"
   echo "ssl_conf_command Ciphersuites ${suites#:};"
   [ -z "$ciphers" ] || echo "ssl_ciphers ${ciphers#:};"
 }
+
+# The groups of the key exchange. A client that knows a hybrid with ML-KEM always uses it,
+# even when that costs one more round trip: what is recorded today stays secret when a
+# quantum computer exists. Among the others, the one that the client expects goes first.
+tls_groups() {
+  hybrids=
+  classics=
+  for group in $(echo "${SOAIG_TLS_GROUPS:-$default_groups}" | tr ',:' '  '); do
+    case $group in
+      X25519MLKEM768 | SecP256r1MLKEM768 | SecP384r1MLKEM1024) hybrids="$hybrids:$group" ;;
+      X25519 | X448 | secp256r1 | secp384r1 | secp521r1) classics="$classics:$group" ;;
+      *) die "SOAIG_TLS_GROUPS: $group is unknown or too weak" ;;
+    esac
+  done
+  [ -n "$classics" ] || [ "$versions" = TLSv1.3 ] \
+    || die "SOAIG_TLS_GROUPS has no group for TLS 1.2: add one such as secp384r1, or set SOAIG_TLS_MIN_VERSION to 1.3"
+  groups=${hybrids#:}/${classics#:}
+  groups=${groups#/}
+  echo "ssl_ecdh_curve ${groups%/};"
+}
+
+default_groups=X25519MLKEM768,SecP384r1MLKEM1024,X25519,secp256r1,X448,secp384r1,secp521r1
 
 default_ciphers=TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256
 default_ciphers=$default_ciphers,ECDHE-ECDSA-AES128-GCM-SHA256,ECDHE-RSA-AES128-GCM-SHA256

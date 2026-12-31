@@ -318,7 +318,7 @@ type Snapshot struct {
 	Version uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	// JSON document read by the gateway.
 	Body []byte `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
-	// Ed25519 signature of body.
+	// Signature of body.
 	Signature     []byte `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -381,7 +381,7 @@ type Certificates struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// JSON document read by the gateway. It holds private keys.
 	Body []byte `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
-	// Ed25519 signature of "soaig certificates\n" followed by body.
+	// Signature of "soaig certificates\n" followed by body.
 	Signature     []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -431,13 +431,14 @@ func (x *Certificates) GetSignature() []byte {
 	return nil
 }
 
-// Keys that sign the snapshots and the certificates. The first message of each connection, so
-// that a gateway knows a new key before anything that it signed.
+// Keys that sign the snapshots and the certificates: ECDSA on P-384 with SHA-384, or Ed25519.
+// The first message of each connection, so that a gateway knows a new key before anything that
+// it signed.
 type SigningKeys struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Ed25519 public keys, in PEM. They replace the ones that the gateway trusts.
+	// Public keys, in PEM. They replace the ones that the gateway trusts.
 	Keys []byte `protobuf:"bytes,1,opt,name=keys,proto3" json:"keys,omitempty"`
-	// Ed25519 signatures of "soaig signing keys\n" followed by keys, one by each of them. One
+	// Signatures of "soaig signing keys\n" followed by keys, one by each of them. One
 	// that the gateway trusts already is enough.
 	Signatures    [][]byte `protobuf:"bytes,2,rep,name=signatures,proto3" json:"signatures,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -828,7 +829,7 @@ type Package struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Archive in the format of the marketplace.
 	Content []byte `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
-	// Ed25519 signature of the marketplace, which the agent checks.
+	// Signature of the marketplace, which the agent checks.
 	Signature     []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1038,7 +1039,7 @@ type Membership struct {
 	Certificate []byte `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	// Certificate of the authority that the token designates.
 	Authority []byte `protobuf:"bytes,2,opt,name=authority,proto3" json:"authority,omitempty"`
-	// Ed25519 public keys that check the snapshots. The first one is in use.
+	// Public keys that check the snapshots. The first one is in use.
 	VerifyingKey  []byte `protobuf:"bytes,3,opt,name=verifying_key,json=verifyingKey,proto3" json:"verifying_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -21,13 +21,26 @@ func contains(prefixes []netip.Prefix, address netip.Addr) bool {
 	return slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(address) })
 }
 
+// peerOf is the other end of the connection: a client, or a proxy.
+func peerOf(r *http.Request) netip.Addr {
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	return peer.Addr().Unmap()
+}
+
+// forwardedScheme is the one that a trusted proxy saw, empty when none tells it.
+func (a Addresses) forwardedScheme(r *http.Request) string {
+	if !contains(a.TrustedProxies, peerOf(r)) {
+		return ""
+	}
+	return r.Header.Get("X-Forwarded-Proto")
+}
+
 // client returns the address of the client, which is not valid when a trusted
 // proxy gives something else than an address. Each proxy adds the address that it
 // sees at the end of X-Forwarded-For: the list is read from there, and anything
 // before the first address that is not a trusted proxy may be forged.
 func (a Addresses) client(r *http.Request) netip.Addr {
-	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-	address := peer.Addr().Unmap()
+	address := peerOf(r)
 	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for _, value := range slices.Backward(forwarded) {
 		value = strings.TrimSpace(value)

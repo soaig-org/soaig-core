@@ -142,8 +142,7 @@ func (s *server) refuseSignIn(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, store.ErrConflict):
 		reason = "name_taken"
 	}
-	s.noteFailure(r, methodOIDC, "", reason)
-	s.Logger.WarnContext(r.Context(), "sign in refused", "reason", reason, "error", err)
+	s.noteFailure(r, methodOIDC, "", reason, "error", err)
 	redirect(w, s.SingleSignOn.Portal+"#error="+reason)
 }
 

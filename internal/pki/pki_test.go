@@ -168,7 +168,7 @@ func TestInvalidFiles(t *testing.T) {
 	if err := os.WriteFile(garbage, []byte("-----BEGIN X-----\nAAAA\n-----END X-----\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{filepath.Join(dir, "none"), "/dev/null", garbage, filepath.Join(node, pki.KeyFile), filepath.Join(node, pki.CertFile)} {
+	for _, file := range []string{filepath.Join(dir, "none"), "/dev/null", garbage, filepath.Join(node, pki.CertFile)} {
 		if _, err := pki.LoadSigningKeys(file); err == nil {
 			t.Errorf("signing key: %s is accepted", file)
 		}
