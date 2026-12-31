@@ -10,8 +10,8 @@ The libraries of Brotli and Zstandard take 1.6 MB, about 0.8 MB to download. The
 
 ## Decision
 
-- A plugin, `compression`, calls the libraries zlib, Brotli and Zstandard itself, through the FFI of LuaJIT. One code serves the three, each route has its own settings, and nginx stays the one of OpenResty.
-- The plugin is not in the image: an administrator installs it from the marketplace. Its package, one for each architecture, holds the libraries of Brotli and Zstandard that Alpine compiled, with their licenses. nginx already needs zlib, which stays in the image. A library is only loaded when a configuration names its encoding.
+- A plugin, `compression`, calls the libraries of gzip, Brotli and Zstandard itself, through the FFI of LuaJIT. One code serves the three, each route has its own settings, and nginx stays the one of OpenResty.
+- The plugin is not in the image: an administrator installs it from the marketplace. Its package, one for each architecture, holds the libraries of Brotli and Zstandard that Alpine compiled, and [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) for gzip, with their licenses. nginx keeps the zlib of the image, which takes about twice the processor time for an answer of 32 KB. A library is only loaded when a configuration names its encoding.
 - Its code lives in `marketplace/plugins/`, apart from the plugins of the image. The control plane does not know it before it is installed, as for any other plugin of the marketplace.
 - The plugin runs after all the others, so that they read and keep the answers as the service wrote them.
 - Three levels with names, not the numbers of each library, which do not compare. The highest numbers are left out: they block a worker for several milliseconds. The libraries look 256 KB back at most, to limit the memory of each answer.
