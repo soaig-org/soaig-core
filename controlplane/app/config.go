@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/issuer"
 	"github.com/soaig-org/soaig-core/controlplane/siem"
+	"github.com/soaig-org/soaig-core/controlplane/store"
 	"github.com/soaig-org/soaig-core/internal/config"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
@@ -20,6 +23,8 @@ const (
 	minTokenLength = 32
 	// portalDir is where the image of the control plane holds the portal.
 	portalDir = "/usr/share/soaig/portal"
+	// maxAuditDays is a century.
+	maxAuditDays = 36_500
 )
 
 // Config is read from the environment.
@@ -59,6 +64,8 @@ type Config struct {
 	SMTP *alerts.Server
 	// SIEM receives the security events. It is nil without an address, and needs Monitoring.
 	SIEM *siem.Receiver
+	// AuditRetention is how long the audit log is kept. Zero keeps it forever.
+	AuditRetention time.Duration
 	// Marketplace is where plugins are installed from. It is empty when that is off.
 	Marketplace marketplace.Source
 	// MarketplaceKeys are the ones whose plugins are trusted.
@@ -95,7 +102,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	// Every problem at once: who installs Soaig does not restart it to find the next one.
 	err := errors.Join(c.checkRequired(), c.readPortal(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
-		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv))
+		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv), c.readAudit(getenv))
 	c.Settings = c.activeSettings(getenv)
 	return c, err
 }
@@ -112,6 +119,21 @@ func (c *Config) checkRequired() error {
 		problems = append(problems, errors.New("SOAIG_ACME_DIRECTORY must be an address in HTTPS"))
 	}
 	return errors.Join(problems...)
+}
+
+// readAudit reads how long the audit log is kept.
+func (c *Config) readAudit(getenv func(string) string) error {
+	const name, day = "SOAIG_AUDIT_RETENTION_DAYS", 24 * time.Hour
+	value := getenv(name)
+	if value == "" {
+		return nil
+	}
+	days, err := strconv.Atoi(value)
+	if shortest := int(store.MinAuditRetention / day); err != nil || days < shortest || days > maxAuditDays {
+		return fmt.Errorf("%s must be a number of days from %d to %d, not %q", name, shortest, maxAuditDays, value)
+	}
+	c.AuditRetention = time.Duration(days) * day
+	return nil
 }
 
 // readKubernetes reads which accounts of the cluster are known here, and what for.

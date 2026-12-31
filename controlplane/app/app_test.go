@@ -28,6 +28,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/app"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -188,8 +189,40 @@ func TestSIEMFromEnv(t *testing.T) {
 	if c, err := with(map[string]string{"SOAIG_SIEM_URL": "https://siem.example.com/events", "SOAIG_SIEM_FORMAT": "splunk"}); err != nil || c.SIEM == nil || !c.Monitoring {
 		t.Errorf("%+v, %v", c, err)
 	}
+	if c, err := with(map[string]string{"SOAIG_SIEM_URL": "http://siem.internal"}); err != nil || c.SIEM.Encrypted() {
+		t.Errorf("an address in HTTP: %+v, %v", c.SIEM, err)
+	}
 	if _, err := with(map[string]string{"SOAIG_SIEM_URL": "siem.example.com"}); err == nil {
 		t.Error("an address without scheme is accepted")
+	}
+}
+
+func TestRunWithASIEMInClear(t *testing.T) {
+	receiver, err := siem.NewReceiver(siem.Settings{URL: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := app.Config{
+		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(certificates(t), "control-plane"),
+		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", SIEM: receiver, AuditRetention: 24 * time.Hour,
+	}
+	var logs bytes.Buffer
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if err := app.Run(ctx, config, slog.New(slog.NewTextHandler(&logs, nil)), func(_, _ net.Addr) { stop() }); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "without TLS") {
+		t.Errorf("no warning in %s", &logs)
+	}
+}
+
+func TestAuditRetentionFromEnv(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 0, "7": 7 * 24 * time.Hour, "365": 365 * 24 * time.Hour, "6": -1, "36501": -1, "a year": -1} {
+		c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_AUDIT_RETENTION_DAYS": value}))
+		if refused := err != nil; refused != (want < 0) || !refused && c.AuditRetention != want {
+			t.Errorf("%q: %v, %v", value, c.AuditRetention, err)
+		}
 	}
 }
 

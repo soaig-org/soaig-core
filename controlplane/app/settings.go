@@ -42,6 +42,7 @@ var Definitions = []settings.Definition{
 	{Name: "SOAIG_SIEM_TOKEN", Secret: true, Description: "Token of the SIEM."},
 	{Name: "SOAIG_SIEM_HEADER_NAME", Description: "Header that carries the token of the SIEM. Without a value, the one of the format."},
 	{Name: "SOAIG_SIEM_SCHEME", Description: "Word before the token of the SIEM. Without a value, the one of the format."},
+	{Name: "SOAIG_AUDIT_RETENTION_DAYS", Description: "Days that the audit log is kept. Without a value, forever."},
 	{Name: "SOAIG_KUBERNETES_SERVICE_ACCOUNTS", Description: "Kubernetes accounts whose pods may connect without a certificate."},
 	{Name: "SOAIG_KUBERNETES_WORKSPACES", Description: "Workspace that each Kubernetes account manages with the Ingress objects of its cluster."},
 }

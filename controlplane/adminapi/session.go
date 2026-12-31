@@ -102,13 +102,17 @@ func (s *server) enter(w http.ResponseWriter, r *http.Request, method, user stri
 	return nil
 }
 
-// noteSignIn and noteFailure tell the SIEM. The name of a user who failed is only the one of a
-// user who exists: people type their password in the wrong field.
+// noteSignIn and noteFailure tell the log and the SIEM. The name of a user who failed is only
+// the one of a user who exists: people type their password in the wrong field.
+// The details are only for the log.
 func (s *server) noteSignIn(r *http.Request, method, user string) {
+	s.Logger.InfoContext(r.Context(), "sign in", "user", user, "method", method, "client", s.Addresses.client(r).String())
 	s.SignIns.Succeeded(r.Context(), s.signIn(r, method, user))
 }
 
-func (s *server) noteFailure(r *http.Request, method, user, reason string) {
+func (s *server) noteFailure(r *http.Request, method, user, reason string, details ...any) {
+	s.Logger.With(details...).WarnContext(r.Context(), "sign in refused", "user", user, "method", method,
+		"client", s.Addresses.client(r).String(), "reason", reason)
 	s.SignIns.Failed(s.signIn(r, method, user), reason)
 }
 

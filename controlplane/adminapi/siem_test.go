@@ -101,6 +101,46 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	}
 }
 
+func TestSignInsAreInTheLog(t *testing.T) {
+	var logs strings.Builder
+	_, s := newClient(t)
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) { o.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })}
+	c.signIn("ada", `"roles":{}`)
+	c.do("POST", "/v1/session", `{"name":"ada","password":"secret"}`, http.StatusUnauthorized)
+	c.do("POST", "/v1/session", `{"name":"secret","password":"x"}`, http.StatusUnauthorized)
+	for _, line := range []string{
+		`level=INFO msg="sign in" user=ada method=password client=192.0.2.1`,
+		`level=WARN msg="sign in refused" user=ada method=password client=192.0.2.1 reason=wrong_password`,
+		`level=WARN msg="sign in refused" user="" method=password client=192.0.2.1 reason=wrong_password`,
+	} {
+		if !strings.Contains(logs.String(), line) {
+			t.Errorf("%s is not in %s", line, &logs)
+		}
+	}
+	if strings.Contains(logs.String(), "secret") {
+		t.Errorf("what a stranger types is in %s", &logs)
+	}
+}
+
+// Whoever counts the lines must not count a refusal twice.
+func TestARefusalOfTheProviderIsOneLine(t *testing.T) {
+	var logs strings.Builder
+	_, s := newClient(t)
+	provider := &fakeProvider{person: oidc.Person{Subject: "issuer 1", Name: "bob"}}
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) {
+		o.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+		o.SingleSignOn = &adminapi.SingleSignOn{Provider: provider, Name: "Company", Portal: "https://soaig.test/portal/"}
+	})}
+	c.follow("/v1/session/oidc/callback?state=" + challenge())
+	refusals := slices.DeleteFunc(strings.Split(logs.String(), "\n"), func(line string) bool {
+		return !strings.Contains(line, "sign in refused")
+	})
+	if len(refusals) != 1 || !strings.Contains(refusals[0], "error=") ||
+		!strings.Contains(refusals[0], "method=oidc client=192.0.2.1 reason=no_role") {
+		t.Errorf("got %q", refusals)
+	}
+}
+
 func TestSecondFactorReachesTheSIEM(t *testing.T) {
 	var pass func() []string
 	p := newProtected(t, `["email"]`, func(o *adminapi.Options) {
