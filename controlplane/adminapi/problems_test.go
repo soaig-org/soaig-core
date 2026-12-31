@@ -51,7 +51,7 @@ func (w watched) failure(call string) error {
 	return nil
 }
 
-func (w watched) Authenticate(context.Context, string) (store.Caller, error) {
+func (w watched) Authenticate(context.Context, string, time.Duration) (store.Caller, error) {
 	return store.Caller{Name: "ada", Scope: w.scope, Rights: store.Rights{Roles: map[string]store.Role{"shop": store.RoleViewer}}}, nil
 }
 

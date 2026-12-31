@@ -457,7 +457,7 @@ func (f fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
 	return store.Snapshot{Version: 5}, f.snapshotError
 }
 
-func (f fakeStore) Authenticate(context.Context, string) (store.Caller, error) {
+func (f fakeStore) Authenticate(context.Context, string, time.Duration) (store.Caller, error) {
 	return store.Caller{}, store.ErrNotFound
 }
 

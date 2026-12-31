@@ -48,7 +48,7 @@ func environment(values map[string]string) func(string) string {
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9", "SOAIG_JOIN_TOKEN_FILE": "/join/token",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "SOAIG_KUBERNETES_WORKSPACES": "a:ingress=kubernetes", "SOAIG_ADMIN_TLS_LISTEN": ":10", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true, SessionDuration: 12 * time.Hour,
 		ServiceAccounts: []string{"a:b", "c:d"}, Controllers: map[string]string{"a:ingress": "kubernetes"}, AdminTLSListen: ":10", KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
 		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys, Settings: c.Settings}
@@ -214,6 +214,33 @@ func TestRunWithASIEMInClear(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "without TLS") {
 		t.Errorf("no warning in %s", &logs)
+	}
+}
+
+func TestSessionsFromEnv(t *testing.T) {
+	with := func(name, value string) (app.Config, error) {
+		return app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", name: value}))
+	}
+	if c, err := with("", ""); err != nil || c.SessionDuration != 12*time.Hour || c.IdleTimeout != 0 || c.HSTS {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if c, err := with("SOAIG_SESSION_HOURS", "8"); err != nil || c.SessionDuration != 8*time.Hour {
+		t.Errorf("%v, %v", c.SessionDuration, err)
+	}
+	if c, err := with("SOAIG_SESSION_IDLE_MINUTES", "30"); err != nil || c.IdleTimeout != 30*time.Minute {
+		t.Errorf("%v, %v", c.IdleTimeout, err)
+	}
+	if c, err := with("SOAIG_ADMIN_HSTS", "on"); err != nil || !c.HSTS {
+		t.Errorf("%v, %v", c.HSTS, err)
+	}
+	for name, values := range map[string][]string{
+		"SOAIG_SESSION_HOURS": {"0", "169", "12h"}, "SOAIG_SESSION_IDLE_MINUTES": {"4", "never"}, "SOAIG_ADMIN_HSTS": {"yes"},
+	} {
+		for _, value := range values {
+			if _, err := with(name, value); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%s: %v", name, value, err)
+			}
+		}
 	}
 }
 

@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	sessionDuration  = 12 * time.Hour
-	maxTokenDuration = 366 * 24 * time.Hour
+	defaultSessionDuration = 12 * time.Hour
+	maxTokenDuration       = 366 * 24 * time.Hour
 
 	methodPassword  = "password"
 	methodOIDC      = "oidc"
@@ -122,7 +122,7 @@ func (s *server) signIn(r *http.Request, method, user string) store.SignIn {
 
 func (s *server) newSession() (token, hash string, expiresAt time.Time) {
 	token, hash = apikey.Generate()
-	return token, hash, s.Now().Add(sessionDuration).UTC().Truncate(time.Second)
+	return token, hash, s.Now().Add(s.SessionDuration).UTC().Truncate(time.Second)
 }
 
 func replySession(w http.ResponseWriter, token string, expiresAt time.Time) {
@@ -136,6 +136,7 @@ func (s *server) closeSession(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	s.forgetCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -153,7 +154,8 @@ func (s *server) getMe(w http.ResponseWriter, r *http.Request) error {
 		External      bool           `json:"external"`
 		Authenticator *authenticator `json:"authenticator,omitempty"`
 		ExpiresAt     *time.Time     `json:"expires_at,omitempty"`
-	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External, Authenticator: app}
+		IdleMinutes   int            `json:"idle_minutes,omitempty"`
+	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External, Authenticator: app, IdleMinutes: int(s.IdleTimeout / time.Minute)}
 	if document.Roles == nil {
 		document.Roles = map[string]store.Role{}
 	}
