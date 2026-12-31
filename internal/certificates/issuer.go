@@ -132,7 +132,16 @@ func ParseRequest(content string) (any, error) {
 	if block == nil || !slices.Contains(requestBlocks, block.Type) {
 		return nil, ErrNoRequest
 	}
-	request, err := x509.ParseCertificateRequest(block.Bytes)
+	request, err := ReadRequest(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	return request.PublicKey, nil
+}
+
+// ReadRequest reads a certificate request in DER, whose key is strong enough to be signed.
+func ReadRequest(der []byte) (*x509.CertificateRequest, error) {
+	request, err := x509.ParseCertificateRequest(der)
 	if err != nil {
 		return nil, ErrNoRequest
 	}
@@ -142,7 +151,7 @@ func ParseRequest(content string) (any, error) {
 	if request.CheckSignature() != nil {
 		return nil, ErrNoRequest
 	}
-	return request.PublicKey, nil
+	return request, nil
 }
 
 // isStrong tells whether a public key may be signed. It comes before the signature of the

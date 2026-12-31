@@ -313,6 +313,36 @@ func TestServerCertificatesNeedTheDatabase(t *testing.T) {
 			return s.RevokeServerCertificate(ctx, "shop", saved.Serial)
 		},
 		"hosts": func(ctx context.Context, s *store.Store) error { _, err := s.HostCertificates(ctx); return err },
+		"renewals": func(ctx context.Context, s *store.Store) error {
+			_, err := s.ServerRenewals(ctx, "shop")
+			return err
+		},
+		"renew": func(ctx context.Context, s *store.Store) error {
+			_, _, err := s.CreateServerRenewal(ctx, "shop", "orders")
+			return err
+		},
+		"withdraw": func(ctx context.Context, s *store.Store) error {
+			return s.DeleteServerRenewal(ctx, "shop", "orders")
+		},
+		"secret": func(ctx context.Context, s *store.Store) error {
+			_, err := s.RenewalSecret(ctx, "shop", "orders", "x")
+			return err
+		},
+		"nonce": func(ctx context.Context, s *store.Store) error {
+			nonce, err := s.NewRenewalNonce()
+			if err != nil {
+				return nil // another error than the one of the database
+			}
+			return s.UseRenewalNonce(ctx, nonce)
+		},
+		"order": func(ctx context.Context, s *store.Store) error {
+			_, err := s.CreateRenewalOrder(ctx, store.RenewalAccount{Workspace: "shop", Service: "orders"}, "orders.internal")
+			return err
+		},
+		"finish": func(ctx context.Context, s *store.Store) error {
+			_, err := s.FinishRenewalOrder(ctx, store.RenewalAccount{Workspace: "shop", Service: "orders"}, "x", want.Public)
+			return err
+		},
 		"publish": func(ctx context.Context, s *store.Store) error {
 			_, err := s.UpdateWorkspace(ctx, "shop", func(w *store.Settings) { w.Hosts = append(w.Hosts, "c.test") })
 			return err
@@ -330,6 +360,10 @@ func TestServerCertificatesNeedTheDatabase(t *testing.T) {
 		{"ALTER TABLE server_issuers DROP COLUMN revocations", []string{"revoke", "publish"}},
 		{"ALTER TABLE server_issuers RENAME COLUMN private_key TO other", []string{"create", "issue", "revoke"}},
 		{"ALTER TABLE entities RENAME TO other", []string{"authorities", "issue", "revoke"}},
+		{"ALTER TABLE server_renewals RENAME TO other", []string{"renewals", "renew", "withdraw", "secret", "order", "finish"}},
+		{"ALTER TABLE renewal_nonces RENAME TO other", []string{"nonce"}},
+		{"ALTER TABLE renewal_nonces RENAME COLUMN nonce TO other", []string{"nonce"}},
+		{"ALTER TABLE renewal_orders RENAME TO other", []string{"order", "finish"}},
 	} {
 		url := testdb.New(t)
 		s := shop(t, url, keyring.Generate())
@@ -344,5 +378,76 @@ func TestServerCertificatesNeedTheDatabase(t *testing.T) {
 				t.Errorf("%s: %s does not fail", c.statement, name)
 			}
 		}
+	}
+}
+
+func TestServerRenewals(t *testing.T) {
+	url, first, second := testdb.New(t), keyring.Generate(), keyring.Generate()
+	s, ctx := shop(t, url, first), t.Context()
+	renew := func(s *store.Store) error { _, _, err := s.CreateServerRenewal(ctx, "shop", "orders"); return err }
+	if err := serve(t, s, "orders.internal", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := renew(s); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("without authority: got %v", err)
+	}
+	serverAuthority(t, s, false)
+	created, secret, err := s.CreateServerRenewal(store.WithAuthor(ctx, "ada"), "shop", "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := renew(s); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("twice: got %v", err)
+	}
+	if list, err := s.ServerRenewals(ctx, "shop"); err != nil || len(list) != 1 || list[0].CreatedBy != "ada" || list[0].KeyID != created.KeyID {
+		t.Errorf("%+v, %v", list, err)
+	}
+
+	// The secret and the nonces follow a change of encryption.key.
+	nonce, err := s.NewRenewalNonce()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = shop(t, url, slices.Concat(second, first))
+	if err := s.UseRenewalNonce(ctx, nonce); err != nil {
+		t.Error(err)
+	}
+	s = shop(t, url, second)
+	if found, err := s.RenewalSecret(ctx, "shop", "orders", created.KeyID); err != nil || !slices.Equal(found, secret) {
+		t.Errorf("the secret is lost: %v", err)
+	}
+	if err := s.UseRenewalNonce(ctx, nonce); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a nonce of an unknown key: got %v", err)
+	}
+	entries, err := s.Audit(ctx, store.AuditFilter{Kind: "server_renewal", Limit: 5})
+	if err != nil || len(entries) != 1 || strings.Contains(string(entries[0].After), "secret") {
+		t.Errorf("%+v, %v", entries, err)
+	}
+
+	// A service that comes back with the same name starts without secret.
+	if err := s.Delete(ctx, "shop", config.KindService, "orders"); err != nil {
+		t.Fatal(err)
+	}
+	if err := serve(t, s, "orders.internal", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteServerRenewal(ctx, "shop", "orders"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+	if err := renew(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteServerRenewal(ctx, "shop", "orders"); err != nil {
+		t.Error(err)
+	}
+
+	if err := s.UseKeys(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := renew(s); !errors.Is(err, store.ErrNoEncryptionKey) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := s.NewRenewalNonce(); !errors.Is(err, store.ErrNoEncryptionKey) {
+		t.Errorf("got %v", err)
 	}
 }

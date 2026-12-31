@@ -40,6 +40,24 @@ func TestIssueServerCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const renewals = shop + "/server-renewals"
+	viewer.do("POST", renewals, `{"service":"orders"}`, http.StatusForbidden)
+	given := editor.do("POST", renewals, `{"service":"orders"}`, http.StatusCreated)
+	if given["directory"] != "/acme/shop/orders/directory" || len(given["secret"].(string)) != 43 {
+		t.Errorf("got %v", given)
+	}
+	expect("already_exists", editor.do("POST", renewals, `{"service":"orders"}`, http.StatusConflict))
+	expect("clear_text", editor.do("POST", "http://soaig.test/v1/workspaces/shop/server-renewals", `{"service":"orders"}`, http.StatusForbidden))
+	for _, body := range []string{"[]", "{}"} {
+		editor.do("POST", renewals, body, http.StatusUnprocessableEntity)
+	}
+	if answer := viewer.do("GET", list, "", http.StatusOK); len(answer["renewals"].([]any)) != 1 {
+		t.Errorf("got %v", answer)
+	}
+	viewer.do("DELETE", renewals+"/orders", "", http.StatusForbidden)
+	editor.do("DELETE", renewals+"/orders", "", http.StatusNoContent)
+	editor.do("DELETE", renewals+"/orders", "", http.StatusNotFound)
+
 	if days := time.Until(pair.Leaf.NotAfter).Hours() / 24; days < 364 || pair.Leaf.VerifyHostname("orders.internal") != nil {
 		t.Errorf("it lives for %f days, for %v", days, pair.Leaf.DNSNames)
 	}
@@ -79,9 +97,13 @@ func (f fakeStore) ServerCertificates(context.Context, string) ([]store.ServerCe
 	return nil, f.listError
 }
 
+func (f fakeStore) ServerRenewals(context.Context, string) ([]store.ServerRenewal, error) {
+	return nil, f.monthsError
+}
+
 func TestServerCertificatesNeedTheStore(t *testing.T) {
 	broken := errors.New("broken")
-	for _, s := range []fakeStore{{certificatesError: broken}, {listError: broken}} {
+	for _, s := range []fakeStore{{certificatesError: broken}, {listError: broken}, {monthsError: broken}} {
 		client{t: t, handler: handler(t, s, nil)}.do("GET", onThisMachine+"/v1/workspaces/default/server-certificates", "", http.StatusInternalServerError)
 	}
 }

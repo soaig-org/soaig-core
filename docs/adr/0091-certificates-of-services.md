@@ -24,4 +24,4 @@ The gateway checks the certificate of a service with public authorities, or with
 - To delete the authority forgets what it revoked. Nothing deletes it while a service trusts it.
 - Whoever goes back to a version of the control plane without this feature closes the services with `workspace_authority` at the first change of the configuration: their servers have no public certificate.
 - Not with `grpcs`: nginx gives no way to choose the authorities there, as in [0072](0072-mutual-tls.md).
-- Someone still copies each new certificate to its server.
+- Someone still copies each new certificate to its server, unless it renews by itself, see [0092](0092-renewal-by-the-servers.md).

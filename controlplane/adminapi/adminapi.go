@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/soaig-org/soaig-core/controlplane/acmeserver"
 	"github.com/soaig-org/soaig-core/controlplane/monitoring"
 	"github.com/soaig-org/soaig-core/controlplane/portal"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
@@ -127,6 +128,11 @@ type Store interface {
 	ServerCertificates(ctx context.Context, workspace string) ([]store.ServerCertificate, error)
 	IssueServerCertificate(ctx context.Context, workspace string, wanted store.WantedServerCertificate) (store.ServerCertificate, string, error)
 	RevokeServerCertificate(ctx context.Context, workspace, serial string) error
+
+	acmeserver.Store
+	ServerRenewals(ctx context.Context, workspace string) ([]store.ServerRenewal, error)
+	CreateServerRenewal(ctx context.Context, workspace, service string) (store.ServerRenewal, []byte, error)
+	DeleteServerRenewal(ctx context.Context, workspace, service string) error
 
 	Problems(ctx context.Context, closed bool) ([]store.Problem, error)
 	ProblemEvents(ctx context.Context, closed bool, after int64, since time.Time, limit int) ([]store.ProblemEvent, error)
@@ -311,6 +317,8 @@ func (s *server) workspaceRoutes() []route {
 		{"GET /v1/workspaces/{workspace}/server-certificates", viewer, s.listServerCertificates},
 		{"POST /v1/workspaces/{workspace}/server-certificates", editor, s.createServerCertificate},
 		{"DELETE /v1/workspaces/{workspace}/server-certificates/{serial}", editor, s.revokeServerCertificate},
+		{"POST /v1/workspaces/{workspace}/server-renewals", editor, s.createServerRenewal},
+		{"DELETE /v1/workspaces/{workspace}/server-renewals/{service}", editor, s.deleteServerRenewal},
 
 		{"PUT /v1/workspaces/{workspace}/config", editor, s.applyConfig},
 		{"GET /v1/workspaces/{workspace}/provided", viewer, s.listProvided},
@@ -355,6 +363,7 @@ func New(options Options) http.Handler {
 	root.Handle("POST /v1/sign-up/accounts", s.handler(s.acceptSignUp))
 	root.Handle("/v1/", s.authenticate(api))
 	root.Handle("GET /metrics", s.authenticate(api))
+	root.Handle(acmeserver.Path, acmeserver.New(options.Store, options.Logger))
 	if options.MCP {
 		api.Handle("POST "+mcpPath, s.handler(allow(user, s.agentServer().Serve)))
 		root.Handle(mcpPath, s.authenticate(api))

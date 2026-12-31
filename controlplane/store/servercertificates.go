@@ -181,40 +181,43 @@ func (s *Store) DeleteServerAuthority(ctx context.Context, workspace string) err
 // IssueServerCertificate signs the certificate of the server of a service, for the host of
 // this service. It returns it in PEM too: the store does not keep it. The expired ones of
 // the same service leave the list.
-func (s *Store) IssueServerCertificate(ctx context.Context, workspace string, wanted WantedServerCertificate) (ServerCertificate, string, error) {
-	var saved ServerCertificate
-	var issued certificates.Issued
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Store) IssueServerCertificate(ctx context.Context, workspace string, wanted WantedServerCertificate) (saved ServerCertificate, certificate string, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The authority must not be replaced meanwhile, nor the host change.
 		if err := lock(ctx, tx, writeLock); err != nil {
 			return err
 		}
-		var host string
-		err := tx.QueryRow(ctx, "SELECT spec->>'host' FROM entities WHERE workspace = $1 AND kind = 'service' AND name = $2", workspace, wanted.Service).Scan(&host)
-		if _, err = one(host, err); err != nil {
-			return err
-		}
-		id, issuer, err := s.serverIssuer(ctx, tx, "workspace = $1 AND NOT former", workspace)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM server_certificates c USING server_issuers i
-			WHERE i.id = c.issuer AND i.workspace = $1 AND c.service = $2 AND c.not_after <= now()`, workspace, wanted.Service); err != nil {
-			return err
-		}
-		issued = issuer.Issue(host, wanted.Public, wanted.Lifetime, time.Now())
-		saved = ServerCertificate{
-			Serial: issued.Serial, Service: wanted.Service, Host: host, NotBefore: issued.NotBefore, NotAfter: issued.NotAfter, CreatedBy: authorOf(ctx),
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO server_certificates (issuer, serial, service, host, not_before, not_after, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, saved.Serial, saved.Service, saved.Host, saved.NotBefore, saved.NotAfter, saved.CreatedBy); err != nil {
-			return err
-		}
-		return record(ctx, tx, AuditEntry{
-			Action: config.ActionCreate, Workspace: &workspace, Kind: kindServerCertificate, Name: saved.Service, After: describeIssued(saved),
-		})
+		saved, certificate, err = s.issueServer(ctx, tx, workspace, wanted)
+		return err
 	})
-	return saved, issued.PEM, err
+	return saved, certificate, err
+}
+
+func (s *Store) issueServer(ctx context.Context, tx pgx.Tx, workspace string, wanted WantedServerCertificate) (saved ServerCertificate, certificate string, err error) {
+	var host string
+	err = tx.QueryRow(ctx, "SELECT spec->>'host' FROM entities WHERE workspace = $1 AND kind = 'service' AND name = $2", workspace, wanted.Service).Scan(&host)
+	if _, err = one(host, err); err != nil {
+		return saved, "", err
+	}
+	id, issuer, err := s.serverIssuer(ctx, tx, "workspace = $1 AND NOT former", workspace)
+	if err != nil {
+		return saved, "", err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM server_certificates c USING server_issuers i
+		WHERE i.id = c.issuer AND i.workspace = $1 AND c.service = $2 AND c.not_after <= now()`, workspace, wanted.Service); err != nil {
+		return saved, "", err
+	}
+	issued := issuer.Issue(host, wanted.Public, wanted.Lifetime, time.Now())
+	saved = ServerCertificate{
+		Serial: issued.Serial, Service: wanted.Service, Host: host, NotBefore: issued.NotBefore, NotAfter: issued.NotAfter, CreatedBy: authorOf(ctx),
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO server_certificates (issuer, serial, service, host, not_before, not_after, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, saved.Serial, saved.Service, saved.Host, saved.NotBefore, saved.NotAfter, saved.CreatedBy); err != nil {
+		return saved, "", err
+	}
+	return saved, issued.PEM, record(ctx, tx, AuditEntry{
+		Action: config.ActionCreate, Workspace: &workspace, Kind: kindServerCertificate, Name: saved.Service, After: describeIssued(saved),
+	})
 }
 
 // serverIssuer opens the authority that a condition chooses.
