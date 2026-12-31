@@ -12,6 +12,10 @@ FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d943
 WORKDIR /portal
 ADD https://github.com/soaig-org/soaig-portal.git#8a10168c7649c6155e7739ceb12cf4dcce257f0f .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
+# What the portal holds, for the SBOM of the image: its files do not say it.
+RUN npm pkg delete devDependencies \
+ && npm prune --offline --ignore-scripts --no-audit --no-fund \
+ && npm sbom --sbom-format=cyclonedx > portal.cdx.json
 
 # Rebuilds and restarts when a mounted Go file changes.
 FROM source AS dev
@@ -39,6 +43,7 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c
 COPY --from=build /out/soaig-control-plane /usr/local/bin/
 COPY --from=build --chown=65532:65532 /folders /etc/soaig
 COPY --from=portal /portal/dist /usr/share/soaig/portal
+COPY --from=portal /portal/portal.cdx.json /usr/share/soaig/
 COPY --from=build /licenses /usr/share/licenses/soaig
 EXPOSE 8001 8005
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --start-interval=1s CMD ["/usr/local/bin/soaig-control-plane", "healthcheck"]
