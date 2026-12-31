@@ -36,13 +36,23 @@ type Caller struct {
 	Scope string
 }
 
-// Authenticate finds the user of a session or a token that has not expired.
-func (s *Store) Authenticate(ctx context.Context, hash string) (Caller, error) {
+// usePrecision is how often the use of a session is written.
+const usePrecision = time.Minute
+
+// Authenticate finds the user of a session or a token that has not expired. With idle, a
+// session also ends when nobody used it for this long. A token never does.
+func (s *Store) Authenticate(ctx context.Context, hash string, idle time.Duration) (Caller, error) {
 	var c Caller
+	var toNote bool
 	err := s.pool.QueryRow(ctx, `SELECT users.name, first_name, last_name, email, administrator, roles, expires_at,
-		tokens.name IS NULL, subject IS NOT NULL, scope
-		FROM tokens JOIN users ON users.name = user_name WHERE hash = $1 AND expires_at > now()`, hash).
-		Scan(&c.Name, &c.FirstName, &c.LastName, &c.Email, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External, &c.Scope)
+		tokens.name IS NULL, subject IS NOT NULL, scope,
+		$2::interval > interval '0' AND tokens.name IS NULL AND last_used_at < now() - $3::interval
+		FROM tokens JOIN users ON users.name = user_name WHERE hash = $1 AND expires_at > now()
+			AND ($2::interval = interval '0' OR tokens.name IS NOT NULL OR last_used_at > now() - $2::interval)`, hash, idle, usePrecision).
+		Scan(&c.Name, &c.FirstName, &c.LastName, &c.Email, &c.Administrator, &c.Roles, &c.ExpiresAt, &c.Session, &c.External, &c.Scope, &toNote)
+	if err == nil && toNote {
+		_, err = s.pool.Exec(ctx, "UPDATE tokens SET last_used_at = now() WHERE hash = $1", hash)
+	}
 	return one(c, err)
 }
 

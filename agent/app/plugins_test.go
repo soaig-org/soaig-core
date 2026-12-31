@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"fmt"
 	"os"
@@ -26,7 +27,7 @@ func (c *controlPlane) GetPackage(_ context.Context, r *syncpb.PackageRequest) (
 }
 
 // offer signs a version of the plugin hello, and returns a snapshot that needs it.
-func (f fixture) offer(t *testing.T, version string, key ed25519.PrivateKey) string {
+func (f fixture) offer(t *testing.T, version string, key crypto.Signer) string {
 	t.Helper()
 	dir := t.TempDir()
 	manifest := fmt.Sprintf("name: hello\nversion: %s\nsoaig: \">=%s\"\n", version, strings.TrimSuffix(internal.Version, "-dev"))

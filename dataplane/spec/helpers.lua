@@ -3,6 +3,8 @@ local cjson = require "cjson.safe"
 local encode = require("ngx.base64").encode_base64url
 local pkey = require "resty.openssl.pkey"
 local x509 = require "resty.openssl.x509"
+local crl = require "resty.openssl.x509.crl"
+local revoked = require "resty.openssl.x509.revoked"
 local altname = require "resty.openssl.x509.altname"
 local x509_name = require "resty.openssl.x509.name"
 
@@ -190,6 +192,20 @@ function _M.certificate(names, issuer)
   cert:set_basic_constraints({ ca = true })
   cert:sign(issuer and issuer.key or key)
   return cert:to_PEM(), key:to_PEM("private"), { certificate = cert, key = key }
+end
+
+--- The list of an authority, with the certificates that it revokes.
+function _M.revoke(authority, ...)
+  local list = crl.new()
+  list:set_issuer_name(authority.certificate:get_subject_name())
+  list:set_version(2)
+  list:set_last_update(ngx.time() - 60)
+  list:set_next_update(ngx.time() - 1) -- a late list still counts
+  for _, identity in ipairs({ ... }) do
+    assert(list:add_revoked(assert(revoked.new(identity.certificate:get_serial_number(), ngx.time() - 60, 0))))
+  end
+  assert(list:sign(authority.key))
+  return list:to_PEM()
 end
 
 function _M.write(content)

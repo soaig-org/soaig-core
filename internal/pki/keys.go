@@ -1,9 +1,12 @@
 package pki
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
+	"bytes"
+	"crypto"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -24,10 +27,10 @@ const (
 
 // SigningKeys sign what the gateways receive. The first one signs. The gateways also trust
 // the others, until the new one is known everywhere.
-type SigningKeys []ed25519.PrivateKey
+type SigningKeys []crypto.Signer
 
 // VerifyingKeys check what the control plane signs: one of them is enough.
-type VerifyingKeys []ed25519.PublicKey
+type VerifyingKeys []crypto.PublicKey
 
 // LoadSigningKeys reads the keys of a file, in PEM.
 func LoadSigningKeys(file string) (SigningKeys, error) {
@@ -35,7 +38,7 @@ func LoadSigningKeys(file string) (SigningKeys, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := parseKeys[ed25519.PrivateKey](content, x509.ParsePKCS8PrivateKey)
+	keys, err := parseKeys(content, parsePrivate)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -57,20 +60,16 @@ func LoadVerifyingKeys(file string) (VerifyingKeys, error) {
 
 // ParseVerifyingKeys reads public keys in PEM.
 func ParseVerifyingKeys(content []byte) (VerifyingKeys, error) {
-	return parseKeys[ed25519.PublicKey](content, x509.ParsePKIXPublicKey)
+	return parseKeys(content, parsePublic)
 }
 
 // parseKeys returns at least one key.
-func parseKeys[K any](content []byte, parse func([]byte) (any, error)) ([]K, error) {
+func parseKeys[K any](content []byte, parse func([]byte) (K, error)) ([]K, error) {
 	var keys []K
 	for block, rest := pem.Decode(content); block != nil; block, rest = pem.Decode(rest) {
-		parsed, err := parse(block.Bytes)
+		key, err := parse(block.Bytes)
 		if err != nil {
 			return nil, err
-		}
-		key, ok := parsed.(K)
-		if !ok {
-			return nil, errors.New("not an Ed25519 key")
 		}
 		keys = append(keys, key)
 	}
@@ -80,12 +79,32 @@ func parseKeys[K any](content []byte, parse func([]byte) (any, error)) ([]K, err
 	return keys, nil
 }
 
+func parsePrivate(der []byte) (crypto.Signer, error) {
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, err
+	}
+	key, signs := parsed.(crypto.Signer)
+	if !signs || !known(key.Public()) {
+		return nil, errAlgorithm
+	}
+	return key, nil
+}
+
+func parsePublic(der []byte) (crypto.PublicKey, error) {
+	key, err := x509.ParsePKIXPublicKey(der)
+	if err == nil && !known(key) {
+		err = errAlgorithm
+	}
+	return key, err
+}
+
 // Sign signs a snapshot.
-func (k SigningKeys) Sign(body []byte) []byte { return ed25519.Sign(k[0], body) }
+func (k SigningKeys) Sign(body []byte) []byte { return sign(k[0], body) }
 
 // SignCertificates signs a list of public certificates for the gateways.
 func (k SigningKeys) SignCertificates(body []byte) []byte {
-	return ed25519.Sign(k[0], append([]byte(certificatesContext), body...))
+	return sign(k[0], append([]byte(certificatesContext), body...))
 }
 
 // Announce returns the public keys that the gateways must trust from now on, in PEM, and a
@@ -93,16 +112,24 @@ func (k SigningKeys) SignCertificates(body []byte) []byte {
 func (k SigningKeys) Announce() (keys []byte, signatures [][]byte) {
 	keys = k.Verifying().Encode()
 	for _, key := range k {
-		signatures = append(signatures, ed25519.Sign(key, append([]byte(signingKeysContext), keys...)))
+		signatures = append(signatures, sign(key, append([]byte(signingKeysContext), keys...)))
 	}
 	return keys, signatures
+}
+
+// Secret derives a secret from the key that signs, the same for every instance of the control
+// plane. purpose tells it from the other ones.
+func (k SigningKeys) Secret(purpose string) string {
+	mac := hmac.New(sha256.New, must(x509.MarshalPKCS8PrivateKey(k[0])))
+	mac.Write([]byte(purpose))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // Verifying returns the public keys, in the same order.
 func (k SigningKeys) Verifying() VerifyingKeys {
 	keys := make(VerifyingKeys, len(k))
 	for i, key := range k {
-		keys[i], _ = key.Public().(ed25519.PublicKey)
+		keys[i] = key.Public()
 	}
 	return keys
 }
@@ -114,7 +141,7 @@ func (k SigningKeys) Current(body, signature []byte) bool {
 
 // Verify tells whether one of the keys signed a snapshot.
 func (k VerifyingKeys) Verify(body, signature []byte) bool {
-	return slices.ContainsFunc(k, func(key ed25519.PublicKey) bool { return ed25519.Verify(key, body, signature) })
+	return slices.ContainsFunc(k, func(key crypto.PublicKey) bool { return signedBy(key, body, signature) })
 }
 
 // VerifyCertificates tells whether one of the keys signed a list of certificates.
@@ -129,7 +156,7 @@ func (k VerifyingKeys) verifyAnnounced(keys []byte, signatures [][]byte) bool {
 }
 
 func (k VerifyingKeys) equal(others VerifyingKeys) bool {
-	return slices.EqualFunc(k, others, func(a, b ed25519.PublicKey) bool { return a.Equal(b) })
+	return bytes.Equal(k.Encode(), others.Encode())
 }
 
 // Encode writes the keys in PEM.
@@ -156,11 +183,7 @@ func RotateSigningKey(file string) error {
 	if err != nil {
 		return err
 	}
-	_, fresh, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	return append(SigningKeys{fresh}, keys...).replace(file)
+	return append(SigningKeys{newKey()}, keys...).replace(file)
 }
 
 // RetireSigningKeys only leaves the first key in a file of signing keys.

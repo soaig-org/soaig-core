@@ -1,6 +1,6 @@
 # Protocol between the gateway and the control plane
 
-How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md), [0071](adr/0071-signing-key-rotation.md), [0072](adr/0072-mutual-tls.md) and [0075](adr/0075-revoked-clients.md).
+How a gateway receives its configuration and reports its state. The contract is [`sync.proto`](../api/proto/soaig/sync/v1/sync.proto). This page says what the messages mean, and what each side does when something fails. The reasons are in the decisions [0002](adr/0002-agent-and-snapshots.md), [0007](adr/0007-pods-identified-by-kubernetes.md), [0009](adr/0009-clusters.md), [0023](adr/0023-revoked-certificates.md), [0037](adr/0037-costs.md), [0046](adr/0046-installed-plugins.md), [0050](adr/0050-cost-budgets.md), [0052](adr/0052-certificates-of-workspaces.md), [0053](adr/0053-automatic-certificates.md), [0057](adr/0057-active-settings.md), [0062](adr/0062-certificate-renewal.md), [0069](adr/0069-gateways-join-with-a-token.md), [0071](adr/0071-signing-key-rotation.md), [0072](adr/0072-mutual-tls.md), [0075](adr/0075-revoked-clients.md) and [0091](adr/0091-certificates-of-services.md).
 
 ## Who talks to whom
 
@@ -70,9 +70,9 @@ From the control plane:
 
 | Message | When | Content |
 | --- | --- | --- |
-| `SigningKeys` | First, once for each connection | Public keys in PEM, and an Ed25519 signature of this list by each of them |
-| `Snapshot` | When its version is not the one that the agent has | Version, JSON document, Ed25519 signature of the document |
-| `Certificates` | Once for each connection, then when they change | JSON list, Ed25519 signature |
+| `SigningKeys` | First, once for each connection | Public keys in PEM, and a signature of this list by each of them |
+| `Snapshot` | When its version is not the one that the agent has | Version, JSON document, signature of the document |
+| `Certificates` | Once for each connection, then when they change | JSON list, signature |
 
 Versions increase, but they are compared for equality only: after the restoration of a backup, a gateway goes back to the version of the database. An agent therefore accepts an older snapshot, if it is signed.
 
@@ -84,6 +84,7 @@ The agent writes a new snapshot in `snapshot.json.next`, beside the active one, 
 
 The first key of `signing.key` signs the snapshots and the certificates. `SigningKeys` holds the public part of every key of this file.
 
+- A key is ECDSA on the curve P-384, with SHA-384 and a signature in DER, as every new one. Or it is Ed25519, as the ones that the versions before 0.13.0 made.
 - Each signature covers `soaig signing keys`, a line feed, then the list. The agent accepts the list if a key that it trusts made one of them. The list then replaces the keys that it trusts.
 - The control plane always sends it, before everything else: a gateway that was away when the key changed learns the new one before it receives what this key signed.
 - The agent writes the list in `signing.pub`, beside the snapshot. If `SOAIG_TLS_DIR` also holds a `signing.pub`, the agent copies it to `signing-replaced.pub`. When these two differ, the administrator gave another file since, and this file wins.
@@ -105,7 +106,7 @@ The certificates of the workspaces are not in the snapshot, which the database k
 
 A gateway without certificate that has a token sends `Join`, before anything else. It is the only call that needs no identity.
 
-- The token is `soaig_join_` and, in base64 for URLs, the public key of the authority (a point of P-256 on 65 bytes) then 32 random bytes. The agent accepts the certificate of the control plane if this key signed it, for the name `soaig-control-plane`. It never sends the token to another server.
+- The token is `soaig_join_` and, in base64 for URLs, the public key of the authority (a point of P-384 on 97 bytes, or of P-256 on 65 bytes for an authority that a version before 0.13.0 created) then 32 random bytes. The agent accepts the certificate of the control plane if this key signed it, for the name `soaig-control-plane`. It never sends the token to another server.
 - `request` is a certificate request (PKCS #10). Only its key counts. The name comes from the token: the one of the gateway, the one of the cluster, or `gateway-` and the beginning of the fingerprint of the key for the token of a file.
 - The agent checks the answer, then writes `signing.pub`, `gateway-ca.pem` and `gateway.pem` beside the snapshot. From then on, it checks the name `soaig-control-plane` at each connection, whatever the address is.
 - `UNAUTHENTICATED` means that the token is unknown, used or expired. The agent tries again, after a delay that grows to 10 seconds. It reads `SOAIG_JOIN_TOKEN_FILE` each time.
@@ -185,10 +186,10 @@ A JSON document that holds the whole configuration, with every reference resolve
 
 | Field | Content |
 | --- | --- |
-| `format` | Version of this format: `3` when a workspace has revocation lists, `2` when the snapshot uses mutual TLS, `1` otherwise |
+| `format` | Version of this format: `4` when a service has revocation lists, `3` when a workspace has some for its clients, `2` when the snapshot uses mutual TLS, `1` otherwise |
 | `version` | Version of the configuration, the same as in the message |
-| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type |
-| `upstreams`, `consumers` | By identifier |
+| `services`, `routes` | The [entities](../api/schemas) with an `id` and a `workspace`. A route holds the plugins to run, with their `priority` when it is not the one of their type. A service with `workspace_authority` holds the authorities of its workspace in `authorities`, and what they revoked in `revocations` |
+| `upstreams`, `consumers` | By identifier. A health check holds the `authorities` and the `revocations` of the services that use the upstream |
 | `credentials` | By plugin, then by credential: the consumer, and the expiry if any |
 | `installed_plugins` | By name: the version, and the SHA-256 of the package by platform in `sha256`, or the one of the archive in `uploaded` |
 | `global_plugins` | Plugins of the `default` workspace that run on the requests without route |
@@ -204,7 +205,7 @@ The status is a JSON document too. The field `status` of `DataPlane` in [`openap
 ## Versions of Soaig
 
 - Update the control plane first, then the gateways. The portal shows the ones that are late.
-- A gateway refuses a `format` that it does not know, or a plugin that it does not have. It keeps its configuration and reports the error. A gateway older than 0.11.0 does so as soon as a workspace uses mutual TLS, and one older than 0.12.0 as soon as a workspace has revocation lists.
+- A gateway refuses a `format` that it does not know, or a plugin that it does not have. It keeps its configuration and reports the error. A gateway older than 0.11.0 does so as soon as a workspace uses mutual TLS, one older than 0.12.0 as soon as a workspace has revocation lists, and one older than 0.13.0 as soon as a certificate of a service is revoked.
 - The control plane compiles the configuration again each time it starts, and publishes it when the result is not the same: the gateways then receive what this version writes. When it refuses what a former version accepted, it logs an error and the gateways keep their configuration.
 - During an update or a return to a former version, an older control plane that still runs writes without what it does not know. Stop it first when a workspace uses a new feature.
 - Nothing tells the control plane what an older gateway can do. Update every gateway before you use a new feature.
@@ -226,11 +227,16 @@ A new control plane creates its own, and a gateway that joins receives its own. 
 
 A new `tls.crt` is used at the next connection, without restart, and so is a new `ca.crt` on a gateway. The other files, except `crl.pem`, are read when the process starts. In Kubernetes, add `crl.pem` to the secret of the authority: `soaigctl kubernetes-certs` publishes it at its next run.
 
-To replace the signing key without an interruption, first update every gateway to a version later than 0.9.0. Then:
+To replace the signing key without an interruption, first update every gateway to 0.13.0 or later: the versions before do not know the keys on P-384 that this command makes. Then:
 
 1. Run `soaigctl rotate-signing-key signing.key` on the file of the control plane, as the user who owns it. It adds a new key at the top, and writes `signing.pub` beside it. Copy the file to the other instances, and restart them all.
 2. Wait until the portal shows every gateway online, without error: they have the new key. Also replace `signing.pub` in the `SOAIG_TLS_DIR` of the gateways that have this file. They need it if they lose the folder of their snapshot.
 3. Run `soaigctl rotate-signing-key --finish signing.key`, which removes the previous keys. Copy the file and restart the instances again.
+
+A gateway that did not learn the new key before step 3, because it was away or older than 0.13.0, says `the signature is not valid` and keeps the configuration that it has, even once it is updated. Give it the new key:
+
+- With files, replace `signing.pub` in its `SOAIG_TLS_DIR`, then restart it.
+- With a token, stop it and empty the folder of its snapshot. A minute later, the control plane gives a new token for its name: start it with this one. It serves nothing until it has joined.
 
 Between two restarts, an instance that does not have the new key yet cannot read what another one publishes. It says so in its logs, and its gateways keep the configuration that they have.
 

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"crypto/ed25519"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +9,7 @@ import (
 
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/oidc"
+	"github.com/soaig-org/soaig-core/internal/pki"
 )
 
 // OIDCConfig describes the OpenID Connect provider of the people.
@@ -70,7 +69,7 @@ func portalAddress(c Config) string {
 	return c.PublicURL + "/portal/"
 }
 
-func singleSignOn(c Config, signer ed25519.PrivateKey) *adminapi.SingleSignOn {
+func singleSignOn(c Config, signer pki.SigningKeys) *adminapi.SingleSignOn {
 	if c.OIDC == nil {
 		return nil
 	}
@@ -79,7 +78,7 @@ func singleSignOn(c Config, signer ed25519.PrivateKey) *adminapi.SingleSignOn {
 		Portal: c.PublicURL + "/portal/",
 		Provider: oidc.New(oidc.Config{
 			Issuer: c.OIDC.Issuer, ClientID: c.OIDC.ClientID, ClientSecret: c.OIDC.ClientSecret, GroupsClaim: c.OIDC.GroupsClaim,
-			RedirectURL: c.PublicURL + "/v1/session/oidc/callback", Secret: hex.EncodeToString(signer.Seed()),
+			RedirectURL: c.PublicURL + "/v1/session/oidc/callback", Secret: signer.Secret("openid connect"),
 		}),
 	}
 }

@@ -242,7 +242,8 @@ func (s *server) createLocalAccount(ctx context.Context, account newAccount) (us
 	if err := checkProfile(store.ProfileUpdate{FirstName: &account.FirstName, LastName: &account.LastName}); err != nil {
 		return "", err
 	}
-	if err := checkNewPassword("password", account.Password); err != nil {
+	holder := owner{names: []string{account.Name, account.FirstName, account.LastName}}
+	if err := holder.checkPassword("password", account.Password); err != nil {
 		return "", err
 	}
 	profile := store.Profile{FirstName: account.FirstName, LastName: account.LastName}

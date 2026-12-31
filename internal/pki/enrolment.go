@@ -75,13 +75,24 @@ func (c *ControlPlane) JoinToken() (string, error) {
 	if c.ca == nil {
 		return "", ErrNoAuthority
 	}
-	if c.ca.key.Curve != elliptic.P256() || !bytes.Equal(c.ca.cert.RawSubject, authoritySubject()) {
+	if curveOf(must(c.ca.key.PublicKey.Bytes())) != c.ca.key.Curve || !bytes.Equal(c.ca.cert.RawSubject, authoritySubject()) {
 		return "", ErrForeignAuthority
 	}
 	secret := make([]byte, joinSecretBytes)
 	_, _ = rand.Read(secret) // never fails since Go 1.24
 	content := append(must(c.ca.key.PublicKey.Bytes()), secret...)
 	return joinTokenPrefix + base64.RawURLEncoding.EncodeToString(content), nil
+}
+
+// curveOf tells the curves of the authorities apart by the length of a point: P-384, or P-256
+// for the ones that a version before 0.13.0 created.
+func curveOf(point []byte) elliptic.Curve {
+	for _, curve := range []elliptic.Curve{elliptic.P384(), elliptic.P256()} {
+		if len(point) == 1+2*((curve.Params().BitSize+7)/8) {
+			return curve
+		}
+	}
+	return nil
 }
 
 func authoritySubject() []byte {
@@ -97,11 +108,16 @@ func authorityOfToken(token string) ([]byte, error) {
 	if !prefixed || err != nil || len(content) <= joinSecretBytes {
 		return nil, errNotAToken
 	}
-	public, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), content[:len(content)-joinSecretBytes])
+	point := content[:len(content)-joinSecretBytes]
+	curve := curveOf(point)
+	if curve == nil {
+		return nil, errNotAToken
+	}
+	public, err := ecdsa.ParseUncompressedPublicKey(curve, point)
 	if err != nil {
 		return nil, errNotAToken
 	}
-	template, unknown := authorityTemplate(time.Now()), must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	template, unknown := authorityTemplate(time.Now()), newKey()
 	return encode(certificateBlock, must(x509.CreateCertificate(rand.Reader, template, template, public, unknown))), nil
 }
 
@@ -229,7 +245,7 @@ type Joining struct {
 
 // Join prepares the first certificate.
 func (g Gateway) Join() Joining {
-	return Joining{gateway: g, key: must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))}
+	return Joining{gateway: g, key: newKey()}
 }
 
 // Request is the certificate request to send with the token.

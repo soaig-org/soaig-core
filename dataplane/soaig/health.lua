@@ -43,6 +43,51 @@ local function in_url(host)
   return host:find(":", 1, true) and "[" .. host:gsub("[%[%]]", "") .. "]" or host
 end
 
+--- Calls a target whose authorities are not the public ones, through nginx, which checks it
+-- as it checks a service.
+local function request_trusted(upstream, target)
+  local check = upstream.health_check
+  local address, err = dns.resolve(target.host)
+  if not address then
+    return nil, err
+  end
+  local host = in_url(check.host)
+  return http.request("http://localhost/check", {
+    timeout = check.timeout * 1000,
+    socket = CONTROL_SOCKET,
+    headers = {
+      Host = target.port == 443 and host or host .. ":" .. target.port,
+      ["X-Soaig-Name"] = check.host,
+      ["X-Soaig-Target"] = "https://" .. in_url(address) .. ":" .. target.port .. check.path,
+      ["X-Soaig-Upstream"] = upstream.id,
+    },
+    ignore_body = true,
+  })
+end
+
+--- What must sign the targets of an upstream, for nginx. Nil when this worker does not know it.
+function _M.trust_of(snapshot, id)
+  for _, upstream in ipairs(snapshot and snapshot.checked_upstreams or {}) do
+    if upstream.id == id then
+      return upstream.trust
+    end
+  end
+end
+
+local function request(upstream, target)
+  if upstream.trust then
+    return request_trusted(upstream, target)
+  end
+  local check = upstream.health_check
+  return http.request(check.protocol .. "://" .. in_url(target.host) .. ":" .. target.port .. check.path, {
+    timeout = check.timeout * 1000,
+    host = check.host,
+    -- The status is enough, and a stream would keep the check running for ever. It also
+    -- makes a new connection each time: a server that accepts none is not healthy.
+    ignore_body = true,
+  })
+end
+
 --- Calls the health service that gRPC servers offer, through nginx.
 local function passes_grpc(check, target)
   local address, err = dns.resolve(target.host)
@@ -68,18 +113,12 @@ local function passes_grpc(check, target)
   return response.body == SERVING, "the health service of gRPC does not answer SERVING"
 end
 
-local function passes(check, target)
+local function passes(upstream, target)
+  local check = upstream.health_check
   if check.protocol == "grpc" or check.protocol == "grpcs" then
     return passes_grpc(check, target)
   end
-  local address = in_url(target.host)
-  local response, err = http.request(check.protocol .. "://" .. address .. ":" .. target.port .. check.path, {
-    timeout = check.timeout * 1000,
-    host = check.host,
-    -- The status is enough, and a stream would keep the check running for ever. It also
-    -- makes a new connection each time: a server that accepts none is not healthy.
-    ignore_body = true,
-  })
+  local response, err = request(upstream, target)
   if not response then
     return false, err
   end
@@ -91,7 +130,7 @@ local function run(premature, upstream, target, key, state)
     return
   end
   local check = upstream.health_check
-  local completed, healthy, reason = pcall(passes, check, target)
+  local completed, healthy, reason = pcall(passes, upstream, target)
   if not completed then
     healthy, reason = false, healthy
   end

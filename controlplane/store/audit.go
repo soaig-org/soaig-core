@@ -19,6 +19,9 @@ const (
 	kindInstalledPlugin config.Kind = "installed_plugin"
 )
 
+// MinAuditRetention leaves the entries that may still wait for a SIEM.
+const MinAuditRetention = forwardRetention
+
 type authorKey struct{}
 
 // WithAuthor names who is behind the writes made with the context.
@@ -71,6 +74,13 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
+}
+
+// ForgetAudit deletes the entries that are older, and tells how many. It keeps MinAuditRetention
+// whatever its caller asks.
+func (s *Store) ForgetAudit(ctx context.Context, age time.Duration) (int64, error) {
+	deleted, err := s.pool.Exec(ctx, "DELETE FROM audit_log WHERE at < now() - $1::interval", max(age, MinAuditRetention))
+	return deleted.RowsAffected(), err
 }
 
 // record adds an entry, in the transaction of the change itself.
