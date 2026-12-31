@@ -33,7 +33,7 @@ local UNTRUSTED = 20
 local revoked_entry = ffi.new("X509_REVOKED *[1]")
 local context_size = ffi.new("unsigned int[1]")
 
---- Revocation lists of a workspace, or nil when it has none.
+--- Revocation lists in a text, or nil without any.
 local function compile_revocations(text)
   local lists
   for block in (text or ""):gmatch("%-+BEGIN X509 CRL%-+.-%-+END X509 CRL%-+") do
@@ -194,6 +194,18 @@ local function is_marked(rule)
   return ffi.string(context, context_size[0]) == rule.context
 end
 
+-- Not 2, which is for a certificate that the list takes back.
+local REVOKED = 1
+
+local function is_listed(lists, certificate)
+  for _, list in ipairs(lists) do
+    if C.X509_CRL_get0_by_cert(list.ctx, revoked_entry, certificate) == REVOKED then
+      return true
+    end
+  end
+  return false
+end
+
 --- Tells whether an authority revoked the certificate of the client, or one between it and
 -- the root. Asked for each request: a list that arrives counts for the open connections too.
 local function is_revoked(lists)
@@ -202,12 +214,8 @@ local function is_revoked(lists)
     return true
   end
   for i = 0, C.OPENSSL_sk_num(verified) - 1 do
-    local certificate = ffi.cast("X509 *", C.OPENSSL_sk_value(verified, i))
-    for _, list in ipairs(lists) do
-      -- Not 2, which is for a certificate that the list takes back.
-      if C.X509_CRL_get0_by_cert(list.ctx, revoked_entry, certificate) == 1 then
-        return true
-      end
+    if is_listed(lists, ffi.cast("X509 *", C.OPENSSL_sk_value(verified, i))) then
+      return true
     end
   end
   return false
@@ -235,8 +243,7 @@ function _M.refuse(rule)
   end
 end
 
---- Authorities of a service, ready to check its certificate.
-function _M.compile_authorities(text)
+local function compile_authorities(text)
   local trusted, err = store.new()
   if not trusted then
     return nil, err
@@ -253,6 +260,21 @@ function _M.compile_authorities(text)
     end
   end
   return trusted
+end
+
+--- Whom a service must be signed by, when it is not a public authority, and what they
+-- revoked. The name is for the logs.
+function _M.compile_trust(name, authorities, revocations)
+  local trusted, err = compile_authorities(authorities)
+  if not trusted then
+    return nil, "authorities of " .. name .. ": " .. err
+  end
+  local revoked
+  revoked, err = compile_revocations(revocations)
+  if err then
+    return nil, "revocations of " .. name .. ": " .. err
+  end
+  return { name = name, authorities = trusted, revoked = revoked }
 end
 
 --- Chooses the certificate that the gateway shows to the service of the request. Returns
@@ -277,7 +299,7 @@ function _M.present(ctx)
   end
 end
 
-local function check(trusted)
+local function check(trust)
   local leaf, err = proxysslverify.get_verify_cert()
   if not leaf then
     return nil, err
@@ -286,20 +308,23 @@ local function check(trusted)
   if not leaf then
     return nil, err
   end
+  if trust.revoked and is_listed(trust.revoked, leaf.ctx) then
+    return nil, "revoked"
+  end
   local received = C.SSL_get_peer_cert_chain(assert(ssl.get_upstream_ssl_pointer()))
-  return trusted:verify(leaf, received ~= nil and chain.dup(received) or nil, false, nil, "ssl_server")
+  return trust.authorities:verify(leaf, received ~= nil and chain.dup(received) or nil, false, nil, "ssl_server")
 end
 
 --- Checks the certificate of a service that has authorities of its own, in place of the
 -- public ones. nginx then compares the name, as it does for the others.
 function _M.verify_service(ctx)
-  local trusted = ctx and ctx.service.trusted
-  if not trusted then
+  local trust = ctx and ctx.service.trust
+  if not trust then
     return
   end
-  local ok, err = check(trusted)
+  local ok, err = check(trust)
   if not ok then
-    ngx.log(ngx.ERR, "certificate of service ", ctx.service.name, " refused: ", err)
+    ngx.log(ngx.ERR, "certificate of ", trust.name, " refused: ", err)
   end
   assert(proxysslverify.set_verify_result(ok and 0 or UNTRUSTED))
 end

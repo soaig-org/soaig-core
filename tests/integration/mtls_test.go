@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,8 +48,15 @@ func serveTLS(t *testing.T, authority *testcert.Authority) (name, port, address 
 		t.Fatal(err)
 	}
 	certificate := pair(t, authority, name, x509.ExtKeyUsageServerAuth)
+	port, address = listenTLS(t, name, func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &certificate, nil })
+	return name, port, address
+}
+
+// listenTLS starts the same server with the certificate that choose returns.
+func listenTLS(t *testing.T, name string, choose func(*tls.ClientHelloInfo) (*tls.Certificate, error)) (port, address string) {
+	t.Helper()
 	listener, err := tls.Listen("tcp", ":0", &tls.Config{ // #nosec G102 -- the gateway is another container
-		Certificates: []tls.Certificate{certificate}, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12,
+		GetCertificate: choose, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +78,7 @@ func serveTLS(t *testing.T, authority *testcert.Authority) (name, port, address 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return name, port, addresses[0]
+	return port, addresses[0]
 }
 
 func pair(t *testing.T, authority *testcert.Authority, name string, usage x509.ExtKeyUsage) tls.Certificate {
@@ -355,4 +363,85 @@ func TestIssuedClients(t *testing.T) {
 	expect("a client of the next one", third, welcome)
 	require(nil)
 	manage(t, "DELETE", path+"/client-authority", "", 204)
+}
+
+// The control plane signs the certificates of the services too. The gateways follow the
+// authority of the workspace, its replacement and what it revoked, for the requests and for
+// the health checks.
+func TestIssuedServers(t *testing.T) {
+	name, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown atomic.Pointer[tls.Certificate]
+	stranger := pair(t, testcert.NewAuthority(t, "Other", nil), name, x509.ExtKeyUsageServerAuth)
+	shown.Store(&stranger)
+	port, address := listenTLS(t, name, func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return shown.Load(), nil })
+
+	host := workspace(t, "services:\nroutes:\n")
+	id := strings.TrimSuffix(host, ".test")
+	path := "/v1/workspaces/" + id
+	manage(t, "POST", path+"/server-authority", "{}", 201)
+	trust := func(which string) {
+		t.Helper()
+		apply(t, id, strings.NewReplacer("NAME", name, "PORT", port, "ADDRESS", address, "HOST", host, "TRUST", which).Replace(`
+upstreams:
+  - name: servers
+    targets: [{host: "ADDRESS", port: PORT}]
+    health_check: {protocol: https, interval: 1, healthy_after: 1, unhealthy_after: 1}
+services:
+  - {name: orders, protocol: https, host: NAME, port: PORT, upstream: servers, TRUST}
+routes:
+  - {name: orders, service: orders, hosts: [HOST]}
+`))
+	}
+	trust("workspace_authority: true")
+	install := func() (serial string) {
+		headers := map[string]string{"Authorization": "Bearer " + token, "Host": "localhost"}
+		response, body := call(t, "POST", admin+path+"/server-certificates", `{"service":"orders"}`, headers)
+		var issued struct {
+			Serial      string `json:"serial"`
+			Certificate string `json:"certificate"`
+			PrivateKey  string `json:"private_key"`
+		}
+		if err := json.Unmarshal([]byte(body), &issued); err != nil || response.StatusCode != 201 {
+			t.Fatalf("got %d %s", response.StatusCode, body)
+		}
+		certificate, err := tls.X509KeyPair([]byte(issued.Certificate), []byte(issued.PrivateKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown.Store(&certificate)
+		return issued.Serial
+	}
+	expect := func(what string, code int, healthy bool) {
+		t.Helper()
+		eventually(t, strconv.FormatBool(healthy), func() string {
+			_, metrics := call(t, "GET", status+"/metrics", "", nil)
+			return strconv.FormatBool(strings.Contains(metrics, `soaig_target_healthy{upstream="servers",target="`+address+":"+port+`"} 1`))
+		})
+		if response, body := send(t, host, "GET", "/", "", nil); response.StatusCode != code {
+			t.Errorf("%s: got %d %s, want %d", what, response.StatusCode, body, code)
+		}
+	}
+	expect("the certificate of a stranger", 502, false)
+	first := install()
+	expect("its own certificate", 200, true)
+
+	manage(t, "POST", path+"/server-authority", `{"replace":true}`, 201)
+	settle(t)
+	expect("the former authority", 200, true)
+	manage(t, "DELETE", path+"/server-certificates/"+first, "", 204)
+	settle(t)
+	expect("a revoked certificate, on a connection that was open", 502, false)
+	former := manage(t, "GET", path+"/server-certificates", "", 200)["former"].(map[string]any)["certificate"]
+	named, _ := json.Marshal(former)
+	trust("authorities: " + string(named))
+	expect("a revoked certificate, when the service names the authority itself", 502, false)
+	trust("workspace_authority: true")
+	install()
+	expect("the next authority", 200, true)
+	manage(t, "DELETE", path+"/server-authority/former", "", 204)
+	settle(t)
+	expect("without the former authority", 200, true)
 }
