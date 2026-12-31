@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Soaig Admin API
-  version: 0.12.0
+  version: 0.13.0
   summary: The only way to change the configuration of Soaig.
   description: 'Every write is checked as a whole before it is saved: a configuration that a gateway could not run
     is refused with the list of its problems. Each accepted write publishes a new version, which gateways apply
@@ -2052,7 +2052,7 @@ paths:
                 request:
                   type: string
                   description: A certificate request (CSR) in PEM, from a client that keeps its private key. Only its
-                    public key counts. ECDSA, Ed25519, or RSA of 2048 bits or more.
+                    public key counts. ECDSA, Ed25519, or RSA of 2048 to 8192 bits.
             example:
               name: partner
               days: 90
@@ -2115,6 +2115,325 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1/workspaces/{workspace}/server-authority:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    post:
+      tags:
+      - Workspaces
+      operationId: createServerAuthority
+      summary: Create the authority that signs the certificates of the services
+      description: Only an administrator may do this. The control plane keeps the private key of the authority, encrypted,
+        and never shows it. The gateways accept what it signs for the services that have `workspace_authority`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                replace:
+                  type: boolean
+                  default: false
+                  description: Signs in place of the authority that the workspace has. The gateways still accept what the
+                    former one signed, until it is removed.
+            example: {}
+      responses:
+        '201':
+          description: The authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerAuthority'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The workspace has an authority, or already a former one to replace, or the control plane has no
+            `encryption.key`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+    delete:
+      tags:
+      - Workspaces
+      operationId: deleteServerAuthority
+      summary: Delete the authority of the services
+      description: Only an administrator may do this. The former one and the list of the certificates go with it. Refused
+        while a service has `workspace_authority`, or names one of them in its `authorities`.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A service trusts it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/server-authority/former:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    delete:
+      tags:
+      - Workspaces
+      operationId: removeFormerServerAuthority
+      summary: Remove the authority that was replaced
+      description: Only an administrator may do this. The gateways refuse within seconds every certificate that it signed.
+        Refused while a service names it in its `authorities`.
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/server-certificates:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    get:
+      tags:
+      - Workspaces
+      operationId: listServerCertificates
+      summary: List the certificates given to the services
+      responses:
+        '200':
+          description: The authorities of the workspace and what they signed, by service, then the latest first. A revoked
+            certificate leaves the list when it expires.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - available
+                - authority
+                - former
+                - used
+                - renewals
+                - items
+                properties:
+                  available:
+                    type: boolean
+                    description: False when the control plane has no `encryption.key`. It then signs nothing.
+                  authority:
+                    description: Null when the workspace has none.
+                    oneOf:
+                    - $ref: '#/components/schemas/ServerAuthority'
+                    - type: 'null'
+                  former:
+                    description: The authority that this one replaced. It signs nothing more, and the gateways still accept
+                      what it signed. Null without any.
+                    oneOf:
+                    - $ref: '#/components/schemas/ServerAuthority'
+                    - type: 'null'
+                  used:
+                    type: boolean
+                    description: True when a service has `workspace_authority`.
+                  renewals:
+                    type: array
+                    description: The services whose server asks for its certificates itself, with ACME.
+                    items:
+                      $ref: '#/components/schemas/ServerRenewal'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServerCertificate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - Workspaces
+      operationId: createServerCertificate
+      summary: Create the certificate of a service
+      description: The authority of the workspace signs it, for the host of the service. Without `request`, the control
+        plane also draws the private key, and shows it in this answer only. Ask for it on HTTPS or from localhost, it is
+        refused otherwise. To renew a certificate, create another one, install it, then delete the old one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - service
+              properties:
+                service:
+                  $ref: '#/components/schemas/Name'
+                days:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                  default: 365
+                  description: How long it lives. It never outlives the authority.
+                request:
+                  type: string
+                  description: A certificate request (CSR) in PEM, from a server that keeps its private key. Only its
+                    public key counts. ECDSA, Ed25519, or RSA of 2048 to 8192 bits.
+            example:
+              service: orders
+      responses:
+        '201':
+          description: The certificate. The private key is not kept anywhere.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewServerCertificate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The workspace or the service does not exist, or the workspace has no authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The control plane has no `encryption.key`, or not the one that protects the authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/server-certificates/{serial}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - name: serial
+      in: path
+      required: true
+      description: Serial number of the certificate, in hexadecimal.
+      schema:
+        type: string
+      example: 4f1c0a
+    delete:
+      tags:
+      - Workspaces
+      operationId: revokeServerCertificate
+      summary: Revoke the certificate of a service
+      description: The gateways refuse it within seconds, and answer 502 while the server
+        shows it, also when they had connections open. This
+        cannot be undone. A certificate that has expired only leaves the list.
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The control plane has no `encryption.key`, or not the one that protects the authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/workspaces/{workspace}/server-renewals:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    post:
+      tags:
+      - Workspaces
+      operationId: createServerRenewal
+      summary: Let the server of a service renew its certificates
+      description: Gives the address, the identifier and the secret that a client of ACME (RFC 8555) needs, with external
+        account binding. The secret only gives certificates for the host of this service, of 90 days, and this answer is
+        the only one that shows it. Ask for it on HTTPS or from localhost, it is refused otherwise. The control plane
+        never calls the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - service
+              properties:
+                service:
+                  $ref: '#/components/schemas/Name'
+            example:
+              service: orders
+      responses:
+        '201':
+          description: What to write in the configuration of the client.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewServerRenewal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The workspace or the service does not exist, or the workspace has no authority.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The server of this service has a secret already, or the control plane has no `encryption.key`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/Invalid'
+  /v1/workspaces/{workspace}/server-renewals/{service}:
+    parameters:
+    - $ref: '#/components/parameters/workspace'
+    - name: service
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Name'
+    delete:
+      tags:
+      - Workspaces
+      operationId: deleteServerRenewal
+      summary: Withdraw the secret of the server of a service
+      description: The control plane refuses the next requests of this server. The certificates that it has still work, until
+        they expire or are revoked.
+      responses:
+        '204':
+          description: Withdrawn.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/workspaces/{workspace}/bans/{address}:
     parameters:
     - $ref: '#/components/parameters/workspace'
@@ -4370,6 +4689,9 @@ components:
           - certificate
           - client_authority
           - client_certificate
+          - server_authority
+          - server_certificate
+          - server_renewal
           - alerts
           - status_page
           - installed_plugin
@@ -4475,6 +4797,8 @@ components:
           $ref: schemas/service.json#/properties/client_certificate
         authorities:
           $ref: schemas/service.json#/properties/authorities
+        workspace_authority:
+          $ref: schemas/service.json#/properties/workspace_authority
         notes:
           $ref: schemas/service.json#/properties/notes
     ServiceDocument:
@@ -4984,6 +5308,140 @@ components:
         private_key:
           type: string
           description: In PEM. Absent when the client sent a request.
+    ServerAuthority:
+      type: object
+      additionalProperties: false
+      required:
+      - certificate
+      - not_after
+      properties:
+        certificate:
+          type: string
+          description: In PEM, for other clients of the services. The gateways do not need it.
+        not_after:
+          $ref: '#/components/schemas/Time'
+    ServerCertificate:
+      type: object
+      additionalProperties: false
+      required:
+      - serial
+      - service
+      - host
+      - not_before
+      - not_after
+      - created_by
+      - former
+      properties:
+        serial:
+          type: string
+          description: Serial number, in hexadecimal.
+        service:
+          $ref: '#/components/schemas/Name'
+        host:
+          type: string
+          description: The host of the service when the certificate was signed. The gateways refuse it for another one.
+        not_before:
+          $ref: '#/components/schemas/Time'
+        not_after:
+          $ref: '#/components/schemas/Time'
+        created_by:
+          type: string
+          description: The user who asked for it, or `acme` for the server itself.
+        former:
+          type: boolean
+          description: True when the former authority signed it. Replace it before you remove this authority.
+        revoked_at:
+          $ref: '#/components/schemas/Time'
+    NewServerCertificate:
+      type: object
+      additionalProperties: false
+      required:
+      - serial
+      - service
+      - host
+      - not_before
+      - not_after
+      - created_by
+      - former
+      - certificate
+      properties:
+        serial:
+          type: string
+          description: Serial number, in hexadecimal.
+        service:
+          $ref: '#/components/schemas/Name'
+        host:
+          type: string
+          description: The host of the service when the certificate was signed. The gateways refuse it for another one.
+        not_before:
+          $ref: '#/components/schemas/Time'
+        not_after:
+          $ref: '#/components/schemas/Time'
+        created_by:
+          type: string
+          description: The user who asked for it, or `acme` for the server itself.
+        former:
+          type: boolean
+          description: True when the former authority signed it. Replace it before you remove this authority.
+        certificate:
+          type: string
+          description: In PEM.
+        private_key:
+          type: string
+          description: In PEM. Absent when the server sent a request.
+    ServerRenewal:
+      type: object
+      additionalProperties: false
+      required:
+      - service
+      - key_id
+      - created_by
+      - created_at
+      properties:
+        service:
+          $ref: '#/components/schemas/Name'
+        key_id:
+          type: string
+          description: Identifier of the secret, `kid` in ACME.
+        created_by:
+          type: string
+          description: The user who asked for it.
+        created_at:
+          $ref: '#/components/schemas/Time'
+        last_used_at:
+          description: When the server last received a certificate. Absent until then.
+          $ref: '#/components/schemas/Time'
+    NewServerRenewal:
+      type: object
+      additionalProperties: false
+      required:
+      - service
+      - key_id
+      - created_by
+      - created_at
+      - directory
+      - secret
+      properties:
+        service:
+          $ref: '#/components/schemas/Name'
+        key_id:
+          type: string
+          description: Identifier of the secret, `kid` in ACME.
+        created_by:
+          type: string
+          description: The user who asked for it.
+        created_at:
+          $ref: '#/components/schemas/Time'
+        last_used_at:
+          description: When the server last received a certificate. Absent until then.
+          $ref: '#/components/schemas/Time'
+        directory:
+          type: string
+          description: Path of the ACME directory on the control plane, in HTTPS.
+          example: /acme/shop/orders/directory
+        secret:
+          type: string
+          description: Key of the HMAC, in base64 for URLs.
     Declaration:
       type: object
       additionalProperties: false

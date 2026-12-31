@@ -94,4 +94,6 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0088](0088-presentation-of-plugins.md) | Let a plugin carry its description, its logo and its issues page |
 | [0089](0089-registry-of-github.md) | Publish the images on the registry of GitHub, under the organization |
 | [0090](0090-certificates-of-clients.md) | Sign the certificates of the clients of a workspace |
+| [0091](0091-certificates-of-services.md) | Sign the certificates of the services of a workspace |
+| [0092](0092-renewal-by-the-servers.md) | Let the servers of the services renew their certificates with ACME |
 | [0093](0093-passwords.md) | Ask administrators for longer passwords, refuse the easy ones, and hash with Argon2id |

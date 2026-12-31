@@ -76,8 +76,12 @@ type HostCertificate struct {
 	// Client is the name of a certificate for services, which has no host.
 	Client string
 	// Issued is true when Client is a client of the workspace instead, whose certificate comes
-	// from its authority. NotBefore is only known for these.
-	Issued    bool
+	// from its authority.
+	Issued bool
+	// Service is the one whose server has this certificate, from the authority of its
+	// workspace. It has no Host.
+	Service string
+	// NotBefore is only known for the certificates that an authority of a workspace signed.
 	NotBefore time.Time
 }
 
@@ -117,7 +121,7 @@ func listCertificates(ctx context.Context, q querier, condition string, args ...
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[savedCertificate])
 }
 
-// sealedTables hold private keys. owner is what ties a key to its row, see keyring.Seal.
+// sealedTables hold private keys, and secrets. owner is what ties a key to its row, see keyring.Seal.
 // lost is what happens to a row whose key cannot be read any more: the control plane
 // replaces what it obtained itself, and keeps the rest to tell which one is missing.
 var sealedTables = []struct{ name, owner, lost string }{
@@ -126,6 +130,8 @@ var sealedTables = []struct{ name, owner, lost string }{
 	{"authenticators", "'authenticator/' || user_name", ""},
 	{"acme_accounts", "'acme/' || directory", "DELETE FROM acme_accounts"},
 	{"client_issuers", "'client-issuer/' || workspace", ""},
+	{"server_issuers", "'server-issuer/' || workspace", ""},
+	{"server_renewals", "'server-renewal/' || key_id", ""},
 }
 
 // UseKeys gives the keys that encrypt the private keys of the certificates and the secrets of
@@ -138,7 +144,7 @@ func (s *Store) UseKeys(ctx context.Context, keys *keyring.Keyring) error {
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Another instance may replace a certificate now.
-		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators, client_issuers IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		if _, err := tx.Exec(ctx, "LOCK TABLE certificates, automatic_certificates, acme_accounts, authenticators, client_issuers, server_issuers, server_renewals IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
 		for _, table := range sealedTables {
@@ -305,7 +311,7 @@ func (s *Store) addAutomatic(ctx context.Context, served *Served) error {
 }
 
 // HostCertificates tells, by workspace and by host, until when each host has a certificate,
-// then the same by client. It reads no private key.
+// then the same by client and by service. It reads no private key.
 func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error) {
 	given, err := s.givenExpiries(ctx)
 	if err != nil {
@@ -327,7 +333,11 @@ func (s *Store) HostCertificates(ctx context.Context) ([]HostCertificate, error)
 	all = slices.CompactFunc(all, func(a, b HostCertificate) bool {
 		return a.Workspace == b.Workspace && a.Host == b.Host && a.Client == b.Client
 	})
-	return append(all, issued...), nil
+	servers, err := serverExpiries(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(all, issued, servers), nil
 }
 
 func (s *Store) givenExpiries(ctx context.Context) ([]HostCertificate, error) {

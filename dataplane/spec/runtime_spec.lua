@@ -289,6 +289,17 @@ describe("runtime", function()
       assert.matches("client certificate partner is missing", request.logs[#request.logs].message)
     end)
 
+    it("finds what must sign the target of a health check", function()
+      local trust = {}
+      snapshot.checked_upstreams = { { id = "u1", trust = trust } }
+      helpers.request().var.http_x_soaig_upstream = "u1"
+      runtime.check_target()
+      assert.equal(trust, ngx.ctx.soaig.service.trust)
+      local request = helpers.request()
+      runtime.check_target()
+      assert.equal(503, request.exited)
+    end)
+
     it("takes part in the handshakes", function()
       local certificates = require "soaig.certificates"
       local choose = certificates.choose

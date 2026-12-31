@@ -91,6 +91,10 @@ func toCertificateError(err error) *apiError {
 		return &apiError{http.StatusConflict, "in_use", "A service of the workspace shows this certificate. Change the service first."}
 	case errors.Is(err, store.ErrAuthorityInUse):
 		return &apiError{http.StatusConflict, "in_use", "A workspace asks its clients for a certificate of this authority. Remove it from client_authorities first."}
+	case errors.Is(err, store.ErrServerAuthorityInUse):
+		return &apiError{http.StatusConflict, "in_use", "A service trusts this authority. Turn its workspace_authority off first."}
+	case errors.Is(err, store.ErrFormerAuthority):
+		return &apiError{http.StatusConflict, "former_authority", "The gateways still accept the authority before this one. Remove it first, once every server has a new certificate."}
 	case errors.Is(err, store.ErrUnreadableAuthority):
 		return &apiError{http.StatusConflict, "unreadable_authority", "The encryption.key of the control plane does not open the key of this authority. Give the file back, or replace the authority."}
 	case errors.Is(err, store.ErrNoEncryptionKey):
