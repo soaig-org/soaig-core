@@ -28,6 +28,7 @@ import (
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/alerts"
 	"github.com/soaig-org/soaig-core/controlplane/app"
+	"github.com/soaig-org/soaig-core/controlplane/siem"
 	"github.com/soaig-org/soaig-core/internal/kubernetes"
 	"github.com/soaig-org/soaig-core/internal/marketplace"
 	"github.com/soaig-org/soaig-core/internal/pki"
@@ -47,7 +48,7 @@ func environment(values map[string]string) func(string) string {
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9", "SOAIG_JOIN_TOKEN_FILE": "/join/token",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "SOAIG_KUBERNETES_WORKSPACES": "a:ingress=kubernetes", "SOAIG_ADMIN_TLS_LISTEN": ":10", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true, SessionDuration: 12 * time.Hour,
 		ServiceAccounts: []string{"a:b", "c:d"}, Controllers: map[string]string{"a:ingress": "kubernetes"}, AdminTLSListen: ":10", KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
 		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys, Settings: c.Settings}
@@ -188,8 +189,67 @@ func TestSIEMFromEnv(t *testing.T) {
 	if c, err := with(map[string]string{"SOAIG_SIEM_URL": "https://siem.example.com/events", "SOAIG_SIEM_FORMAT": "splunk"}); err != nil || c.SIEM == nil || !c.Monitoring {
 		t.Errorf("%+v, %v", c, err)
 	}
+	if c, err := with(map[string]string{"SOAIG_SIEM_URL": "http://siem.internal"}); err != nil || c.SIEM.Encrypted() {
+		t.Errorf("an address in HTTP: %+v, %v", c.SIEM, err)
+	}
 	if _, err := with(map[string]string{"SOAIG_SIEM_URL": "siem.example.com"}); err == nil {
 		t.Error("an address without scheme is accepted")
+	}
+}
+
+func TestRunWithASIEMInClear(t *testing.T) {
+	receiver, err := siem.NewReceiver(siem.Settings{URL: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := app.Config{
+		DatabaseURL: testdb.New(t), AdminToken: token, TLSDir: filepath.Join(certificates(t), "control-plane"),
+		AdminListen: "127.0.0.1:0", SyncListen: "127.0.0.1:0", SIEM: receiver, AuditRetention: 24 * time.Hour,
+	}
+	var logs bytes.Buffer
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if err := app.Run(ctx, config, slog.New(slog.NewTextHandler(&logs, nil)), func(_, _ net.Addr) { stop() }); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "without TLS") {
+		t.Errorf("no warning in %s", &logs)
+	}
+}
+
+func TestSessionsFromEnv(t *testing.T) {
+	with := func(name, value string) (app.Config, error) {
+		return app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", name: value}))
+	}
+	if c, err := with("", ""); err != nil || c.SessionDuration != 12*time.Hour || c.IdleTimeout != 0 || c.HSTS {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if c, err := with("SOAIG_SESSION_HOURS", "8"); err != nil || c.SessionDuration != 8*time.Hour {
+		t.Errorf("%v, %v", c.SessionDuration, err)
+	}
+	if c, err := with("SOAIG_SESSION_IDLE_MINUTES", "30"); err != nil || c.IdleTimeout != 30*time.Minute {
+		t.Errorf("%v, %v", c.IdleTimeout, err)
+	}
+	if c, err := with("SOAIG_ADMIN_HSTS", "on"); err != nil || !c.HSTS {
+		t.Errorf("%v, %v", c.HSTS, err)
+	}
+	for name, values := range map[string][]string{
+		"SOAIG_SESSION_HOURS": {"0", "169", "12h"}, "SOAIG_SESSION_IDLE_MINUTES": {"4", "never"}, "SOAIG_ADMIN_HSTS": {"yes"},
+	} {
+		for _, value := range values {
+			if _, err := with(name, value); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%s: %v", name, value, err)
+			}
+		}
+	}
+}
+
+func TestAuditRetentionFromEnv(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 0, "7": 7 * 24 * time.Hour, "365": 365 * 24 * time.Hour, "6": -1, "36501": -1, "a year": -1} {
+		c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_AUDIT_RETENTION_DAYS": value}))
+		if refused := err != nil; refused != (want < 0) || !refused && c.AuditRetention != want {
+			t.Errorf("%q: %v, %v", value, c.AuditRetention, err)
+		}
 	}
 }
 

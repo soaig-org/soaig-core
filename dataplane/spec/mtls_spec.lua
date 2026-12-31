@@ -1,8 +1,6 @@
 local ffi = require "ffi"
 local bn = require "resty.openssl.bn"
-local crl = require "resty.openssl.x509.crl"
 local real_ssl = require "ngx.ssl"
-local revoked = require "resty.openssl.x509.revoked"
 local store = require "resty.openssl.x509.store"
 require "resty.openssl.ssl" -- declares SSL_SESSION
 
@@ -72,20 +70,6 @@ local function check(client, root)
   -- 1 gives the store a reference of its own.
   assert(ffi.C.SSL_CTX_ctrl(server, SSL_CTRL_SET_VERIFY_CERT_STORE, 1, trusted.ctx) == 1)
   return (handshake(server, side(client)))
-end
-
---- The list of an authority, with the certificates that it revokes.
-local function revoke(authority, ...)
-  local list = crl.new()
-  list:set_issuer_name(authority.certificate:get_subject_name())
-  list:set_version(2)
-  list:set_last_update(ngx.time() - 60)
-  list:set_next_update(ngx.time() - 1) -- a late list still counts
-  for _, identity in ipairs({ ... }) do
-    assert(list:add_revoked(assert(revoked.new(identity.certificate:get_serial_number(), ngx.time() - 60, 0))))
-  end
-  assert(list:sign(authority.key))
-  return list:to_PEM()
 end
 
 describe("mutual TLS", function()
@@ -284,13 +268,13 @@ describe("mutual TLS", function()
 
     it("are refused", function()
       assert.is_nil(refuse(client))
-      assert.is_nil(refuse(client, revoke(root)))
-      assert.is_nil(refuse(client, revoke(root, other)))
+      assert.is_nil(refuse(client, helpers.revoke(root)))
+      assert.is_nil(refuse(client, helpers.revoke(root, other)))
       -- The same number from another authority is another certificate.
-      assert.is_nil(refuse(client, revoke(middle, client)))
-      assert.equal("client_certificate_refused", refuse(client, revoke(root, other, client)))
+      assert.is_nil(refuse(client, helpers.revoke(middle, client)))
+      assert.equal("client_certificate_refused", refuse(client, helpers.revoke(root, other, client)))
       assert.matches("revoked", request.logs[1].message)
-      assert.equal("client_certificate_refused", refuse(client, revoke(middle) .. revoke(root, client)))
+      assert.equal("client_certificate_refused", refuse(client, helpers.revoke(middle) .. helpers.revoke(root, client)))
     end)
 
     it("are refused when nobody knows what was checked", function()
@@ -352,13 +336,33 @@ describe("mutual TLS", function()
     local ctx
 
     before_each(function()
-      ctx = { service = { name = "orders", trusted = assert(mtls.compile_authorities(helpers.certificate({ "x" }) .. authority)) } }
+      ctx = { service = { trust = assert(mtls.compile_trust("service 'orders'", helpers.certificate({ "x" }) .. authority)) } }
     end)
 
     it("must be certificates", function()
-      local trusted, err = mtls.compile_authorities("-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----")
-      assert.is_nil(trusted)
-      assert.is_string(err)
+      local trust, err = mtls.compile_trust("service 'orders'", "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----")
+      assert.is_nil(trust)
+      assert.matches("^authorities of service 'orders': ", err)
+    end)
+
+    it("must have lists that can be read", function()
+      local trust, err = mtls.compile_trust("service 'orders'", authority, "x")
+      assert.is_nil(trust)
+      assert.equal("revocations of service 'orders': no list", err)
+    end)
+
+    it("refuse what they revoked", function()
+      local _, _, kept = helpers.certificate({ "orders.test" }, issuer)
+      local _, _, stolen = helpers.certificate({ "orders.test" }, issuer)
+      stolen.certificate:set_serial_number(bn.new(7))
+      ctx.service.trust = assert(mtls.compile_trust("service 'orders'", authority, helpers.revoke(issuer, stolen)))
+      state.leaf = kept.certificate.ctx
+      mtls.verify_service(ctx)
+      assert.equal(0, calls.result)
+      state.leaf = stolen.certificate.ctx
+      mtls.verify_service(ctx)
+      assert.equal(20, calls.result)
+      assert.matches("certificate of service 'orders' refused: revoked", request.logs[1].message)
     end)
 
     it("accept what they signed", function()
@@ -373,7 +377,7 @@ describe("mutual TLS", function()
       state.leaf = stranger.certificate.ctx
       mtls.verify_service(ctx)
       assert.equal(20, calls.result)
-      assert.matches("certificate of service orders refused", table.concat({ request.logs[1].message }))
+      assert.matches("certificate of service 'orders' refused", table.concat({ request.logs[1].message }))
       state.leaf, calls = nil, {}
       mtls.verify_service(ctx)
       assert.equal(20, calls.result)

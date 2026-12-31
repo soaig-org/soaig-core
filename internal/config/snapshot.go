@@ -8,12 +8,13 @@ import (
 
 // SnapshotFormat is the version of the document read by the gateway. It must
 // match FORMAT in dataplane/soaig/snapshot.lua.
-const SnapshotFormat = 3
+const SnapshotFormat = 4
 
 // Formats of the documents that an older gateway reads too.
 const (
 	firstFormat     = 1
 	mutualTLSFormat = 2 // without revocations
+	clientsFormat   = 3 // with those of the clients only
 )
 
 // DefaultWorkspace always exists. Its plugins without scope also run on requests
@@ -156,6 +157,8 @@ type SnapshotService struct {
 	ID        string `json:"id"`
 	Workspace string `json:"workspace"`
 	ServiceSpec
+	// Revocations are the certificates that the authorities of the servers revoked, in PEM.
+	Revocations string `json:"revocations,omitempty"`
 }
 
 // SnapshotRoute is a route with its plugins resolved. Service is an identifier.

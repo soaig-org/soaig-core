@@ -82,7 +82,7 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	c.do("POST", "/v1/session", `{"code":"secret","verifier":"`+verifier+`"}`, http.StatusUnauthorized)
 	c.do("PUT", "/v1/sign-up", signUpOpen, http.StatusOK)
 	c.do("POST", "/v1/sign-up/requests", `{"email":"cyd@example.com"}`, http.StatusNoContent)
-	c.do("POST", "/v1/sign-up/accounts", `{"code":"`+link(t, s)+`","name":"cyd","password":"`+strings.Repeat("p", 12)+`"}`, http.StatusCreated)
+	c.do("POST", "/v1/sign-up/accounts", `{"code":"`+link(t, s)+`","name":"cyd","password":"`+goodPassword+`"}`, http.StatusCreated)
 	code, hash := apikey.Generate()
 	c.do("POST", adminLinkPath, administratorNamed("secret", code), http.StatusUnauthorized)
 	if err := s.CreateAdminLink(t.Context(), hash); err != nil {
@@ -98,6 +98,46 @@ func TestSignInsReachTheSIEM(t *testing.T) {
 	})
 	if !slices.Equal(received, want) {
 		t.Errorf("got  %q\nwant %q", received, want)
+	}
+}
+
+func TestSignInsAreInTheLog(t *testing.T) {
+	var logs strings.Builder
+	_, s := newClient(t)
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) { o.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })}
+	c.signIn("ada", `"roles":{}`)
+	c.do("POST", "/v1/session", `{"name":"ada","password":"secret"}`, http.StatusUnauthorized)
+	c.do("POST", "/v1/session", `{"name":"secret","password":"x"}`, http.StatusUnauthorized)
+	for _, line := range []string{
+		`level=INFO msg="sign in" user=ada method=password client=192.0.2.1`,
+		`level=WARN msg="sign in refused" user=ada method=password client=192.0.2.1 reason=wrong_password`,
+		`level=WARN msg="sign in refused" user="" method=password client=192.0.2.1 reason=wrong_password`,
+	} {
+		if !strings.Contains(logs.String(), line) {
+			t.Errorf("%s is not in %s", line, &logs)
+		}
+	}
+	if strings.Contains(logs.String(), "secret") {
+		t.Errorf("what a stranger types is in %s", &logs)
+	}
+}
+
+// Whoever counts the lines must not count a refusal twice.
+func TestARefusalOfTheProviderIsOneLine(t *testing.T) {
+	var logs strings.Builder
+	_, s := newClient(t)
+	provider := &fakeProvider{person: oidc.Person{Subject: "issuer 1", Name: "bob"}}
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) {
+		o.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+		o.SingleSignOn = &adminapi.SingleSignOn{Provider: provider, Name: "Company", Portal: "https://soaig.test/portal/"}
+	})}
+	c.follow("/v1/session/oidc/callback?state=" + challenge())
+	refusals := slices.DeleteFunc(strings.Split(logs.String(), "\n"), func(line string) bool {
+		return !strings.Contains(line, "sign in refused")
+	})
+	if len(refusals) != 1 || !strings.Contains(refusals[0], "error=") ||
+		!strings.Contains(refusals[0], "method=oidc client=192.0.2.1 reason=no_role") {
+		t.Errorf("got %q", refusals)
 	}
 }
 

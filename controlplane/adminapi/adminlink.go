@@ -37,7 +37,7 @@ func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
 	if !config.ValidName(body.Name) || body.Name == adminTokenName || body.Name == adminLinkName {
 		return invalidField("name", "is not a valid name")
 	}
-	if err := checkNewPassword("password", body.Password); err != nil {
+	if err := (owner{true, []string{body.Name}}).checkPassword("password", body.Password); err != nil {
 		return err
 	}
 	err = s.Store.UseAdminLink(store.WithAuthor(r.Context(), adminLinkName), hash, body.Name, password.Hash(body.Password))

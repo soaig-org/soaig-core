@@ -34,7 +34,7 @@ local tokens = require "soaig.tokens"
 local uri = require "soaig.uri"
 
 local soaig = {
-  version = "0.12.0",
+  version = "0.13.0",
   request = {},
   response = {},
   route = {},

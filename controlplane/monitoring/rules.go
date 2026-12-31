@@ -122,8 +122,12 @@ type Certificate struct {
 	// Client is the name of a certificate that the gateways show to services. It has no host.
 	Client string
 	// Issued is true when Client is a client of the workspace instead, whose certificate comes
-	// from its authority. NotBefore is only known for these.
-	Issued    bool
+	// from its authority.
+	Issued bool
+	// Service is the one whose server has this certificate, from the authority of its
+	// workspace. It has no Host.
+	Service string
+	// NotBefore is only known for the certificates that an authority of a workspace signed.
 	NotBefore time.Time
 }
 
@@ -332,6 +336,10 @@ func certificates(o Observation) []store.FoundProblem {
 			problems = append(problems, clientCertificate(o.Now, c)...)
 			continue
 		}
+		if c.Service != "" {
+			problems = append(problems, serverCertificate(o.Now, c)...)
+			continue
+		}
 		about := func(kind string) store.ProblemKey {
 			return store.ProblemKey{Kind: kind, Workspace: c.Workspace, Object: c.Host}
 		}
@@ -361,6 +369,15 @@ func clientCertificate(now time.Time, c Certificate) []store.FoundProblem {
 	// The object is apart from the hosts: a certificate may have the name of one.
 	return []store.FoundProblem{found(store.ProblemKey{Kind: kind, Workspace: c.Workspace, Object: "client certificate " + c.Client},
 		fmt.Sprintf("The client certificate %s %s. The services that check it refuse the gateways after this date.", c.Client, says))}
+}
+
+func serverCertificate(now time.Time, c Certificate) []store.FoundProblem {
+	kind, says := expiry(now, Lifetime{Start: c.NotBefore, End: c.NotAfter})
+	if kind == "" {
+		return nil
+	}
+	return []store.FoundProblem{found(store.ProblemKey{Kind: kind, Workspace: c.Workspace, Object: "certificate of the service " + c.Service},
+		fmt.Sprintf("The certificate given to the server of %s %s. The gateways refuse to call it after this date: create another one, and install it.", c.Service, says))}
 }
 
 // expiry returns the kind of problem of a certificate, empty when there is none, and what

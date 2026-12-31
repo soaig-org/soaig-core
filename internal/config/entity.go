@@ -99,6 +99,9 @@ type ServiceSpec struct {
 	ClientCertificate string `json:"client_certificate,omitempty"`
 	// Authorities are the ones of the service, in PEM, in place of the public ones.
 	Authorities string `json:"authorities,omitempty"`
+	// WorkspaceAuthority adds the ones that sign for the servers of the workspace. Only the
+	// control plane knows them, see Snapshot.Trust.
+	WorkspaceAuthority bool `json:"workspace_authority,omitempty"`
 }
 
 // RouteSpec is the document of a route. What it leaves out of the retries and
@@ -140,6 +143,9 @@ type HealthCheck struct {
 	Timeout        int    `json:"timeout"`
 	HealthyAfter   int    `json:"healthy_after"`
 	UnhealthyAfter int    `json:"unhealthy_after"`
+	// Authorities and Revocations come from the services of the upstream, see trustTargets.
+	Authorities string `json:"authorities,omitempty"`
+	Revocations string `json:"revocations,omitempty"`
 }
 
 // UpstreamSpec is the document of an upstream.

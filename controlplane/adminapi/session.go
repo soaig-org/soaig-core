@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -13,8 +14,8 @@ import (
 )
 
 const (
-	sessionDuration  = 12 * time.Hour
-	maxTokenDuration = 366 * 24 * time.Hour
+	defaultSessionDuration = 12 * time.Hour
+	maxTokenDuration       = 366 * 24 * time.Hour
 
 	methodPassword  = "password"
 	methodOIDC      = "oidc"
@@ -42,7 +43,19 @@ func (s *server) checkPassword(r *http.Request, login, given string) (string, er
 		return "", nil
 	}
 	s.attempts.succeed(login)
+	s.renewHash(r.Context(), found, given)
 	return found.Name, nil
+}
+
+// renewHash replaces a hash of an earlier version, which only the password itself allows. A
+// failure refuses nobody: the next sign in tries again.
+func (s *server) renewHash(ctx context.Context, found store.Credentials, given string) {
+	if !password.Former(found.PasswordHash) {
+		return
+	}
+	if err := s.Store.RenewPasswordHash(ctx, found, password.Hash(given)); err != nil {
+		s.Logger.ErrorContext(ctx, "the hash of a password was not renewed", "user", found.Name, "error", err)
+	}
 }
 
 // signInKey gives every spelling of an address the same key. Names are exact.
@@ -89,13 +102,17 @@ func (s *server) enter(w http.ResponseWriter, r *http.Request, method, user stri
 	return nil
 }
 
-// noteSignIn and noteFailure tell the SIEM. The name of a user who failed is only the one of a
-// user who exists: people type their password in the wrong field.
+// noteSignIn and noteFailure tell the log and the SIEM. The name of a user who failed is only
+// the one of a user who exists: people type their password in the wrong field.
+// The details are only for the log.
 func (s *server) noteSignIn(r *http.Request, method, user string) {
+	s.Logger.InfoContext(r.Context(), "sign in", "user", user, "method", method, "client", s.Addresses.client(r).String())
 	s.SignIns.Succeeded(r.Context(), s.signIn(r, method, user))
 }
 
-func (s *server) noteFailure(r *http.Request, method, user, reason string) {
+func (s *server) noteFailure(r *http.Request, method, user, reason string, details ...any) {
+	s.Logger.With(details...).WarnContext(r.Context(), "sign in refused", "user", user, "method", method,
+		"client", s.Addresses.client(r).String(), "reason", reason)
 	s.SignIns.Failed(s.signIn(r, method, user), reason)
 }
 
@@ -105,7 +122,7 @@ func (s *server) signIn(r *http.Request, method, user string) store.SignIn {
 
 func (s *server) newSession() (token, hash string, expiresAt time.Time) {
 	token, hash = apikey.Generate()
-	return token, hash, s.Now().Add(sessionDuration).UTC().Truncate(time.Second)
+	return token, hash, s.Now().Add(s.SessionDuration).UTC().Truncate(time.Second)
 }
 
 func replySession(w http.ResponseWriter, token string, expiresAt time.Time) {
@@ -119,6 +136,7 @@ func (s *server) closeSession(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	s.forgetCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -136,7 +154,8 @@ func (s *server) getMe(w http.ResponseWriter, r *http.Request) error {
 		External      bool           `json:"external"`
 		Authenticator *authenticator `json:"authenticator,omitempty"`
 		ExpiresAt     *time.Time     `json:"expires_at,omitempty"`
-	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External, Authenticator: app}
+		IdleMinutes   int            `json:"idle_minutes,omitempty"`
+	}{Name: c.Name, Profile: c.Profile, Rights: c.Rights, External: c.External, Authenticator: app, IdleMinutes: int(s.IdleTimeout / time.Minute)}
 	if document.Roles == nil {
 		document.Roles = map[string]store.Role{}
 	}
@@ -155,10 +174,11 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if err := checkNewPassword("new", body.New); err != nil {
+	c := callerOf(r)
+	holder := owner{c.Administrator, []string{c.Name, c.FirstName, c.LastName, c.Email}}
+	if err := holder.checkPassword("new", body.New); err != nil {
 		return err
 	}
-	c := callerOf(r)
 	name, err := s.checkPassword(r, c.Name, body.Current)
 	if err != nil {
 		return err

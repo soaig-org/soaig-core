@@ -17,6 +17,9 @@ var Definitions = []settings.Definition{
 	{Name: "SOAIG_JOIN_TOKEN_FILE", Description: "File where the control plane writes a token for the gateways of the same machine."},
 	{Name: "SOAIG_ADMIN_ALLOWED_IPS", Description: "Addresses and ranges that may reach the Admin API and the portal. Without a value, everyone."},
 	{Name: "SOAIG_ADMIN_TRUSTED_PROXIES", Description: "Proxies in front of the Admin API, whose X-Forwarded-For and X-Forwarded-Proto are believed."},
+	{Name: "SOAIG_SESSION_HOURS", Default: "12", Description: "Hours after which a session of the portal ends."},
+	{Name: "SOAIG_SESSION_IDLE_MINUTES", Description: "Minutes without activity after which a session of the portal ends. Without a value, only its duration counts."},
+	{Name: "SOAIG_ADMIN_HSTS", Default: "off", Description: "Tells the browsers that reach the Admin API and the portal in HTTPS to never use HTTP again for this host, whatever the port is."},
 	{Name: "SOAIG_PORTAL", Default: "on", Description: "Admin portal."},
 	{Name: "SOAIG_PUBLIC_URL", Description: "Address of the control plane in the browsers."},
 	{Name: "SOAIG_OIDC_ISSUER", Description: "Address of the OpenID Connect provider. Without a value, people sign in with a password."},
@@ -42,6 +45,7 @@ var Definitions = []settings.Definition{
 	{Name: "SOAIG_SIEM_TOKEN", Secret: true, Description: "Token of the SIEM."},
 	{Name: "SOAIG_SIEM_HEADER_NAME", Description: "Header that carries the token of the SIEM. Without a value, the one of the format."},
 	{Name: "SOAIG_SIEM_SCHEME", Description: "Word before the token of the SIEM. Without a value, the one of the format."},
+	{Name: "SOAIG_AUDIT_RETENTION_DAYS", Description: "Days that the audit log is kept. Without a value, forever."},
 	{Name: "SOAIG_KUBERNETES_SERVICE_ACCOUNTS", Description: "Kubernetes accounts whose pods may connect without a certificate."},
 	{Name: "SOAIG_KUBERNETES_WORKSPACES", Description: "Workspace that each Kubernetes account manages with the Ingress objects of its cluster."},
 }

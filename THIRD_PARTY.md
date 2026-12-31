@@ -37,12 +37,12 @@ The plugins of the marketplace bring their own, with their licenses: see [soaig-
 | github.com/mholt/acmez/v3 | Apache-2.0 |
 | github.com/santhosh-tekuri/jsonschema/v6 | Apache-2.0 |
 | go.yaml.in/yaml/v3 | MIT |
-| golang.org/x/crypto/cryptobyte | BSD-3-Clause |
+| golang.org/x/crypto | BSD-3-Clause |
 | golang.org/x/mod/semver | BSD-3-Clause |
 | golang.org/x/net | BSD-3-Clause |
 | golang.org/x/oauth2 | BSD-3-Clause |
 | golang.org/x/sync/semaphore | BSD-3-Clause |
-| golang.org/x/sys/unix | BSD-3-Clause |
+| golang.org/x/sys | BSD-3-Clause |
 | golang.org/x/text | BSD-3-Clause |
 | google.golang.org/genproto/googleapis/rpc/status | Apache-2.0 |
 | google.golang.org/grpc | Apache-2.0 |
