@@ -13,14 +13,19 @@ import (
 // adminLinkName is the author of what is done with the link of the command admin-link.
 const adminLinkName = "admin-link"
 
+const adminLinkPath = "/v1/session/admin-link"
+
+// adminLinkUse is what the holder of a link sends.
+type adminLinkUse struct {
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+}
+
 // useAdminLink creates the administrator who holds the link of the command admin-link, or
 // gives them a new password, then opens their session.
 func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
-	var body struct {
-		Code     string `json:"code"`
-		Name     string `json:"name"`
-		Password string `json:"password"`
-	}
+	var body adminLinkUse
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := decode(r, &body); err != nil {
 		return err
@@ -49,6 +54,18 @@ func (s *server) useAdminLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Whoever runs the command holds the machine: a second factor would protect nothing.
 	return s.enter(w, r, methodAdminLink, body.Name)
+}
+
+// revokeSentLink stops the link of a request that is refused because others could read it.
+func (s *server) revokeSentLink(w http.ResponseWriter, r *http.Request) {
+	var body adminLinkUse
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if decode(r, &body) != nil {
+		return
+	}
+	if err := s.Store.RevokeAdminLink(r.Context(), apikey.Hash(body.Code)); err != nil {
+		s.Logger.ErrorContext(r.Context(), "a link sent in HTTP still works: run admin-link again to replace it", "error", err)
+	}
 }
 
 // refuseAdminLink answers a code that opens nothing.

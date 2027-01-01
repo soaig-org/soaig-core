@@ -31,6 +31,12 @@ func (s *Store) AdminLinkWorks(ctx context.Context, hash string) (bool, error) {
 	return found, err
 }
 
+// RevokeAdminLink stops a link, by the hash of its code.
+func (s *Store) RevokeAdminLink(ctx context.Context, hash string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM admin_link WHERE hash = $1", hash)
+	return err
+}
+
 // UseAdminLink creates an administrator, or gives a new password and all the rights to the
 // user who has this name, whose authenticator application is removed. It returns ErrNotFound when the link does not work any more.
 func (s *Store) UseAdminLink(ctx context.Context, hash, name, passwordHash string) error {

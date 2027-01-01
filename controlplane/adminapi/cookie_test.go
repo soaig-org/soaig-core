@@ -2,6 +2,7 @@ package adminapi_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -111,6 +112,8 @@ func TestHTTPSOfABrowser(t *testing.T) {
 	}{
 		"clear":           {"http://soaig.test", "192.0.2.1:1", "", "http://soaig.test", false, false},
 		"HTTPS":           {"https://soaig.test", "192.0.2.1:1", "", "", true, true},
+		"own machine":     {"https://localhost:8001", "192.0.2.1:1", "", "", true, false},
+		"local proxy":     {"http://localhost:8001", "10.0.0.1:1", "https", "", true, true},
 		"trusted proxy":   {"http://soaig.test", "10.0.0.1:1", "https", "", true, true},
 		"unknown proxy":   {"http://soaig.test", "192.0.2.1:1", "https", "https://soaig.test", true, false},
 		"proxy, in clear": {"http://soaig.test", "10.0.0.1:1", "http", "http://soaig.test", false, false},
@@ -141,4 +144,53 @@ func TestSessionSettings(t *testing.T) {
 	if err != nil || time.Until(end) > time.Hour || me["idle_minutes"] != 30.0 {
 		t.Errorf("%v, %v", me, err)
 	}
+}
+
+func TestHTTPSOnly(t *testing.T) {
+	_, s := newClient(t)
+	for origin, refused := range map[string]bool{
+		"http://soaig.test": true, "http://192.0.2.1:8001": true, "HTTP://soaig.test": true, "http://localhost.soaig.test": true,
+		"https://soaig.test": false, "http://localhost:8001": false, "http://127.0.0.1:8001": false, "http://[::1]:8001": false,
+		"": false, "null": false,
+	} {
+		for _, httpsOnly := range []bool{true, false} {
+			h := handlerWith(t, s, func(o *adminapi.Options) { o.HTTPSOnly = httpsOnly })
+			// The page asks for its own files with an Origin: it has to open, to explain.
+			reading := httptest.NewRequest("GET", "/v1/session/methods", nil)
+			reading.Header.Set("Origin", origin)
+			methods := httptest.NewRecorder()
+			h.ServeHTTP(methods, reading)
+			if methods.Code != http.StatusOK || !strings.Contains(methods.Body.String(), fmt.Sprintf(`"https_only":%v`, httpsOnly)) {
+				t.Errorf("%d %s", methods.Code, methods.Body)
+			}
+			request := httptest.NewRequest("POST", "/v1/session", strings.NewReader(`{"name":"ada","password":"wrong"}`))
+			request.Header.Set("Origin", origin)
+			response := httptest.NewRecorder()
+			h.ServeHTTP(response, request)
+			if got := strings.Contains(response.Body.String(), "https_required"); got != (refused && httpsOnly) {
+				t.Errorf("%q, %v: %d %s", origin, httpsOnly, response.Code, response.Body)
+			}
+		}
+	}
+}
+
+func TestSignOutInHTTP(t *testing.T) {
+	_, s := newClient(t)
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) { o.HTTPSOnly = true })}
+	ada := c.signIn("ada", `"roles":{}`)
+	// In this order: nothing works once the session is closed.
+	for _, test := range []struct {
+		path     string
+		expected int
+	}{{"/v1/users/ada", http.StatusForbidden}, {"/v1/session", http.StatusNoContent}} {
+		request := httptest.NewRequest("DELETE", test.path, nil)
+		request.Header.Set("Authorization", "Bearer "+ada.bearer)
+		request.Header.Set("Origin", "http://soaig.test")
+		response := httptest.NewRecorder()
+		c.handler.ServeHTTP(response, request)
+		if response.Code != test.expected {
+			t.Errorf("%s: %d %s", test.path, response.Code, response.Body)
+		}
+	}
+	ada.do("GET", "/v1/me", "", http.StatusUnauthorized)
 }

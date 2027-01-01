@@ -28,6 +28,9 @@ func TestAdminLink(t *testing.T) {
 			t.Errorf("the %s link works: %v, %v", hash, works, err)
 		}
 	}
+	if err := s.RevokeAdminLink(ctx, "first"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.UseAdminLink(ctx, "second", "ada", "hash"); err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +42,15 @@ func TestAdminLink(t *testing.T) {
 	}
 	expectUsers(true)
 
+	if err := s.CreateAdminLink(ctx, "seen"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeAdminLink(ctx, "seen"); err != nil {
+		t.Fatal(err)
+	}
+	if works, err := s.AdminLinkWorks(ctx, "seen"); err != nil || works {
+		t.Errorf("a revoked link works: %v, %v", works, err)
+	}
 	if err := s.CreateAdminLink(ctx, "old"); err != nil {
 		t.Fatal(err)
 	}

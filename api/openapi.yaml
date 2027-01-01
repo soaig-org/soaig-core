@@ -5,7 +5,9 @@ info:
   summary: The only way to change the configuration of Soaig.
   description: 'Every write is checked as a whole before it is saved: a configuration that a gateway could not run
     is refused with the list of its problems. Each accepted write publishes a new version, which gateways apply
-    within seconds. A control plane that limits its clients by address answers 403, `address_not_allowed`, to the others.'
+    within seconds. A control plane that limits its clients by address answers 403, `address_not_allowed`, to the others.
+
+    One that wants HTTPS answers 403, `https_required`, to what a browser of another machine sends in HTTP.'
   license:
     name: Apache 2.0
     identifier: Apache-2.0
@@ -3179,7 +3181,11 @@ paths:
                 - sign_up
                 - admin_token
                 - first_administrator
+                - https_only
                 properties:
+                  https_only:
+                    type: boolean
+                    description: True when a browser of another machine must come in HTTPS. Every change that it sends in HTTP is then refused, the sign in first, with the code `https_required`. It can only sign out.
                   admin_token:
                     type: boolean
                     description: With the token of the environment, `SOAIG_ADMIN_TOKEN`. False when the control plane has none.
@@ -3779,7 +3785,7 @@ paths:
       - Users
       operationId: putSecondFactor
       summary: Choose the second factor that the sign in requires
-      description: From everyone who has a password. The people of the identity provider keep the one of this provider, and
+      description: From everyone who has a password. A new installation asks for an application. The people of the identity provider keep the one of this provider, and
         the tokens do not change. The other sessions of the people who have a password are closed.
       requestBody:
         required: true

@@ -136,7 +136,7 @@ func TestSecondFactorOnABrokenDatabase(t *testing.T) {
 	if err := s.ResetAuthenticator(t.Context(), "ada"); err == nil {
 		t.Error("a reset leaves no trace")
 	}
-	if err := s.PutSecondFactor(t.Context(), []store.Factor{store.FactorApp}, ""); err == nil {
+	if err := s.PutSecondFactor(t.Context(), []store.Factor{store.FactorEmail}, ""); err == nil {
 		t.Error("a change leaves no trace")
 	}
 	execute(t, url, "ALTER TABLE authenticators RENAME TO lost_too")

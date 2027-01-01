@@ -48,7 +48,9 @@ func environment(values map[string]string) func(string) string {
 func TestConfigFromEnv(t *testing.T) {
 	c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_ADMIN_TOKEN": token, "SOAIG_ADMIN_LISTEN": ":9", "SOAIG_JOIN_TOKEN_FILE": "/join/token",
 		"SOAIG_KUBERNETES_SERVICE_ACCOUNTS": "a:b,c:d", "SOAIG_KUBERNETES_WORKSPACES": "a:ingress=kubernetes", "SOAIG_ADMIN_TLS_LISTEN": ":10", "KUBERNETES_SERVICE_HOST": "10.0.0.1", "KUBERNETES_SERVICE_PORT": "443"}))
-	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true, SessionDuration: 12 * time.Hour,
+	want := app.Config{DatabaseURL: "postgres://x", AdminToken: token, AdminListen: ":9", SyncListen: ":8005", TLSDir: "/etc/soaig/tls", JoinTokenFile: "/join/token", PortalDir: "/usr/share/soaig/portal", UpdateCheck: true,
+		SessionDuration: 12 * time.Hour, IdleTimeout: 30 * time.Minute, HSTS: true, HTTPSOnly: true, AuditRetention: 365 * 24 * time.Hour,
+		Undecided:       []string{"SOAIG_ADMIN_HSTS", "SOAIG_ADMIN_HTTPS_ONLY", "SOAIG_AUDIT_RETENTION_DAYS", "SOAIG_SESSION_IDLE_MINUTES"},
 		ServiceAccounts: []string{"a:b", "c:d"}, Controllers: map[string]string{"a:ingress": "kubernetes"}, AdminTLSListen: ":10", KubernetesAPI: "10.0.0.1:443", AccountDir: kubernetes.AccountDir,
 		CertificateAuthority: "https://acme-v02.api.letsencrypt.org/directory",
 		Marketplace:          marketplace.Official, MarketplaceKeys: c.MarketplaceKeys, Settings: c.Settings}
@@ -108,6 +110,7 @@ func TestSettings(t *testing.T) {
 		}
 	}
 	// The defaults that are shown are the ones that apply.
+	c.Undecided = nil
 	if same, err := app.ConfigFromEnv(environment(explicit)); err != nil || !reflect.DeepEqual(same, c) {
 		t.Errorf("%+v, %v", same, err)
 	}
@@ -221,20 +224,26 @@ func TestSessionsFromEnv(t *testing.T) {
 	with := func(name, value string) (app.Config, error) {
 		return app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", name: value}))
 	}
-	if c, err := with("", ""); err != nil || c.SessionDuration != 12*time.Hour || c.IdleTimeout != 0 || c.HSTS {
+	if c, err := with("", ""); err != nil || c.SessionDuration != 12*time.Hour || c.IdleTimeout != 30*time.Minute || !c.HSTS || !c.HTTPSOnly {
 		t.Errorf("%+v, %v", c, err)
 	}
 	if c, err := with("SOAIG_SESSION_HOURS", "8"); err != nil || c.SessionDuration != 8*time.Hour {
 		t.Errorf("%v, %v", c.SessionDuration, err)
 	}
-	if c, err := with("SOAIG_SESSION_IDLE_MINUTES", "30"); err != nil || c.IdleTimeout != 30*time.Minute {
+	if c, err := with("SOAIG_SESSION_IDLE_MINUTES", "15"); err != nil || c.IdleTimeout != 15*time.Minute {
 		t.Errorf("%v, %v", c.IdleTimeout, err)
 	}
-	if c, err := with("SOAIG_ADMIN_HSTS", "on"); err != nil || !c.HSTS {
+	if c, err := with("SOAIG_SESSION_IDLE_MINUTES", "off"); err != nil || c.IdleTimeout != 0 {
+		t.Errorf("%v, %v", c.IdleTimeout, err)
+	}
+	if c, err := with("SOAIG_ADMIN_HSTS", "off"); err != nil || c.HSTS {
 		t.Errorf("%v, %v", c.HSTS, err)
 	}
+	if c, err := with("SOAIG_ADMIN_HTTPS_ONLY", "off"); err != nil || c.HTTPSOnly {
+		t.Errorf("%v, %v", c.HTTPSOnly, err)
+	}
 	for name, values := range map[string][]string{
-		"SOAIG_SESSION_HOURS": {"0", "169", "12h"}, "SOAIG_SESSION_IDLE_MINUTES": {"4", "never"}, "SOAIG_ADMIN_HSTS": {"yes"},
+		"SOAIG_SESSION_HOURS": {"0", "169", "12h", "off"}, "SOAIG_SESSION_IDLE_MINUTES": {"4", "never"}, "SOAIG_ADMIN_HSTS": {"yes"}, "SOAIG_ADMIN_HTTPS_ONLY": {"yes"},
 	} {
 		for _, value := range values {
 			if _, err := with(name, value); err == nil || !strings.Contains(err.Error(), name) {
@@ -245,7 +254,7 @@ func TestSessionsFromEnv(t *testing.T) {
 }
 
 func TestAuditRetentionFromEnv(t *testing.T) {
-	for value, want := range map[string]time.Duration{"": 0, "7": 7 * 24 * time.Hour, "365": 365 * 24 * time.Hour, "6": -1, "36501": -1, "a year": -1} {
+	for value, want := range map[string]time.Duration{"": 365 * 24 * time.Hour, "off": 0, "7": 7 * 24 * time.Hour, "365": 365 * 24 * time.Hour, "6": -1, "36501": -1, "a year": -1} {
 		c, err := app.ConfigFromEnv(environment(map[string]string{"SOAIG_DATABASE_URL": "postgres://x", "SOAIG_AUDIT_RETENTION_DAYS": value}))
 		if refused := err != nil; refused != (want < 0) || !refused && c.AuditRetention != want {
 			t.Errorf("%q: %v, %v", value, c.AuditRetention, err)
@@ -386,6 +395,57 @@ func TestRunWithoutTheFilesOfThePortal(t *testing.T) {
 			t.Error(err)
 		}
 	}
+}
+
+// An update imposes nothing: the log tells what to choose, and the portal what applies.
+func TestSafeDefaultsOfANewInstallation(t *testing.T) {
+	config, err := app.ConfigFromEnv(environment(map[string]string{
+		"SOAIG_DATABASE_URL": testdb.New(t), "SOAIG_ADMIN_TOKEN": token, "SOAIG_TLS_DIR": filepath.Join(certificates(t), "control-plane"),
+		"SOAIG_ADMIN_LISTEN": "127.0.0.1:0", "SOAIG_SYNC_LISTEN": "127.0.0.1:0", "SOAIG_UPDATE_CHECK": "off", "SOAIG_ADMIN_HSTS": "on",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() (settings, logs string) {
+		var written bytes.Buffer
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		err := app.Run(ctx, config, slog.New(slog.NewTextHandler(&written, nil)), func(admin, _ net.Addr) {
+			defer stop()
+			settings = read(t, "http://"+admin.String()+"/v1/settings")
+		})
+		if err != nil {
+			t.Error(err)
+		}
+		return settings, written.String()
+	}
+	const older, off = "older than some safe defaults", `"value":"off","default":"30","changed":true`
+	if settings, logs := start(); strings.Contains(logs, older) || strings.Contains(settings, off) {
+		t.Errorf("%s\n%s", settings, logs)
+	}
+	execute(t, config.DatabaseURL, "UPDATE installation SET safe_defaults = false")
+	settings, logs := start()
+	if !strings.Contains(logs, "settings=SOAIG_ADMIN_HTTPS_ONLY,SOAIG_AUDIT_RETENTION_DAYS,SOAIG_SESSION_IDLE_MINUTES\n") || !strings.Contains(settings, off) {
+		t.Errorf("%s\n%s", settings, logs)
+	}
+	execute(t, config.DatabaseURL, "DROP TABLE installation")
+	if err := app.Run(t.Context(), config, logger, nil); err == nil || !strings.Contains(err.Error(), "the age of the installation") {
+		t.Error(err)
+	}
+}
+
+func read(t *testing.T, url string) string {
+	t.Helper()
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, _ := io.ReadAll(response.Body)
+	return string(body)
 }
 
 // A new version may refuse what a former one accepted: somebody has to correct it.

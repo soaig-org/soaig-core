@@ -359,3 +359,10 @@ func TestSecondFactorFailures(t *testing.T) {
 	c.do("PUT", secondFactor, `{"methods":["app"]}`, http.StatusInternalServerError)
 	c.as("session").do("POST", myApp, fmt.Sprintf(`{"password":%q}`, goodPassword), http.StatusInternalServerError)
 }
+
+func TestANewInstallationAsksForAnApplication(t *testing.T) {
+	c, _, _ := newInstallation(t)
+	if required := c.do("GET", secondFactor, "", http.StatusOK)["methods"]; fmt.Sprint(required) != "[app]" {
+		t.Errorf("got %v", required)
+	}
+}
