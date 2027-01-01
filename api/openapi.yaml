@@ -3185,7 +3185,7 @@ paths:
                 properties:
                   https_only:
                     type: boolean
-                    description: True when a browser of another machine must come in HTTPS. Every change that it sends in HTTP is then refused, the sign in first, with the code `https_required`.
+                    description: True when a browser of another machine must come in HTTPS. Every change that it sends in HTTP is then refused, the sign in first, with the code `https_required`. It can only sign out.
                   admin_token:
                     type: boolean
                     description: With the token of the environment, `SOAIG_ADMIN_TOKEN`. False when the control plane has none.

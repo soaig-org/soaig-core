@@ -95,6 +95,7 @@ type Store interface {
 	RenewPasswordHash(ctx context.Context, former store.Credentials, passwordHash string) error
 	HasUsers(context.Context) (bool, error)
 	AdminLinkWorks(ctx context.Context, hash string) (bool, error)
+	RevokeAdminLink(ctx context.Context, hash string) error
 	UseAdminLink(ctx context.Context, hash, name, passwordHash string) error
 	DeleteUser(ctx context.Context, name string) error
 
@@ -372,7 +373,7 @@ func New(options Options) http.Handler {
 	})
 	root.Handle("GET /schemas/", http.FileServerFS(options.Schemas))
 	root.Handle("POST /v1/session", s.handler(s.openSession))
-	root.Handle("POST /v1/session/admin-link", s.handler(s.useAdminLink))
+	root.Handle("POST "+adminLinkPath, s.handler(s.useAdminLink))
 	root.Handle("POST /v1/session/second-factor", s.handler(s.answerChallenge))
 	root.Handle("GET /v1/session/methods", s.handler(s.listMethods))
 	root.Handle("GET /v1/session/oidc", s.handler(s.beginSignIn))

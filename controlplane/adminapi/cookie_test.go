@@ -112,6 +112,8 @@ func TestHTTPSOfABrowser(t *testing.T) {
 	}{
 		"clear":           {"http://soaig.test", "192.0.2.1:1", "", "http://soaig.test", false, false},
 		"HTTPS":           {"https://soaig.test", "192.0.2.1:1", "", "", true, true},
+		"own machine":     {"https://localhost:8001", "192.0.2.1:1", "", "", true, false},
+		"local proxy":     {"http://localhost:8001", "10.0.0.1:1", "https", "", true, true},
 		"trusted proxy":   {"http://soaig.test", "10.0.0.1:1", "https", "", true, true},
 		"unknown proxy":   {"http://soaig.test", "192.0.2.1:1", "https", "https://soaig.test", true, false},
 		"proxy, in clear": {"http://soaig.test", "10.0.0.1:1", "http", "http://soaig.test", false, false},
@@ -170,4 +172,25 @@ func TestHTTPSOnly(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSignOutInHTTP(t *testing.T) {
+	_, s := newClient(t)
+	c := client{t: t, handler: handlerWith(t, s, func(o *adminapi.Options) { o.HTTPSOnly = true })}
+	ada := c.signIn("ada", `"roles":{}`)
+	// In this order: nothing works once the session is closed.
+	for _, test := range []struct {
+		path     string
+		expected int
+	}{{"/v1/users/ada", http.StatusForbidden}, {"/v1/session", http.StatusNoContent}} {
+		request := httptest.NewRequest("DELETE", test.path, nil)
+		request.Header.Set("Authorization", "Bearer "+ada.bearer)
+		request.Header.Set("Origin", "http://soaig.test")
+		response := httptest.NewRecorder()
+		c.handler.ServeHTTP(response, request)
+		if response.Code != test.expected {
+			t.Errorf("%s: %d %s", test.path, response.Code, response.Body)
+		}
+	}
+	ada.do("GET", "/v1/me", "", http.StatusUnauthorized)
 }
