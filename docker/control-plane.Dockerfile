@@ -10,7 +10,7 @@ COPY . .
 # The admin portal, pinned by commit: https://github.com/soaig-org/soaig-portal
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS portal
 WORKDIR /portal
-ADD https://github.com/soaig-org/soaig-portal.git#8a10168c7649c6155e7739ceb12cf4dcce257f0f .
+ADD https://github.com/soaig-org/soaig-portal.git#f5ab2797ada40712a0138fa6d9a1c90c87e4031a .
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build
 # What the portal holds, for the SBOM of the image: its files do not say it.
 RUN npm pkg delete devDependencies \
