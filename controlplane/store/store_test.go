@@ -107,6 +107,9 @@ func TestOpen(t *testing.T) {
 	if len(body.Routes) != 0 {
 		t.Error("the first snapshot must be empty")
 	}
+	if safe, err := first.SafeDefaults(t.Context()); err != nil || !safe {
+		t.Errorf("%v, %v", safe, err)
+	}
 	// A restart, or a second instance, changes nothing.
 	if after, _ := latest(t, open(t, url)); after.Version != before.Version {
 		t.Errorf("version %d became %d", before.Version, after.Version)
@@ -657,6 +660,12 @@ func TestUpgradeFromTheFirstVersion(t *testing.T) {
 	s, ctx := open(t, url), t.Context()
 	if snapshot, err := s.LatestSnapshot(ctx); err != nil || snapshot.Version != 1 {
 		t.Errorf("version %d, %v: the gateways must not reload", snapshot.Version, err)
+	}
+	if safe, err := s.SafeDefaults(ctx); err != nil || safe {
+		t.Errorf("%v, %v: an update imposes nothing", safe, err)
+	}
+	if required, err := s.SecondFactor(ctx); err != nil || len(required.Methods) > 0 {
+		t.Errorf("%+v, %v", required, err)
 	}
 	if nodes, err := s.DataPlanes(ctx); err != nil || len(nodes) != 1 {
 		t.Errorf("%+v, %v", nodes, err)

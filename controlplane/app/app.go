@@ -70,7 +70,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger, ready func(admin, s
 		return err
 	}
 	defer deps.store.Close()
-	if err := refresh(ctx, deps.store, logger); err != nil {
+	if c, err = settle(ctx, c, deps.store, logger); err != nil {
 		return err
 	}
 	listeners, err := listen(ctx, c)
@@ -127,6 +127,15 @@ func (c Config) onlyInClear() bool {
 	}
 	host, _, _ := net.SplitHostPort(c.AdminListen)
 	return host != "localhost" && !net.ParseIP(host).IsLoopback()
+}
+
+// settle adapts the configuration and the one of the gateways to what the database holds.
+func settle(ctx context.Context, c Config, s *store.Store, logger *slog.Logger) (Config, error) {
+	c, err := c.keepBehavior(ctx, s, logger)
+	if err != nil {
+		return c, err
+	}
+	return c, refresh(ctx, s, logger)
 }
 
 // refresh gives the gateways the configuration as this version writes it. One that this
@@ -331,7 +340,7 @@ func adminOptions(c Config, deps *dependencies, updates *releases.Checker, logge
 	options := adminapi.Options{
 		Store: deps.store, Version: internal.Version, Token: c.AdminToken,
 		OpenAPI: api.OpenAPI, Schemas: api.Schemas, Portal: openPortal(c.PortalDir, logger), PortalAddress: portalAddress(c),
-		SessionDuration: c.SessionDuration, IdleTimeout: c.IdleTimeout, HSTS: c.HSTS,
+		SessionDuration: c.SessionDuration, IdleTimeout: c.IdleTimeout, HSTS: c.HSTS, HTTPSOnly: c.HTTPSOnly,
 		CertificateAuthority: c.CertificateAuthority,
 		Certificate:          deps.certificates.Certificate,
 		NewJoinToken:         deps.certificates.JoinToken,

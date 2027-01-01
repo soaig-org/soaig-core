@@ -186,6 +186,8 @@ type Options struct {
 	IdleTimeout time.Duration
 	// HSTS tells the browsers to never come back in HTTP.
 	HSTS bool
+	// HTTPSOnly refuses the browsers of other machines that come in HTTP.
+	HTTPSOnly bool
 	// SingleSignOn is nil when people only sign in with a password.
 	SingleSignOn *SingleSignOn
 	// CertificateAuthority is the address of the one that signs the automatic certificates.
@@ -394,5 +396,5 @@ func New(options Options) http.Handler {
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		replyError(w, notFound("There is nothing here."))
 	})
-	return s.log(s.restrict(root))
+	return s.log(s.restrict(s.refuseClear(root)))
 }

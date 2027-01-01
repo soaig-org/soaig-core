@@ -73,6 +73,8 @@ type Config struct {
 	SessionDuration, IdleTimeout time.Duration
 	// HSTS tells the browsers that came in HTTPS to never come back in HTTP.
 	HSTS bool
+	// HTTPSOnly refuses the browsers of other machines that come in HTTP.
+	HTTPSOnly bool
 	// AuditRetention is how long the audit log is kept. Zero keeps it forever.
 	AuditRetention time.Duration
 	// Marketplace is where plugins are installed from. It is empty when that is off.
@@ -85,6 +87,8 @@ type Config struct {
 	OIDC *OIDCConfig
 	// Settings describes all of the above to the administrators, without the secrets.
 	Settings []settings.Setting
+	// Undecided lists the safe defaults that the administrator neither accepted nor refused.
+	Undecided []string
 }
 
 // ConfigFromEnv reads the SOAIG_ variables.
@@ -111,8 +115,8 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	// Every problem at once: who installs Soaig does not restart it to find the next one.
 	err := errors.Join(c.checkRequired(), c.readPortal(or), c.readMonitoring(getenv, or), c.readMarketplace(getenv, or),
-		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv), c.readAudit(getenv), c.readSessions(getenv, or))
-	c.Settings = c.activeSettings(getenv)
+		c.readAddresses(getenv), c.readPeople(getenv, or), c.readKubernetes(getenv), c.readAudit(or), c.readSessions(or))
+	c.Settings, c.Undecided = c.activeSettings(getenv), undecided(getenv)
 	return c, err
 }
 
@@ -131,29 +135,38 @@ func (c *Config) checkRequired() error {
 }
 
 // readAudit reads how long the audit log is kept.
-func (c *Config) readAudit(getenv func(string) string) error {
+func (c *Config) readAudit(or func(name, fallback string) string) error {
 	const day = 24 * time.Hour
-	days, err := wholeNumber("SOAIG_AUDIT_RETENTION_DAYS", getenv("SOAIG_AUDIT_RETENTION_DAYS"), int(store.MinAuditRetention/day), maxAuditDays)
+	days, err := numberOrOff("SOAIG_AUDIT_RETENTION_DAYS", or("SOAIG_AUDIT_RETENTION_DAYS", "365"), int(store.MinAuditRetention/day), maxAuditDays)
 	c.AuditRetention = time.Duration(days) * day
 	return err
 }
 
 // readSessions reads when the sessions of the portal end, and whether its browsers may come
-// back in HTTP.
-func (c *Config) readSessions(getenv func(string) string, or func(name, fallback string) string) error {
+// in HTTP.
+func (c *Config) readSessions(or func(name, fallback string) string) error {
 	hours, durationErr := wholeNumber("SOAIG_SESSION_HOURS", or("SOAIG_SESSION_HOURS", "12"), 1, maxSessionHours)
-	idle, idleErr := wholeNumber("SOAIG_SESSION_IDLE_MINUTES", getenv("SOAIG_SESSION_IDLE_MINUTES"), minIdleMinutes, maxSessionHours*60)
+	idle, idleErr := numberOrOff("SOAIG_SESSION_IDLE_MINUTES", or("SOAIG_SESSION_IDLE_MINUTES", "30"), minIdleMinutes, maxSessionHours*60)
 	c.SessionDuration, c.IdleTimeout = time.Duration(hours)*time.Hour, time.Duration(idle)*time.Minute
-	hsts, hstsErr := onOrOff("SOAIG_ADMIN_HSTS", "off", or)
-	c.HSTS = hsts
-	return errors.Join(durationErr, idleErr, hstsErr)
+	hsts, hstsErr := onOrOff("SOAIG_ADMIN_HSTS", "on", or)
+	httpsOnly, httpsErr := onOrOff("SOAIG_ADMIN_HTTPS_ONLY", "on", or)
+	c.HSTS, c.HTTPSOnly = hsts, httpsOnly
+	return errors.Join(durationErr, idleErr, hstsErr, httpsErr)
 }
 
-// wholeNumber returns zero without a value.
-func wholeNumber(name, value string, smallest, largest int) (int, error) {
-	if value == "" {
+// numberOrOff returns zero for "off".
+func numberOrOff(name, value string, smallest, largest int) (int, error) {
+	if value == "off" {
 		return 0, nil
 	}
+	number, err := wholeNumber(name, value, smallest, largest)
+	if err != nil {
+		return 0, fmt.Errorf("%w, or off", err)
+	}
+	return number, nil
+}
+
+func wholeNumber(name, value string, smallest, largest int) (int, error) {
 	number, err := strconv.Atoi(value)
 	if err != nil || number < smallest || number > largest {
 		return 0, fmt.Errorf("%s must be a number from %d to %d, not %q", name, smallest, largest, value)

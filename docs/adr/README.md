@@ -101,3 +101,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0095](0095-keys-on-p384.md) | Create the keys on the curve P-384 |
 | [0096](0096-sessions-of-browsers.md) | Keep the session of a browser in two halves, and let it end when nobody uses it |
 | [0097](0097-tls-choices-of-the-gateway.md) | The gateway chooses the cipher of TLS, and the groups of the key exchange are a setting |
+| [0098](0098-safe-defaults.md) | Start a new installation with the safe defaults, and leave the others as they are |

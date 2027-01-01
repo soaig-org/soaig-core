@@ -142,3 +142,26 @@ func TestSessionSettings(t *testing.T) {
 		t.Errorf("%v, %v", me, err)
 	}
 }
+
+func TestHTTPSOnly(t *testing.T) {
+	_, s := newClient(t)
+	for origin, refused := range map[string]bool{
+		"http://soaig.test": true, "http://192.0.2.1:8001": true, "HTTP://soaig.test": true, "http://localhost.soaig.test": true,
+		"https://soaig.test": false, "http://localhost:8001": false, "http://127.0.0.1:8001": false, "http://[::1]:8001": false,
+		"": false, "null": false,
+	} {
+		for _, httpsOnly := range []bool{true, false} {
+			h := handlerWith(t, s, func(o *adminapi.Options) { o.HTTPSOnly = httpsOnly })
+			if methods := (client{t: t, handler: h}).do("GET", "/v1/session/methods", "", http.StatusOK); methods["https_only"] != httpsOnly {
+				t.Errorf("%v", methods)
+			}
+			request := httptest.NewRequest("POST", "/v1/session", strings.NewReader(`{"name":"ada","password":"wrong"}`))
+			request.Header.Set("Origin", origin)
+			response := httptest.NewRecorder()
+			h.ServeHTTP(response, request)
+			if got := strings.Contains(response.Body.String(), "https_required"); got != (refused && httpsOnly) {
+				t.Errorf("%q, %v: %d %s", origin, httpsOnly, response.Code, response.Body)
+			}
+		}
+	}
+}

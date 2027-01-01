@@ -55,8 +55,9 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_PLUGINS_DIR` | | Folder with the schemas of your own plugins. Give it the same plugins as the gateways |
 | `SOAIG_MARKETPLACE` | the one of Soaig | Where administrators install plugins from: address of a catalog, or folder that holds it with the packages, for a network without access to the Internet. `off` installs nothing. `soaigctl plugin download` fills such a folder |
 | `SOAIG_SESSION_HOURS` | `12` | Hours after which a session of the portal ends, 168 at most. The tokens of the scripts have their own end |
-| `SOAIG_SESSION_IDLE_MINUTES` | | Minutes without activity after which a session of the portal ends, 5 or more, such as `30`. Without it, only its duration counts |
-| `SOAIG_ADMIN_HSTS` | `off` | `on` tells the browsers that reach the Admin API and the portal in HTTPS to refuse HTTP for this host during a year (`Strict-Transport-Security`). It applies to every port of the host: do not turn it on when the gateway serves HTTP under the same name. Behind a proxy, it needs `SOAIG_ADMIN_TRUSTED_PROXIES` |
+| `SOAIG_SESSION_IDLE_MINUTES` | `30` * | Minutes without activity after which a session of the portal ends, 5 or more. With `off`, only its duration counts |
+| `SOAIG_ADMIN_HTTPS_ONLY` | `on` * | Refuses the portal to the browsers of other machines that come in HTTP, where anybody on the way reads the passwords. `localhost` still works, and so do the scripts. Put HTTPS in front of the control plane, or set `SOAIG_ADMIN_TLS_LISTEN` |
+| `SOAIG_ADMIN_HSTS` | `on` * | Tells the browsers that reach the Admin API and the portal in HTTPS to refuse HTTP for this host during a year (`Strict-Transport-Security`). It applies to every port of the host: turn it `off` when the gateway serves HTTP to browsers under the same name. Behind a proxy, it needs `SOAIG_ADMIN_TRUSTED_PROXIES` |
 | `SOAIG_PORTAL` | `on` | Admin portal under `/portal/`. `off` disables it |
 | `SOAIG_ACME_DIRECTORY` | the one of Let's Encrypt | Address, in HTTPS, of the authority that signs the automatic certificates of the workspaces, with ACME. Never called when no workspace asks for them |
 | `SOAIG_UPDATE_CHECK` | `on` | Asks GitHub once a day for the last release of Soaig, and the portal announces a newer one. The request says nothing of your installation. `off` never asks |
@@ -70,9 +71,13 @@ The gateway and the control plane read these environment variables when they sta
 | `SOAIG_SIEM_FORMAT` | `json` | `json` for a JSON array, `splunk` or `datadog` |
 | `SOAIG_SIEM_TOKEN` | | Token of the receiver |
 | `SOAIG_SIEM_HEADER_NAME`, `SOAIG_SIEM_SCHEME` | | Header of the token and word before it, when the ones of the format do not fit. The scheme `none` is for the token alone |
-| `SOAIG_AUDIT_RETENTION_DAYS` | | Days that the audit log is kept, 7 or more, such as `365`. The older entries are deleted for good, once a day. Forever without it |
+| `SOAIG_AUDIT_RETENTION_DAYS` | `365` * | Days that the audit log is kept, 7 or more. The older entries are deleted for good, once a day. `off` keeps them forever |
 | `SOAIG_KUBERNETES_SERVICE_ACCOUNTS` | | Accounts whose pods may connect without a certificate, such as `soaig:soaig-gateway`. Without it, the `service_accounts` of the clusters have no effect |
 | `SOAIG_KUBERNETES_WORKSPACES` | | Workspace that the controller of the Ingress objects and of the Gateway API manages, by account, such as `soaig:soaig-ingress=kubernetes`. It is created if it does not exist |
+
+\* For an installation created by the version 0.13.0 or a later one. An older one that is updated keeps its behavior: these settings are `off` until you choose a value, and the log names them at each start. See [0098](adr/0098-safe-defaults.md).
+
+A new installation also asks the people who have a password for a code of an authenticator application. An administrator changes that in the settings of the portal, or with `PUT /v1/second-factor`.
 
 ## Both
 

@@ -49,7 +49,9 @@ func (s *server) listMethods(w http.ResponseWriter, r *http.Request) error {
 		AdminToken bool `json:"admin_token"`
 		// FirstAdministrator is true while nobody has an account.
 		FirstAdministrator bool `json:"first_administrator"`
-	}{Password: true, AdminToken: s.Token != ""}
+		// HTTPSOnly is true when a browser of another machine must come in HTTPS.
+		HTTPSOnly bool `json:"https_only"`
+	}{Password: true, AdminToken: s.Token != "", HTTPSOnly: s.HTTPSOnly}
 	if s.SingleSignOn != nil {
 		methods.OIDC = &provider{s.SingleSignOn.Name}
 	}
