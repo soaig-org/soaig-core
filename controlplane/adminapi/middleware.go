@@ -45,10 +45,11 @@ func (s *server) log(next http.Handler) http.Handler {
 
 // refuseClear stops a browser of another machine that comes in HTTP, where anybody on the way
 // reads the passwords. Only the browser knows it, behind a proxy that is not known here: it
-// says it in Origin, with everything that it sends. Scripts send no Origin.
+// says it in Origin, with everything that it sends. Scripts send no Origin. What only reads
+// passes: the page has to open, to explain the refusal.
 func (s *server) refuseClear(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.HTTPSOnly && isClear(r.Header.Get("Origin")) {
+		if s.HTTPSOnly && r.Method != http.MethodGet && isClear(r.Header.Get("Origin")) {
 			s.Logger.WarnContext(r.Context(), "browser refused in HTTP: put HTTPS in front of the portal", "client", s.Addresses.client(r).String())
 			replyError(w, &apiError{http.StatusForbidden, "https_required", "Open the portal in HTTPS: in HTTP, anybody on the way reads the passwords."})
 			return

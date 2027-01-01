@@ -18,7 +18,7 @@ Several protections waited for an administrator to find them: the end of the ses
 
 - An installation that is updated keeps what it had. The migration notes in the database whether it found one. Without a value for one of these settings, it is off, the log of each start names it, and the portal shows `off`. Nobody is locked out by an update, and no audit log is cut without a decision.
 - There is no switch for all of them: each setting says what it does, and `off` refuses it.
-- A browser tells in `Origin` how it reached the page, with everything that it sends. This works behind a proxy that the control plane does not know. Everything that it sends in HTTP is refused, except from its own machine: `localhost`, or an address such as `127.0.0.1`. That leaves the port that `kubectl port-forward` or `ssh -L` opens. The portal reads `https_only` with the ways to sign in, and says it before anybody types a password.
+- A browser tells in `Origin` how it reached the page, with everything that it sends. This works behind a proxy that the control plane does not know. Everything but a reading is refused in HTTP, so no session opens, except from its own machine: `localhost`, or an address such as `127.0.0.1`. That leaves the port that `kubectl port-forward` or `ssh -L` opens. The portal reads `https_only` with the ways to sign in, and says it before anybody types a password.
 - The scripts send no `Origin`, and are not refused: the control plane cannot tell a clear connection from the one of a proxy in HTTPS. The warning of the log stays.
 - The link of `admin-link` still opens the first session without second factor. The next sign in with the password asks for the application.
 

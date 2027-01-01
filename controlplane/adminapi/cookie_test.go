@@ -2,6 +2,7 @@ package adminapi_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -152,8 +153,13 @@ func TestHTTPSOnly(t *testing.T) {
 	} {
 		for _, httpsOnly := range []bool{true, false} {
 			h := handlerWith(t, s, func(o *adminapi.Options) { o.HTTPSOnly = httpsOnly })
-			if methods := (client{t: t, handler: h}).do("GET", "/v1/session/methods", "", http.StatusOK); methods["https_only"] != httpsOnly {
-				t.Errorf("%v", methods)
+			// The page asks for its own files with an Origin: it has to open, to explain.
+			reading := httptest.NewRequest("GET", "/v1/session/methods", nil)
+			reading.Header.Set("Origin", origin)
+			methods := httptest.NewRecorder()
+			h.ServeHTTP(methods, reading)
+			if methods.Code != http.StatusOK || !strings.Contains(methods.Body.String(), fmt.Sprintf(`"https_only":%v`, httpsOnly)) {
+				t.Errorf("%d %s", methods.Code, methods.Body)
 			}
 			request := httptest.NewRequest("POST", "/v1/session", strings.NewReader(`{"name":"ada","password":"wrong"}`))
 			request.Header.Set("Origin", origin)
