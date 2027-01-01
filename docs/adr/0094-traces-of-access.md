@@ -8,7 +8,7 @@ Without a SIEM ([0063](0063-events-for-a-siem.md)), nothing said who signed in: 
 
 - The control plane logs each sign-in, `sign in`, and each one that fails, `sign in refused`, with the user, the method, the address of the client and the reason. It does so with or without a SIEM.
 - The name that somebody typed is only in the log when a user has it, as in the events of the SIEM.
-- `SOAIG_AUDIT_RETENTION_DAYS` deletes the older entries of the audit log once a day. Without it, nothing is deleted, as before.
+- `SOAIG_AUDIT_RETENTION_DAYS` deletes the older entries of the audit log once a day. Without it, nothing is deleted, as before. [0098](0098-safe-defaults.md) gives it a default in the new installations.
 - Seven days are the minimum: an entry may wait for a SIEM that long.
 - A SIEM in HTTP still works, as it may be on the same machine, and the log warns at each start.
 

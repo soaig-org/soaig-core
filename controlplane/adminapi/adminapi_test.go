@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/soaig-org/soaig-core/api"
 	"github.com/soaig-org/soaig-core/controlplane/adminapi"
 	"github.com/soaig-org/soaig-core/controlplane/releases"
@@ -72,14 +74,35 @@ func handlerWith(t *testing.T, s adminapi.Store, change func(*adminapi.Options))
 	return adminapi.New(options)
 }
 
+// newClient returns the control plane of an installation where a password is enough.
 func newClient(t *testing.T) (client, *store.Store) {
 	t.Helper()
-	s, err := store.Open(t.Context(), testdb.New(t), newCatalog(t), pki.SigningKeys{ed25519.PrivateKey(make([]byte, ed25519.PrivateKeySize))})
+	c, s, url := newInstallation(t)
+	execute(t, url, "UPDATE second_factor SET methods = '{}'")
+	return c, s
+}
+
+func newInstallation(t *testing.T) (client, *store.Store, string) {
+	t.Helper()
+	url := testdb.New(t)
+	s, err := store.Open(t.Context(), url, newCatalog(t), pki.SigningKeys{ed25519.PrivateKey(make([]byte, ed25519.PrivateKeySize))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	return client{t: t, handler: handler(t, s, nil)}, s
+	return client{t: t, handler: handler(t, s, nil)}, s, url
+}
+
+func execute(t *testing.T, url, statement string) {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(t.Context())) }()
+	if _, err := conn.Exec(t.Context(), statement); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // do checks the status and returns the decoded answer.

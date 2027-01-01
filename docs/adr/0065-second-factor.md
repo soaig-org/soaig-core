@@ -6,7 +6,7 @@ A password that leaks opens the Admin API, and with it every gateway ([0008](000
 
 ## Decision
 
-- An administrator chooses what is accepted after the password, for the whole control plane: a code of an authenticator application, a code sent by email, or both. Nothing is required by default. What is accepted is also required: there is no optional second factor.
+- An administrator chooses what is accepted after the password, for the whole control plane: a code of an authenticator application, a code sent by email, or both. Nothing is required by default, except in the new installations since [0098](0098-safe-defaults.md). What is accepted is also required: there is no optional second factor.
 - The application follows TOTP (RFC 6238) with SHA-1, six digits and thirty seconds, the only settings that all of them know. The standard library of Go is enough. The code before and the one after are accepted, and each one works once.
 - A right password then answers 202, with a challenge that lasts ten minutes. The challenge and the code together open the session.
 - Someone who has an application must use it. Without one, they receive an email. They only add an application with the password alone when there is no email to tell who they are. Otherwise a stolen password would be enough to add one, and the email would protect nothing.

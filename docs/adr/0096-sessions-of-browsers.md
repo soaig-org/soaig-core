@@ -13,7 +13,7 @@ A cookie that scripts cannot read (`HttpOnly`) is the usual answer. Alone, it br
 - The control plane stores nothing more. It works for a session, for the token of a user and for `SOAIG_ADMIN_TOKEN`.
 - The scripts keep sending their token as before.
 - `SOAIG_SESSION_HOURS` and `SOAIG_SESSION_IDLE_MINUTES` say when a session ends. By default, it lasts 12 hours and nothing watches its use, as before. The use is written at most once a minute, and only with this setting. The portal closes by itself when nobody touches it for this long, because it asks for news without anybody.
-- `SOAIG_ADMIN_HSTS` is off by default: the browsers apply this rule to every port of a host, which would cut a gateway that serves HTTP under the same name.
+- `SOAIG_ADMIN_HSTS` is off by default: the browsers apply this rule to every port of a host, which would cut a gateway that serves HTTP under the same name. [0098](0098-safe-defaults.md) changes these defaults for the new installations.
 - The control plane warns at its start when no setting speaks of HTTPS. HTTP still works.
 
 ## Consequences
