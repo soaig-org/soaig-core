@@ -31,6 +31,7 @@ type offeredPlugin struct {
 type offeredVersion struct {
 	Version string `json:"version"`
 	Soaig   string `json:"soaig"`
+	Source  string `json:"source,omitempty"`
 	// Problem tells why this version cannot be installed here.
 	Problem string `json:"problem,omitempty"`
 }
@@ -118,17 +119,17 @@ func (s *server) listMarketplace(w http.ResponseWriter, r *http.Request) error {
 		items = append(items, offeredPlugin{
 			Name: p.Name, Summary: p.Summary, Description: p.Description, Issues: p.Issues, Logo: p.Logo, Category: p.Category, Author: p.Author, License: p.License,
 			Repository: p.Repository, ThirdParty: marketplace.ThirdParty(p.Repository),
-			Installed: versions[p.Name], Versions: s.offer(p.Versions),
+			Installed: versions[p.Name], Versions: s.offer(&p),
 		})
 	}
 	reply(w, http.StatusOK, map[string]any{"items": items})
 	return nil
 }
 
-func (s *server) offer(versions []marketplace.Version) []offeredVersion {
-	offered := make([]offeredVersion, 0, len(versions))
-	for _, v := range versions {
-		entry := offeredVersion{Version: v.Version, Soaig: v.Soaig}
+func (s *server) offer(p *marketplace.Plugin) []offeredVersion {
+	offered := make([]offeredVersion, 0, len(p.Versions))
+	for _, v := range p.Versions {
+		entry := offeredVersion{Version: v.Version, Soaig: v.Soaig, Source: p.SourceOf(&v)}
 		if err := v.Usable(s.Version, marketplace.Platforms...); err != nil {
 			entry.Problem = err.Error()
 		}

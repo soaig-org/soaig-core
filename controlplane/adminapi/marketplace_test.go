@@ -100,6 +100,8 @@ func TestInstallPlugins(t *testing.T) {
 	m.add("mock", "9.0.0", official, `{"type":"object","additionalProperties":false,"properties":{}}`)
 	hello := &m.catalog.Plugins[0]
 	hello.Description, hello.Issues, hello.Logo = "Greets everyone.", "https://example.com/issues", "<svg/>"
+	hello.Versions[0].Commit, hello.Versions[0].Path = "abc", "plugins/hello"
+	hello.Versions[1].Commit, hello.Versions[1].Path, hello.Versions[1].Repository = "def", "hello", "https://github.com/someone/old"
 	m.save()
 	c.handler = handlerWith(t, s, m.options)
 	const binding = `{"name":"greet","plugin":"hello"}`
@@ -134,6 +136,15 @@ func TestInstallPlugins(t *testing.T) {
 	}
 	if first := offered[0].(map[string]any); first["description"] != "Greets everyone." || first["issues"] != "https://example.com/issues" || first["logo"] != "<svg/>" {
 		t.Errorf("got %v", first)
+	}
+	versions := offered[0].(map[string]any)["versions"].([]any)
+	for i, want := range []string{someone + "/tree/abc/plugins/hello", "https://github.com/someone/old/tree/def/hello"} {
+		if got := versions[i].(map[string]any)["source"]; got != want {
+			t.Errorf("source %v instead of %s", got, want)
+		}
+	}
+	if got := offered[1].(map[string]any)["versions"].([]any)[0].(map[string]any); got["source"] != nil {
+		t.Errorf("got %v", got)
 	}
 	if second := offered[1].(map[string]any); second["installed"] != nil || second["third_party"] != false {
 		t.Errorf("got %v", second)

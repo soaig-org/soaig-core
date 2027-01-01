@@ -26,7 +26,9 @@ type Manifest struct {
 	// Description says more than the summary: for whom, and what to know before.
 	Description string `yaml:"description" json:"description,omitempty"`
 	// Issues is the address where to report a problem.
-	Issues   string   `yaml:"issues" json:"issues,omitempty"`
+	Issues string `yaml:"issues" json:"issues,omitempty"`
+	// Source is the address of its code.
+	Source   string   `yaml:"source" json:"source,omitempty"`
 	Category string   `yaml:"category" json:"category"`
 	Priority int      `yaml:"priority" json:"priority"`
 	Phases   []string `yaml:"phases" json:"phases"`

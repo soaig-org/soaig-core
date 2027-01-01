@@ -7,6 +7,7 @@ description: >-
   all your logs, you follow a request from one service to the next. An identifier that a client
   sends is kept when it is well formed, unless you turn that off.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/correlation-id
 category: observability
 priority: 3000
 phases: [access, header_filter]

@@ -7,6 +7,7 @@ description: >-
   small bodies are the rule, such as a sign-in or a search. It can only go below the maximum
   size of the service, which applies in any case.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/request-size-limiting
 category: traffic
 priority: 940
 phases: [access]

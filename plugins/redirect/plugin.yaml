@@ -8,6 +8,7 @@ description: >-
   long time: try a temporary one first. Behind a load balancer that ends HTTPS, set
   SOAIG_TRUSTED_PROXIES to avoid an endless redirect.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/redirect
 category: traffic
 priority: 1850
 phases: [access]

@@ -8,6 +8,7 @@ description: >-
   address. Behind a load balancer, set SOAIG_TRUSTED_PROXIES first: without it, every client has
   the address of the load balancer.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/ip-restriction
 category: security
 priority: 1900
 phases: [access]

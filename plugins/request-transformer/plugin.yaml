@@ -8,6 +8,7 @@ description: >-
   values are fixed. Do not write a password there, because everyone who reads the configuration
   sees it: upstream-auth is made for that.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/request-transformer
 category: transformation
 priority: 800
 phases: [access]
