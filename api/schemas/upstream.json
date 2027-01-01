@@ -46,6 +46,19 @@
         }
       }
     },
+    "balancing": {
+      "enum": [
+        "in_turn",
+        "least_requests"
+      ],
+      "default": "in_turn",
+      "description": "With in_turn, each target gets its share of the requests. With least_requests, a request goes to the target that has the fewest in progress for its weight, which suits streams, WebSocket and requests of very different lengths. Each gateway only counts its own requests."
+    },
+    "keep_sessions": {
+      "type": "boolean",
+      "default": false,
+      "description": "Sends the requests of a browser to the same target, with a cookie (sticky sessions). When this target fails, another one takes the session. A target of weight 0 keeps its sessions and gets no new one."
+    },
     "health_check": {
       "type": "object",
       "additionalProperties": false,

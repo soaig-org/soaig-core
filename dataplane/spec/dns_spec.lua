@@ -151,6 +151,17 @@ describe("dns", function()
     request.timer.callback(true, "api.com")
   end)
 
+  it("lists the addresses in memory", function()
+    init("nameserver 10.0.0.1")
+    local request = helpers.request()
+    records["api.com/1"] = { { address = "1.1.1.1", ttl = 60 }, { address = "2.2.2.2", ttl = 60 } }
+    assert.is_nil(dns.addresses("api.com"))
+    dns.resolve("api.com")
+    assert.same({ "1.1.1.1", "2.2.2.2" }, dns.addresses("api.com"))
+    assert.same({ "9.9.9.9" }, dns.addresses("9.9.9.9"))
+    assert.is_nil(request.timer.callback)
+  end)
+
   it("tries again later when no timer is available", function()
     init("nameserver 10.0.0.1")
     local time = ngx.now()

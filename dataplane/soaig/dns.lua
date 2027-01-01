@@ -206,6 +206,15 @@ local function pick(entry)
   return addresses[entry.next]
 end
 
+--- What is in memory for a name, renewed in the background when it is too old.
+local function remembered(host)
+  local entry = cache:get(host)
+  if entry and entry.addresses and entry.expires < ngx.now() then
+    refresh_later(host)
+  end
+  return entry
+end
+
 --- Returns an address from memory only. Safe in phases that cannot yield.
 function _M.cached(host)
   if is_address(host) then
@@ -215,14 +224,21 @@ function _M.cached(host)
   if address then
     return address
   end
-  local entry = cache:get(host)
+  local entry = remembered(host)
   if entry and entry.addresses then
-    if entry.expires < ngx.now() then
-      refresh_later(host)
-    end
     return pick(entry)
   end
   return nil, entry and entry.failure
+end
+
+--- Returns every address of the host that is in memory, or nil.
+function _M.addresses(host)
+  local address = is_address(host) and host or settings.hosts[host]
+  if address then
+    return { address }
+  end
+  local entry = remembered(host)
+  return entry and entry.addresses
 end
 
 --- The same. A host that is not in memory is looked up in the background, for later.

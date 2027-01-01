@@ -6,6 +6,7 @@ local cost_budgets = require "soaig.cost_budgets"
 local mtls = require "soaig.mtls"
 local plugins = require "soaig.plugins"
 local router = require "soaig.router"
+local sessions = require "soaig.sessions"
 
 local _M = {}
 
@@ -79,20 +80,23 @@ local function compile_trust(kind, object, name)
   end
 end
 
---- Addresses of a service, and whether they are checked. Nil when its upstream does not exist.
-local function targets_of(service, upstreams)
+--- Upstream of a service: its own address when it names none. Nil when it does not exist.
+local function upstream_of(service, upstreams)
   if not service.upstream then
-    return { { host = service.host, port = service.port, weight = 1 } }
+    return { targets = { { host = service.host, port = service.port, weight = 1 } } }
   end
-  local upstream = upstreams[service.upstream]
-  if upstream then
-    return upstream.targets, upstream.health_check ~= nil
+  return upstreams[service.upstream]
+end
+
+local function compile_session(service, upstream)
+  if upstream.keep_sessions then
+    return sessions.compile(service.upstream, upstream.targets)
   end
 end
 
 local function compile_service(service, upstreams)
-  local targets, checked = targets_of(service, upstreams)
-  if not targets then
+  local upstream = upstream_of(service, upstreams)
+  if not upstream then
     return nil, "service '" .. service.name .. "' uses an unknown upstream"
   end
   local tls = service.protocol == "https" or service.protocol == "grpcs"
@@ -124,9 +128,11 @@ local function compile_service(service, upstreams)
     read_timeout = seconds(service.read_timeout),
     retries = service.retries or 0,
     max_body_size = service.max_body_size,
-    targets = _M.sequence(targets),
-    distinct_targets = targets,
-    checked = checked,
+    targets = _M.sequence(upstream.targets),
+    distinct_targets = upstream.targets,
+    checked = upstream.health_check ~= nil,
+    session = compile_session(service, upstream),
+    least_requests = upstream.balancing == "least_requests",
   }
 end
 

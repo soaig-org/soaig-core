@@ -140,6 +140,20 @@ describe("snapshot.build", function()
     assert.same({ nil, "service 'orders' uses an unknown upstream" }, { snapshot.build(document) })
   end)
 
+  it("prepares how an upstream shares the requests", function()
+    local targets = { { host = "10.0.0.1", port = 80, weight = 1 } }
+    local built = snapshot.build({
+      format = 1, services = { service({ upstream = "u1" }), service({ id = "s2", upstream = "u2" }) },
+      upstreams = {
+        u1 = { targets = targets, balancing = "least_requests", keep_sessions = true }, u2 = { targets = targets, balancing = "in_turn" },
+      },
+    }).services
+    assert.is_true(built.s1.least_requests)
+    assert.is_table(built.s1.session)
+    assert.is_false(built.s2.least_requests)
+    assert.is_nil(built.s2.session)
+  end)
+
   it("prefers the timeouts and the retries of the route", function()
     local own = route({ connect_timeout = 10, write_timeout = 20, read_timeout = 30, retries = 0 })
     local built = snapshot.build({ format = 1, services = { service() }, routes = { own } }).routes[1]
@@ -190,7 +204,7 @@ describe("snapshot.build", function()
       upstreams = { u1 = { targets = {}, health_check = {} } },
     })
     assert.is_true(built.services.s1.checked)
-    assert.is_nil(built.services.s2.checked)
+    assert.is_false(built.services.s2.checked)
   end)
 
   it("knows which secrets each workspace needs", function()
