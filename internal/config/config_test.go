@@ -814,6 +814,9 @@ func TestImagePluginsPresentThemselves(t *testing.T) {
 		if info.Issues != "https://github.com/soaig-org/soaig-core/issues" {
 			t.Errorf("%s: problems are reported at %q", info.Name, info.Issues)
 		}
+		if info.Source != "https://github.com/soaig-org/soaig-core/tree/main/plugins/"+info.Name {
+			t.Errorf("%s: its source is at %q", info.Name, info.Source)
+		}
 		if !strings.HasPrefix(info.Logo, "<svg ") {
 			t.Errorf("%s: the logo is %q", info.Name, info.Logo)
 		}

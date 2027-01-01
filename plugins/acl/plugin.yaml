@@ -8,6 +8,7 @@ description: >-
   needs a plugin that tells who the client is, such as key-auth, jwt or oidc: a request without
   consumer is refused.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/acl
 category: authorization
 priority: 955
 phases: [access]

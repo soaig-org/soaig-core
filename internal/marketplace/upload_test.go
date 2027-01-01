@@ -61,6 +61,7 @@ func TestRefusedUploads(t *testing.T) {
 		"long version":    {pack(t, "hello", map[string]string{"plugin.yaml": "name: hello\nversion: 1.0.0+a"}), "is not a version"},
 		"issues":          {pack(t, "hello", map[string]string{"plugin.yaml": manifest + "issues: javascript:alert(1)"}), "starts with https://"},
 		"issues nowhere":  {pack(t, "hello", map[string]string{"plugin.yaml": manifest + "issues: https:///issues"}), "starts with https://"},
+		"source":          {pack(t, "hello", map[string]string{"plugin.yaml": manifest + "source: http://example.com/hello"}), "source must be an address"},
 		"large logo":      {pack(t, "hello", map[string]string{"plugin.yaml": manifest, "logo.svg": logo + strings.Repeat(" ", 16<<10)}), "larger than 16 KiB"},
 		"other image":     {pack(t, "hello", map[string]string{"plugin.yaml": manifest, "logo.svg": "PNG"}), "not an SVG image"},
 		"no namespace":    {pack(t, "hello", map[string]string{"plugin.yaml": manifest, "logo.svg": "<svg/>"}), "not an SVG image"},

@@ -6476,6 +6476,9 @@ components:
               soaig:
                 type: string
                 description: Versions of Soaig that it supports, such as `>=0.6.0 <1.0.0`.
+              source:
+                type: string
+                description: Address of the code of this version, in `https`. Absent when the catalog does not tell.
               problem:
                 type: string
                 description: Why this version cannot be installed here. Absent when it can.
@@ -6503,6 +6506,9 @@ components:
         issues:
           type: string
           description: Address where to report a problem, in `https`. Absent when the plugin does not tell.
+        source:
+          type: string
+          description: Address of its code, in `https`. Absent when the plugin does not tell.
         logo:
           type: string
           description: SVG image. Absent when the plugin has none. Someone else may have drawn it - only show it as an

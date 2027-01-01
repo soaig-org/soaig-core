@@ -8,6 +8,7 @@ description: >-
   Entries leave in batches after the response. On a busy gateway, you can keep every error and
   only a share of the successes.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/http-log
 category: observability
 priority: 20
 phases: [log]

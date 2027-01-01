@@ -8,6 +8,7 @@ description: >-
   Gateways count alone, or together through Redis. Behind a load balancer, set
   SOAIG_TRUSTED_PROXIES to count by address.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/rate-limiting
 category: traffic
 priority: 900
 phases: [access, header_filter]

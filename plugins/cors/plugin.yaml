@@ -7,6 +7,7 @@ description: >-
   requests in place of the service. You choose the origins, the methods and whether cookies are
   sent. It does not protect an API: other clients than browsers ignore these headers.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/cors
 category: traffic
 priority: 2010
 phases: [access, header_filter]

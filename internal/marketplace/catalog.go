@@ -3,6 +3,7 @@
 package marketplace
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,10 +44,23 @@ type Plugin struct {
 
 // Version is a published version of a plugin.
 type Version struct {
-	Version   string    `json:"version"`
-	Soaig     string    `json:"soaig"`
-	Withdrawn string    `json:"withdrawn,omitempty"`
-	Packages  []Package `json:"packages"`
+	Version string `json:"version"`
+	Soaig   string `json:"soaig"`
+	Commit  string `json:"commit"`
+	Path    string `json:"path"`
+	// Repository is where the commit is, when the plugin moved to another one since.
+	Repository string    `json:"repository,omitempty"`
+	Withdrawn  string    `json:"withdrawn,omitempty"`
+	Packages   []Package `json:"packages"`
+}
+
+// SourceOf is the address of the code of a version, as it was published. Empty when the
+// catalog does not say where it is.
+func (p *Plugin) SourceOf(v *Version) string {
+	if v.Commit == "" || v.Path == "" {
+		return ""
+	}
+	return cmp.Or(v.Repository, p.Repository) + "/tree/" + v.Commit + "/" + v.Path
 }
 
 // Package is an archive for one platform.

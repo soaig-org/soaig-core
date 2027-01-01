@@ -7,6 +7,7 @@ description: >-
   itself, or to add a security header to every answer, the ones of the gateway included. The
   values are fixed. To change a JSON body, use data-mapper.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/response-transformer
 category: transformation
 priority: 750
 phases: [header_filter]

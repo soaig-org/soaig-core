@@ -7,6 +7,7 @@ description: >-
   only holds the hash of a key, never the key itself, and the service does not receive it. Add
   acl to choose who may use a route, and rate-limiting to give each consumer a quota.
 issues: https://github.com/soaig-org/soaig-core/issues
+source: https://github.com/soaig-org/soaig-core/tree/main/plugins/key-auth
 category: authentication
 priority: 998
 phases: [access]
