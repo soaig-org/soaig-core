@@ -1,7 +1,7 @@
 local dns = require "soaig.dns"
 
 describe("balancer", function()
-  local balancer, calls, peer_error, keepalive_error, real_resolve, real_cached, real_known, addresses, unknown
+  local balancer, calls, peer_error, keepalive_error, real_resolve, real_cached, real_known, real_addresses, addresses, unknown
 
   local function target(host)
     return { host = host, port = 80, weight = 1 }
@@ -25,16 +25,17 @@ describe("balancer", function()
       set_current_peer = function(...) calls.peer = { ... } return not peer_error, peer_error end,
       enable_keepalive = function(...) calls.keepalive = { ... } return not keepalive_error, keepalive_error end,
     }
-    real_resolve, real_cached, real_known = dns.resolve, dns.cached, dns.known
+    real_resolve, real_cached, real_known, real_addresses = dns.resolve, dns.cached, dns.known, dns.addresses
     unknown = {}
     dns.resolve = function(host) return addresses[host], not addresses[host] and "unknown" or nil end
     dns.cached = dns.resolve
+    dns.addresses = function(host) return { addresses[host] } end
     dns.known = function(host) return not unknown[host] and addresses[host] or nil end
     balancer = helpers.fresh("soaig.balancer")
   end)
 
   after_each(function()
-    dns.resolve, dns.cached, dns.known = real_resolve, real_cached, real_known
+    dns.resolve, dns.cached, dns.known, dns.addresses = real_resolve, real_cached, real_known, real_addresses
     package.loaded["ngx.balancer"] = nil
     package.loaded["soaig.balancer"] = nil
     helpers.reset()
@@ -115,6 +116,40 @@ describe("balancer", function()
     balancer.run()
     assert.not_equal(first, calls.peer[1])
     assert.equal(2, ctx.attempts)
+  end)
+
+  it("counts a request on the target that has it", function()
+    local counters = require "soaig.counters"
+    ngx.shared.soaig_counters:flush_all()
+    local function counts()
+      return counters.in_progress("load:1.1.1.1:80") + 10 * counters.in_progress("load:2.2.2.2:80")
+    end
+    local request = helpers.request()
+    local to = service({ target("a"), target("b") })
+    to.least_requests = true
+    local ctx = context(to)
+    request.ctx.soaig = ctx
+    balancer.prepare(ctx)
+    balancer.run()
+    local first = counts()
+    balancer.run()
+    assert.same({ [1] = 10, [10] = 1 }, { [first] = counts(), [counts()] = first })
+    -- The request goes to another service.
+    balancer.prepare(ctx)
+    assert.is_true(counts() == 1 or counts() == 10)
+  end)
+
+  it("sends a session to its target", function()
+    local a, b = target("a"), target("b")
+    local to = service({ a, b })
+    local sessions = require "soaig.sessions"
+    to.session = sessions.compile("u1", { a, b })
+    helpers.request({ var = { http_cookie = sessions.cookie({ service = to, target = b, address = "2.2.2.2" }) } })
+    for _ = 1, 4 do
+      local ctx = context(to)
+      assert.is_true(balancer.prepare(ctx))
+      assert.same({ b, "2.2.2.2" }, { ctx.target, ctx.address })
+    end
   end)
 
   it("retries on the same target when it is the only one", function()

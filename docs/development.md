@@ -12,7 +12,7 @@ Soaig is two programs that share nothing but a document, the snapshot. Follow on
 2. [`runtime.lua`](../dataplane/soaig/runtime.lua) holds these functions. `access` is the main one: it reads as the list of the steps below.
 3. [`router.lua`](../dataplane/soaig/router.lua) finds the route.
 4. [`plugins.lua`](../dataplane/soaig/plugins.lua) has prepared, for that route, the ordered list of plugins to run. Each lives in [`plugins/<name>/`](../plugins) and only sees [`init.lua`](../dataplane/soaig/init.lua), the SDK.
-5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua).
+5. [`balancer.lua`](../dataplane/soaig/balancer.lua) chooses the target, with [`dns.lua`](../dataplane/soaig/dns.lua) and [`health.lua`](../dataplane/soaig/health.lua). [`sessions.lua`](../dataplane/soaig/sessions.lua) finds the one of a session, and [`load.lua`](../dataplane/soaig/load.lua) the least busy one.
 6. [`activity.lua`](../dataplane/soaig/activity.lua) notes how the service answered and which consumer asked. The agent reports it, and [`adminapi/activity.go`](../controlplane/adminapi/activity.go) joins the reports of every gateway.
 
 The image has the plugins that almost every API needs, in [`plugins/`](../plugins). The others are in [soaig-marketplace](https://github.com/soaig-org/soaig-marketplace) with their programs, their libraries and their tests. What several of them share stays here, in the SDK.

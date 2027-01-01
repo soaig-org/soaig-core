@@ -396,6 +396,34 @@ describe("runtime", function()
       assert.is_true(ran)
     end)
 
+    it("name the server of a session, when it answered", function()
+      local target = { host = "a", port = 80 }
+      snapshot.route.service.session = require("soaig.sessions").compile("u1", { target })
+      local function cookie_after(change)
+        local request = call("/orders")
+        request.ctx.soaig.target, request.ctx.soaig.address = target, "1.1.1.1"
+        change(request)
+        runtime.header_filter()
+        return request.header["Set-Cookie"], request.ctx.soaig.session
+      end
+      local cookie = cookie_after(function(request) request.var.upstream_header_time = "0.1" end)
+      assert.matches("^soaig_server_", cookie)
+      assert.is_nil(cookie_after(function() end))
+      -- The client has it already.
+      assert.is_nil(cookie_after(function(request)
+        request.var.upstream_header_time = "0.1"
+        request.ctx.soaig.session = cookie:match("=(%x+)")
+      end))
+    end)
+
+    it("stop counting the request on its server", function()
+      local counters = require "soaig.counters"
+      local request = call("/orders")
+      request.ctx.soaig.counted = counters.enter("load:x", 1)
+      runtime.log()
+      assert.equal(0, counters.in_progress("load:x"))
+    end)
+
     it("turn nginx errors into documents", function()
       local request = call("/orders")
       request.status = 502

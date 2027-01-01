@@ -52,6 +52,13 @@ function _M.add(key, amount, ttl, shared)
   return value, err
 end
 
+--- Requests in progress that `enter` counted.
+function _M.in_progress(key)
+  local period = math.floor(ngx.now() / IN_PROGRESS_PERIOD)
+  -- A full dictionary may forget a counter before the requests leave it.
+  return math.max(0, _M.get(key .. ":" .. period) + _M.get(key .. ":" .. (period - 1)))
+end
+
 --- Counts a request in progress, on this gateway only. Returns the counter to give to
 -- `leave` once the request is over, false when `limit` requests are already there, or nil
 -- and a message.

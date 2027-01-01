@@ -1,6 +1,8 @@
 --- Target selection and connection to the upstream.
 local balancer = require "ngx.balancer"
 local dns = require "soaig.dns"
+local load = require "soaig.load"
+local sessions = require "soaig.sessions"
 
 local _M = {}
 
@@ -52,8 +54,8 @@ local function choose_known(ctx, target)
   end
 end
 
---- Chooses the first target in the access phase, where DNS queries can yield.
-function _M.prepare(ctx)
+--- Chooses the target whose turn it is. Returns nil and a message when none has an address.
+local function choose_in_turn(ctx)
   local service = ctx.service
   local target = _M.next_target(service)
   if not target then
@@ -67,8 +69,12 @@ function _M.prepare(ctx)
       return nil, "cannot resolve " .. target.host .. ": " .. tostring(err)
     end
   end
+  return true
+end
 
-  -- Retries happen in a phase that cannot query DNS: warm the other targets.
+--- Retries happen in a phase that cannot query DNS: warm the other targets.
+local function warm_others(ctx)
+  local service = ctx.service
   if limits(ctx).retries > 0 and #service.distinct_targets > 1 then
     for _, other in ipairs(service.distinct_targets) do
       if other ~= ctx.target then
@@ -76,9 +82,27 @@ function _M.prepare(ctx)
       end
     end
   end
+end
+
+--- Chooses the first target in the access phase, where DNS queries can yield.
+function _M.prepare(ctx)
+  load.leave(ctx)
+  local target, address = sessions.find(ctx)
+  if target then
+    ctx.target, ctx.address = target, address
+  else
+    local ok, err = choose_in_turn(ctx)
+    if not ok then
+      return nil, err
+    end
+    load.prefer_least(ctx)
+  end
+  load.enter(ctx)
+  warm_others(ctx)
   return true
 end
 
+--- Takes the next target in turn: the one that fails at once is also the least busy.
 local function choose_retry(ctx)
   local failed = ctx.target
   for _ = 1, #ctx.service.targets do
@@ -100,7 +124,9 @@ function _M.run()
   local service, limit = ctx.service, limits(ctx)
   if ctx.attempts then
     ctx.attempts = ctx.attempts + 1
+    load.leave(ctx)
     choose_retry(ctx)
+    load.enter(ctx)
   else
     ctx.attempts = 1
     if limit.retries > 0 then

@@ -150,9 +150,11 @@ type HealthCheck struct {
 
 // UpstreamSpec is the document of an upstream.
 type UpstreamSpec struct {
-	Name        string       `json:"name"`
-	Targets     []Target     `json:"targets"`
-	HealthCheck *HealthCheck `json:"health_check,omitempty"`
+	Name         string       `json:"name"`
+	Targets      []Target     `json:"targets"`
+	Balancing    string       `json:"balancing,omitempty"`
+	KeepSessions bool         `json:"keep_sessions,omitempty"`
+	HealthCheck  *HealthCheck `json:"health_check,omitempty"`
 }
 
 // ConsumerSpec is the document of a consumer.

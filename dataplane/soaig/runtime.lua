@@ -16,12 +16,14 @@ local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local held = require "soaig.held"
+local load = require "soaig.load"
 local metrics = require "soaig.metrics"
 local mtls = require "soaig.mtls"
 local plugins = require "soaig.plugins"
 local redis = require "soaig.redis"
 local saturation = require "soaig.saturation"
 local secrets = require "soaig.secrets"
+local sessions = require "soaig.sessions"
 local soaig = require "soaig"
 local node_status = require "soaig.status"
 local uri = require "soaig.uri"
@@ -391,6 +393,17 @@ local function describe_error()
   ngx.ctx.soaig_error = cjson.encode({ error = { code = default[1], message = default[2] } }) .. "\n"
 end
 
+--- Gives the client the name of its server. After the plugins: a cookie of the gateway must
+-- not keep them from storing an answer.
+local function keep_session(ctx)
+  if ctx.service and ctx.service.session and not ctx.exited and (ctx.changed or has_answered()) then
+    local cookie = sessions.cookie(ctx, soaig.request.scheme())
+    if cookie then
+      soaig.response.add_header("Set-Cookie", cookie)
+    end
+  end
+end
+
 function _M.header_filter()
   local ctx = ngx.ctx.soaig
   if is_gateway_error(ctx) then
@@ -403,6 +416,7 @@ function _M.header_filter()
   end
   if ctx then
     run(plan_of(ctx), "header_filter", ctx)
+    keep_session(ctx)
   end
 end
 
@@ -461,6 +475,7 @@ function _M.log()
   metrics.inc("soaig_node_requests_total", CLASS_LABELS[math.floor(status / 100)] or CLASS_LABELS[5])
   if ctx then
     fallback.forget(ctx)
+    load.leave(ctx)
     -- What the gateway or a plugin refused says nothing of the service.
     if ctx.accepted then
       activity.record(ctx.service, ctx.consumer, status)

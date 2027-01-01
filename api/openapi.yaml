@@ -4778,6 +4778,10 @@ components:
           $ref: schemas/upstream.json#/properties/name
         targets:
           $ref: schemas/upstream.json#/properties/targets
+        balancing:
+          $ref: schemas/upstream.json#/properties/balancing
+        keep_sessions:
+          $ref: schemas/upstream.json#/properties/keep_sessions
         health_check:
           $ref: schemas/upstream.json#/properties/health_check
     UpstreamDocument:
