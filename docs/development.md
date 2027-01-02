@@ -177,6 +177,8 @@ Once a version of Soaig has an option, its name and its values stay: a saved con
 
 **Let a plugin work apart from the requests.** Give its handler `init(folder)` to read a file before it serves, `every_second()` to work in each worker, and `report()` to tell the control plane. Counts that the workers share go in `soaig.memory("my-plugin")`. The plugin `geoip` uses the four, see [ADR 0054](adr/0054-geoip-outside-the-core.md).
 
+**Find the client behind a proxy.** Check that `soaig.request.peer_ip()` is the proxy, then give the address that it announces to `soaig.request.set_ip`. Choose a priority above the one of the plugins that read the address, such as `ban`. Read it with `soaig.request.ip()`, never in the variables of nginx. See [ADR 0101](adr/0101-address-of-the-client.md).
+
 **Send what happened to another product.** `soaig.receiver` sends entries in batches, in the format and with the token that the product expects. The plugin [`http-log`](../plugins/http-log) uses it. A product that wants another envelope is a new format in [`receiver.lua`](../dataplane/soaig/receiver.lua), not a plugin, see [ADR 0056](adr/0056-formats-of-receivers.md).
 
 **Give a program to a plugin.** Add an executable file `engine` to its folder, which answers on the Unix socket that it receives. Call `soaig.start_engine(_M)` in `prepare`: it returns this socket. [ADR 0051](adr/0051-programs-of-plugins.md) says how packages hold it.
