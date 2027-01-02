@@ -34,7 +34,7 @@ It is in the core, not in a plugin: it must show what no route accepts and what 
 
 ## Consequences
 
-- A request shows one to three seconds after its answer. A stream or a WebSocket only shows when it ends.
+- A request shows within three seconds of its answer. A stream or a WebSocket only shows when it ends.
 - With a lot of traffic, the view is a sample. It neither counts nor proves anything: the access log does.
 - There is no history. What nobody watched was not captured.
 - The path may hold an identifier of a person. Who can read a workspace sees it, as in its access log.
