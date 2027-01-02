@@ -41,8 +41,10 @@ type Config struct {
 	RetryPeriod time.Duration
 	// RenewPeriod is the delay between two looks at the age of the certificate.
 	RenewPeriod time.Duration
-	MinBackoff  time.Duration
-	MaxBackoff  time.Duration
+	// LivePeriod is the delay between two exchanges of live requests with the gateway.
+	LivePeriod time.Duration
+	MinBackoff time.Duration
+	MaxBackoff time.Duration
 	// ConnectTimeout is how long an address that does not answer is tried.
 	ConnectTimeout time.Duration
 }
@@ -69,6 +71,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Settings:       settings.Read(settings.Gateway, getenv),
 		RetryPeriod:    10 * time.Second,
 		RenewPeriod:    time.Hour,
+		LivePeriod:     time.Second,
 		MinBackoff:     time.Second,
 		MaxBackoff:     10 * time.Second,
 		// gRPC waits for 20 seconds. The address of a control plane that has just

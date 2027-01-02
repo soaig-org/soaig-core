@@ -63,7 +63,7 @@ func TestFirstStart(t *testing.T) {
 	go func() {
 		joined <- agent.Run(agentContext, agent.Config{
 			ControlPlane: sync, TLSDir: "/nowhere", JoinTokenFile: config.JoinTokenFile, Snapshot: filepath.Join(state, "snapshot.json"),
-			ControlSocket: filepath.Join(state, "none.sock"), ReportPeriod: time.Second, RetryPeriod: time.Second, RenewPeriod: time.Hour,
+			ControlSocket: filepath.Join(state, "none.sock"), ReportPeriod: time.Second, RetryPeriod: time.Second, RenewPeriod: time.Hour, LivePeriod: time.Second,
 			MinBackoff: 10 * time.Millisecond, MaxBackoff: 100 * time.Millisecond, ConnectTimeout: 5 * time.Second,
 		}, logger)
 	}()

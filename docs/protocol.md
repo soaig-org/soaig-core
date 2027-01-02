@@ -57,6 +57,7 @@ From the agent:
 | `Hello` | First, once | Version of the agent, version of the snapshot that runs, cluster, identifier of the instance, active settings, time between two reports |
 | `Report` | At the start, then every `SOAIG_REPORT_PERIOD`, 5 seconds by default | Version that every worker runs, the status of the gateway, when the certificate of the agent starts and expires, and when the one that it replaced expires |
 | `Ack` | After each attempt to apply a snapshot, and when the certificates or the signing keys fail or work again | The version, and an error if it does not run or if they are not saved |
+| `LiveRequests` | Every second, while somebody watches the requests and some were captured | See [Live requests](#live-requests) |
 
 `Hello.snapshot_version` is 0 when the gateway has no configuration, does not answer, or holds the one of another cluster. The agent sends no `Report` while nginx does not answer: the control plane then shows the gateway as offline, as described below.
 
@@ -101,6 +102,18 @@ The certificates of the workspaces are not in the snapshot, which the database k
 - `challenges` names the hosts whose certificates come from an authority, with the thumbprint of the account of the control plane. The gateway answers `<token>.<thumbprint>` to `/.well-known/acme-challenge/<token>` for them, before any plugin. The field is missing when there are none.
 - `clients` holds the certificates that the gateway shows to services, see [0072](adr/0072-mutual-tls.md). The field is missing when there are none.
 - When a private key cannot be decrypted, the control plane sends nothing: the gateways keep the list that they have.
+
+## Live requests
+
+The portal shows the requests as they arrive, see [0100](adr/0100-live-requests.md). A gateway captures them only while somebody watches. `Watches.body` is a JSON list that replaces the previous one: `[{"id": "...", "workspaces": {"shop": true}, "service": "...", "route": "..."}]`. It is empty when nobody watches.
+
+- Without `workspaces`, a watch takes every request, even those that no route accepts. `service` and `route` are optional names.
+- A gateway of a cluster only receives the watches on its workspaces, and only learns the names of these ones.
+- The list is not signed: it changes nothing in the configuration, and what it asks for goes back on the same connection.
+- The agent gives the list to nginx every second and sends what was captured in `LiveRequests.body`: `{"requests": [...], "skipped": {"<id>": 12}}`. A gateway captures 50 requests each second for each watch at most. `skipped` counts the others.
+- nginx forgets the watches after 5 seconds without the agent, and the agent when its connection ends.
+- The control plane keeps the requests for 10 seconds, for all its instances. Nothing answers this message: what is lost is not sent again.
+- A gateway older than 0.14.0 ignores `Watches`, and its requests never show.
 
 ## Joining
 

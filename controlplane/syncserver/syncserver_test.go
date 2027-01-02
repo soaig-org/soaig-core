@@ -60,6 +60,10 @@ type fakeStore struct {
 	panicsIn string
 	// lostListens is how many times Listen fails before it works.
 	lostListens int
+	// watches are what people watch, and live receives what the gateways captured.
+	watches     []store.Watch
+	lostWatches error
+	live        chan store.LiveBatch
 }
 
 func (f *fakeStore) LatestSnapshot(context.Context) (store.Snapshot, error) {
@@ -266,6 +270,7 @@ func startIn(t *testing.T, dir string, f *fakeStore, pods syncserver.PodVerifier
 	server.SetRetryListen(time.Millisecond)
 	server.SetRefreshPeriod(10 * time.Millisecond)
 	server.SetCheckPeriod(10 * time.Millisecond)
+	server.SetWatchPeriod(10 * time.Millisecond)
 	rpc := grpc.NewServer(append(syncserver.Recovery(slog.New(slog.DiscardHandler)), grpc.Creds(creds))...)
 	syncpb.RegisterConfigSyncServer(rpc, server)
 	go server.Run(t.Context())

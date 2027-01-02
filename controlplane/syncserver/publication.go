@@ -51,6 +51,17 @@ func (p *publication) declares(cluster string) bool {
 	return declared
 }
 
+// servedBy keeps the workspaces that a cluster serves.
+func (p *publication) servedBy(cluster string, workspaces map[string]bool) map[string]bool {
+	kept := map[string]bool{}
+	for _, name := range p.content.Clusters[cluster].Workspaces {
+		if workspaces[name] {
+			kept[name] = true
+		}
+	}
+	return kept
+}
+
 // clusterOf returns the cluster of a Kubernetes account, empty when it has none.
 func (p *publication) clusterOf(account string) string {
 	for name, cluster := range p.content.Clusters {

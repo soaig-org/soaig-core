@@ -29,6 +29,7 @@ message AgentMessage {
     Hello hello = 1;
     Ack ack = 2;
     Report report = 3;
+    LiveRequests live_requests = 4;
   }
 }
 
@@ -37,6 +38,7 @@ message ControlMessage {
     Snapshot snapshot = 1;
     Certificates certificates = 2;
     SigningKeys signing_keys = 3;
+    Watches watches = 4;
   }
 }
 
@@ -109,6 +111,20 @@ message Report {
   // When the certificate that the administrator gave expires. Absent unless the agent uses
   // one that it renewed.
   google.protobuf.Timestamp replaced_certificate_expires_at = 6;
+}
+
+// What people watch in the portal now. Each message replaces the previous one.
+message Watches {
+  // JSON list, read by dataplane/soaig/live.lua. Empty when nobody watches: the gateway then
+  // captures nothing.
+  bytes body = 1;
+}
+
+// Requests that the gateway answered since the last message, for the watches. Sent every second
+// while there are some.
+message LiveRequests {
+  // JSON document, written by dataplane/soaig/status.lua.
+  bytes body = 1;
 }
 
 // Calls that have a price, counted since the gateway started. These are totals: the

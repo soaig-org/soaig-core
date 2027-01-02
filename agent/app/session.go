@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -19,6 +20,8 @@ import (
 type connection struct {
 	stream grpc.BidiStreamingClient[syncpb.AgentMessage, syncpb.ControlMessage]
 	mu     sync.Mutex // a stream accepts one sender at a time
+	// watches are the last ones that the control plane sent, nil before.
+	watches atomic.Pointer[syncpb.Watches]
 }
 
 func (c *connection) send(m *syncpb.AgentMessage) error {
@@ -55,6 +58,7 @@ func (a *agent) session(ctx context.Context) (established bool, err error) {
 
 	go a.report(ctx, c, status, version)
 	go a.renew(ctx)
+	go a.live(ctx, c)
 	return true, a.receive(ctx, c, version)
 }
 
@@ -117,6 +121,8 @@ func (b *inbox) put(message *syncpb.ControlMessage) {
 		b.snapshot = m.Snapshot
 	case *syncpb.ControlMessage_Certificates:
 		b.certificates = m.Certificates
+	case *syncpb.ControlMessage_Watches:
+		b.watches.Store(m.Watches)
 	}
 }
 
