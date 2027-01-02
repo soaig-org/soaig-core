@@ -103,3 +103,4 @@ One file per decision that would be costly to reverse. To propose one, open a pu
 | [0097](0097-tls-choices-of-the-gateway.md) | The gateway chooses the cipher of TLS, and the groups of the key exchange are a setting |
 | [0098](0098-safe-defaults.md) | Start a new installation with the safe defaults, and leave the others as they are |
 | [0099](0099-sticky-sessions.md) | Let an upstream keep the sessions of the browsers, and prefer the least busy target |
+| [0101](0101-address-of-the-client.md) | Let a plugin give the address of the client |

@@ -1,0 +1,9 @@
+name: visitor
+version: 1.0.0
+author: Soaig
+summary: Stands in for the plugins that know the proxy in front of the gateway, in the tests.
+category: security
+priority: 2200
+phases: [access]
+scopes: [route]
+soaig: ">=0.13.0"

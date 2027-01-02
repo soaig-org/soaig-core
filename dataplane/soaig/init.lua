@@ -189,9 +189,27 @@ function soaig.request.port()
   return tonumber(ngx.var.soaig_forwarded_port)
 end
 
---- Address of the client connected to the gateway.
+--- Address of the client: the one that a plugin gave to soaig.request.set_ip, else the one
+-- that nginx knows, see SOAIG_TRUSTED_PROXIES.
 function soaig.request.ip()
-  return ngx.var.remote_addr
+  return context().client_ip or ngx.var.remote_addr
+end
+
+--- Address that really connected to the gateway: the last proxy, when there are some.
+function soaig.request.peer_ip()
+  return ngx.var.realip_remote_addr
+end
+
+--- Gives the real address of the client, for the access phase, when a proxy tells it in
+-- a header of its own. Check first that the request comes from this proxy. The plugins that
+-- run next, the logs and the service see this address. Returns false when it is not one.
+function soaig.request.set_ip(address)
+  if not addresses.parse(address) then
+    return false
+  end
+  context().client_ip = address
+  ngx.var.soaig_client_ip = address
+  return true
 end
 
 --- Country of the client, as two letters such as "FR", once the plugin geoip found it
@@ -438,7 +456,7 @@ function soaig.request.summary()
     started_at = ngx.req.start_time(),
     duration = tonumber(var.request_time),
     request_id = var.request_id,
-    client = var.remote_addr,
+    client = soaig.request.ip(),
     method = ngx.req.get_method(),
     host = var.host,
     path = printable(ctx.path),
@@ -747,7 +765,7 @@ function soaig.findings.record(conf, found)
       request_id = ngx.var.request_id,
       method = ngx.req.get_method(),
       path = printable(ctx.path),
-      client = ngx.var.remote_addr,
+      client = soaig.request.ip(),
       consumer = consumer and consumer.name,
     },
   })
