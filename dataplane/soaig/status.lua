@@ -9,6 +9,7 @@ local cost_budgets = require "soaig.cost_budgets"
 local costs = require "soaig.costs"
 local findings = require "soaig.findings"
 local health = require "soaig.health"
+local live = require "soaig.live"
 local metrics = require "soaig.metrics"
 local plugins = require "soaig.plugins"
 local saturation = require "soaig.saturation"
@@ -134,6 +135,20 @@ end
 function _M.cost_budgets()
   ngx.req.read_body()
   return ngx.exit(cost_budgets.receive(ngx.req.get_body_data()) and 204 or 400)
+end
+
+--- Takes what somebody watches from the agent, and gives the requests that were captured.
+function _M.live()
+  ngx.req.read_body()
+  local requests, skipped = live.exchange(ngx.req.get_body_data())
+  if not requests then
+    return ngx.exit(400)
+  end
+  if not requests[1] and not next(skipped) then
+    return ngx.exit(204)
+  end
+  ngx.header["Content-Type"] = "application/json"
+  ngx.print('{"requests":[' .. table.concat(requests, ",") .. '],"skipped":' .. cjson.encode(skipped) .. "}")
 end
 
 --- One gauge for each figure of the workers.

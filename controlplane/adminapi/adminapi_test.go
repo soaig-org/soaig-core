@@ -364,6 +364,9 @@ type fakeStore struct {
 
 	missingError error
 
+	live                                 []store.LiveBatch
+	watchError, liveError, lastLiveError error
+
 	// filters is the program of the plugin data-mapper, which is not installed without it.
 	filters []byte
 
@@ -449,6 +452,14 @@ func (f fakeStore) LiftedBans(context.Context) ([]config.SnapshotLiftedBan, erro
 func (f fakeStore) Countries(context.Context) ([]store.Report, error) {
 	return f.countries, f.countriesError
 }
+
+func (f fakeStore) KeepWatch(context.Context, store.Watch) error { return f.watchError }
+
+func (f fakeStore) LiveRequests(context.Context, int64) ([]store.LiveBatch, error) {
+	return f.live, f.liveError
+}
+
+func (f fakeStore) LastLiveRequests(context.Context) (int64, error) { return 0, f.lastLiveError }
 
 func (f fakeStore) FileCertificates(context.Context) ([]store.Report, error) {
 	return f.fileCertificates, f.fileCertificatesError

@@ -112,6 +112,27 @@ describe("status", function()
     assert.equal(400, request.exited)
   end)
 
+  it("exchanges what is watched for the requests", function()
+    local live = require "soaig.live"
+    local request = helpers.request({ body = "[" })
+    status.live()
+    assert.equal(400, request.exited)
+    request = helpers.request({ body = '[{"id":"all"}]' })
+    status.live()
+    assert.equal(204, request.exited)
+    live.refresh()
+    for _ = 1, 51 do
+      live.record(helpers.context().ctx.soaig)
+    end
+    request = helpers.request({ body = '[{"id":"all"}]' })
+    status.live()
+    local answered = cjson.decode(request.body())
+    assert.equal(50, #answered.requests)
+    assert.same({ all = 1 }, answered.skipped)
+    helpers.reset()
+    live.refresh()
+  end)
+
   it("exposes metrics", function()
     ngx.shared.soaig_control:set("applied_version", 7)
     local targets = { { host = "a", port = 80 }, { host = "b", port = 80, down = true } }

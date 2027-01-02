@@ -53,6 +53,9 @@ type Store interface {
 	UseJoinToken(ctx context.Context, hash, key string) (store.JoinToken, error)
 	RemovedCertificates(context.Context) ([]string, error)
 	PluginPackage(ctx context.Context, plugin, sha256 string) (store.PluginPackage, error)
+	Watches(context.Context) ([]store.Watch, error)
+	AddLiveRequests(context.Context, store.LiveBatch) error
+	ForgetLiveRequests(context.Context) error
 }
 
 // Options configures the server.
@@ -84,6 +87,9 @@ type Server struct {
 	refreshPeriod time.Duration
 	// checkPeriod is the delay between two checks of a certificate.
 	checkPeriod time.Duration
+	// watchPeriod is the delay between two readings of what people watch.
+	watchPeriod time.Duration
+	watches     watchList
 
 	mu      sync.Mutex
 	latest  *publication
@@ -97,8 +103,8 @@ func New(options Options) *Server {
 	}
 	return &Server{
 		Options: options, retryListen: defaultRetryListen, refreshPeriod: defaultRefreshPeriod,
-		checkPeriod: defaultCheckPeriod,
-		changed:     make(chan struct{}),
+		checkPeriod: defaultCheckPeriod, watchPeriod: defaultWatchPeriod,
+		changed: make(chan struct{}), watches: watchList{changed: make(chan struct{})},
 	}
 }
 
@@ -112,6 +118,7 @@ func (s *Server) Run(ctx context.Context) {
 	wake := make(chan struct{}, 1)
 	tasks.Go(ctx, "notifications of the database", func(ctx context.Context) { s.listen(ctx, wake) })
 	tasks.Go(ctx, "revoked certificates", s.followRevocations)
+	tasks.Go(ctx, "watches of the requests", s.followWatches)
 	ticker := time.NewTicker(s.refreshPeriod)
 	defer ticker.Stop()
 	for {
@@ -149,6 +156,9 @@ func (s *Server) forget(ctx context.Context) {
 	}
 	if err := s.Store.ForgetCostReports(ctx); err != nil && ctx.Err() == nil {
 		s.Logger.Error("cannot forget the old reports of costs", "error", err)
+	}
+	if err := s.Store.ForgetLiveRequests(ctx); err != nil && ctx.Err() == nil {
+		s.Logger.Error("cannot forget the live requests", "error", err)
 	}
 }
 
@@ -315,27 +325,24 @@ func (s *Server) register(ctx context.Context, cluster string) error {
 	return nil
 }
 
-// send pushes each new snapshot, and the certificates, until the data plane leaves. known
-// is the version that the data plane already has. It always receives the certificates once:
-// nothing tells which ones it has.
+// send pushes each new snapshot, the certificates and the watches, until the data plane leaves.
+// known is the version that the data plane already has. It always receives the certificates
+// once: nothing tells which ones it has.
 func (s *Server) send(stream stream, identity identity, known uint64, received <-chan error) error {
 	check := time.NewTicker(s.checkPeriod)
 	defer check.Stop()
 	sent := delivery{version: known}
 	for {
 		latest, changed := s.current()
-		if latest != nil {
-			if identity.moved(latest) {
-				return status.Error(codes.Aborted, "the cluster of this gateway changed")
-			}
-			if err := sent.update(stream, latest, identity.cluster); err != nil {
-				return err
-			}
+		watches, watchesChanged := s.watches.current()
+		if err := sent.complete(stream, identity, latest, watches); err != nil {
+			return err
 		}
 		select {
 		case err := <-received:
 			return err
 		case <-changed:
+		case <-watchesChanged:
 		case <-check.C:
 			if err := s.stillValid(identity); err != nil {
 				return err
@@ -344,11 +351,27 @@ func (s *Server) send(stream stream, identity identity, known uint64, received <
 	}
 }
 
-// delivery is what a data plane has: the version of its snapshot, and its certificates
-// once they are sent.
+// delivery is what a data plane has: the version of its snapshot, its certificates once they
+// are sent, and what it watches.
 type delivery struct {
 	version      uint64
 	certificates *syncpb.Certificates
+	watches      []byte
+}
+
+// complete sends what the data plane does not have yet. latest is nil before the first
+// publication.
+func (d *delivery) complete(stream stream, identity identity, latest *publication, watches []store.Watch) error {
+	if latest == nil {
+		return nil
+	}
+	if identity.moved(latest) {
+		return status.Error(codes.Aborted, "the cluster of this gateway changed")
+	}
+	if err := d.update(stream, latest, identity.cluster); err != nil {
+		return err
+	}
+	return d.watch(stream, watchesOf(watches, latest, identity.cluster))
 }
 
 // update sends the parts of a publication that the data plane does not have.
@@ -368,14 +391,23 @@ func (d *delivery) update(stream stream, latest *publication, cluster string) er
 	return stream.Send(&syncpb.ControlMessage{Message: &syncpb.ControlMessage_Certificates{Certificates: wanted}})
 }
 
-// receive records acknowledgements and reports until the stream ends.
+// watch tells the data plane what to capture, when it changes.
+func (d *delivery) watch(stream stream, watches []byte) error {
+	if bytes.Equal(watches, d.watches) {
+		return nil
+	}
+	d.watches = watches
+	return stream.Send(watchMessage(watches))
+}
+
+// receive records acknowledgements, reports and live requests until the stream ends.
 func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logger) error {
 	ctx := stream.Context()
 	for {
 		if err := s.Store.SaveDataPlane(ctx, node); err != nil && ctx.Err() == nil {
 			logger.Error("cannot record the state of the data plane", "error", err)
 		}
-		message, err := stream.Recv()
+		message, err := s.nextState(stream, node)
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -388,6 +420,18 @@ func (s *Server) receive(stream stream, node store.DataPlane, logger *slog.Logge
 		if report := message.GetReport(); report != nil {
 			describe(&node, report)
 		}
+	}
+}
+
+// nextState waits for a message about the state of the data plane, and keeps the live requests
+// that come before it.
+func (s *Server) nextState(stream stream, node store.DataPlane) (*syncpb.AgentMessage, error) {
+	for {
+		message, err := stream.Recv()
+		if err != nil || message.GetLiveRequests() == nil {
+			return message, err
+		}
+		s.keepLive(stream.Context(), node, message.GetLiveRequests())
 	}
 }
 

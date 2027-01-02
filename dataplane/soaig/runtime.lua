@@ -16,6 +16,7 @@ local findings = require "soaig.findings"
 local grpc = require "soaig.grpc"
 local health = require "soaig.health"
 local held = require "soaig.held"
+local live = require "soaig.live"
 local load = require "soaig.load"
 local metrics = require "soaig.metrics"
 local mtls = require "soaig.mtls"
@@ -116,6 +117,7 @@ function _M.flush()
       ngx.log(ngx.ERR, "counts not shared: ", err)
     end
   end
+  live.refresh()
   plugins.every_second()
 end
 
@@ -482,6 +484,7 @@ function _M.log()
     end
     run(plan_of(ctx), "log", ctx)
   end
+  live.record(ctx)
 end
 
 _M.balancer = balancer.run

@@ -39,6 +39,7 @@ type gateway struct {
 	broken   func(http.ResponseWriter) // answers instead of the gateway
 	costs    http.HandlerFunc
 	budgets  http.HandlerFunc
+	live     http.HandlerFunc
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +59,10 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/cost-budgets" {
 		g.budgets(w, r)
+		return
+	}
+	if r.URL.Path == "/live" {
+		g.live(w, r)
 		return
 	}
 	if r.URL.Path == "/reload" {
@@ -141,7 +146,7 @@ func setup(t *testing.T) fixture {
 		config: app.Config{
 			ControlPlane: listener.Addr().String(), TLSDir: filepath.Join(dir, "node"),
 			Snapshot: filepath.Join(dir, "snapshot.json"), ControlSocket: filepath.Join(dir, "control.sock"),
-			ReportPeriod: 20 * time.Millisecond, RenewPeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
+			ReportPeriod: 20 * time.Millisecond, RenewPeriod: 20 * time.Millisecond, LivePeriod: 20 * time.Millisecond, RetryPeriod: 20 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,
 			ConnectTimeout: 5 * time.Second,
 			Settings:       []settings.Setting{{Name: "SOAIG_WORKERS", Value: "4", Changed: true}},
 		},

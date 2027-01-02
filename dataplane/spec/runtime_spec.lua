@@ -351,6 +351,18 @@ describe("runtime", function()
     assert.matches("plugin broken failed in access: .*boom", request.logs[1].message)
   end)
 
+  it("keeps the requests that somebody watches", function()
+    local live = require "soaig.live"
+    live.exchange('[{"id":"all"}]')
+    runtime.flush()
+    call("/orders")
+    runtime.log()
+    local requests = live.exchange("[]")
+    runtime.flush()
+    assert.equal(1, #requests)
+    assert.matches('"path":"\\/orders"', requests[1])
+  end)
+
   it("lets the response pass when a later plugin crashes", function()
     snapshot.route.plan.log = { step("broken", function() error("boom") end) }
     local request = call("/orders")

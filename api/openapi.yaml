@@ -2491,6 +2491,74 @@ paths:
                       $ref: '#/components/schemas/CountryTraffic'
           '401':
             $ref: '#/components/responses/Unauthorized'
+  /v1/traffic/requests:
+    get:
+      tags:
+      - Operations
+      operationId: listLiveRequests
+      summary: Follow the requests as the gateways answer them
+      description: Call it every second with the `next` of the previous answer. The first call, without `after`, holds no
+        request. It tells the gateways to capture the ones that the filters accept, and they stop 10 seconds after the
+        last call. A request appears once it is answered, a few seconds later at most. Each gateway gives 50 requests per
+        second for the same filters, and an answer holds the last 200. `skipped` counts the others. Nothing is kept. The
+        caller sees the workspaces that they may read, and an administrator also sees the requests without route.
+        A gateway older than 0.14.0 gives none.
+      parameters:
+      - name: cluster
+        in: query
+        description: Only the gateways of this cluster.
+        schema:
+          type: string
+      - name: workspace
+        in: query
+        description: Only this workspace.
+        schema:
+          type: string
+      - name: service
+        in: query
+        description: Only this service of the workspace.
+        schema:
+          type: string
+      - name: route
+        in: query
+        description: Only this route of the workspace.
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: The `next` of the previous answer.
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      responses:
+        '200':
+          description: The requests since the previous answer, the oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - skipped
+                - next
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LiveRequest'
+                  skipped:
+                    type: integer
+                    description: Requests that the filters accept and that are not there, because there are too many.
+                  next:
+                    type: integer
+                    format: int64
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/costs:
     get:
       tags:
@@ -6106,6 +6174,58 @@ components:
         requests:
           type: integer
           description: Requests in the last hour.
+    LiveRequest:
+      type: object
+      description: A request, without its query, its headers nor its body.
+      required:
+      - at
+      - gateway
+      - request_id
+      - method
+      - host
+      - path
+      - status
+      - client
+      - duration_ms
+      properties:
+        at:
+          $ref: '#/components/schemas/Time'
+        gateway:
+          type: string
+        cluster:
+          type: string
+          description: Cluster of the gateway, if any.
+        request_id:
+          type: string
+          description: The one of the logs.
+        method:
+          type: string
+        host:
+          type: string
+        path:
+          type: string
+          description: Its first 300 characters.
+        status:
+          type: integer
+          description: Status of the answer. For gRPC, the one of HTTP that means the same.
+        client:
+          type: string
+          description: Address of the client.
+        country:
+          $ref: '#/components/schemas/Country'
+        workspace:
+          type: string
+          description: Missing when no route matched, as `service` and `route`.
+        service:
+          type: string
+        route:
+          type: string
+        consumer:
+          type: string
+          description: Missing when the client was not authenticated.
+        duration_ms:
+          type: number
+          description: Time between the first byte of the request and the last one of the answer.
     Cost:
       type: object
       required:
